@@ -1,0 +1,22 @@
+.top { background: #131921; }
+.top a { display: inline-block; padding: 18px 24px; color: #fff; font-size: 18px; line-height: 24px; font-weight: 700; }
+.main { max-width: 1080px; margin: 0 auto; padding: 20px 24px 64px; color: #0f1111; }
+.crumb { font-size: 13px; color: #565959; margin-bottom: 20px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 48px; align-items: start; }
+.hero h1, .main > h1 { font-size: 28px; line-height: 38px; font-weight: 700; margin-bottom: 10px; }
+.lead { font-size: 16px; line-height: 26px; color: #333; }
+.cta { display: inline-block; margin: 24px 0 10px; padding: 12px 28px; border-radius: 8px; background: #ffd814; color: #0f1111; font-size: 15px; line-height: 22px; font-weight: 700; }
+.cta:hover { background: #f7ca00; color: #0f1111; text-decoration: none; }
+.cta:focus-visible { outline: 2px solid #007185; outline-offset: 2px; }
+.small { font-size: 13px; line-height: 20px; color: #565959; }
+.main h2 { font-size: 19px; line-height: 28px; font-weight: 700; margin: 36px 0 10px; }
+.main h3 { font-size: 15px; line-height: 22px; font-weight: 700; margin: 16px 0 4px; }
+.list { padding-left: 20px; font-size: 15px; line-height: 26px; }
+.preview { position: sticky; top: 20px; margin: 0; }
+.preview figcaption { margin-top: 8px; font-size: 13px; color: #565959; text-align: center; }
+.sheet { height: 538px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px rgba(15, 17, 17, .1), 0 4px 14px rgba(15, 17, 17, .12); }
+.links { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 20px; font-size: 15px; line-height: 26px; }
+@media (max-width: 860px) {
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .preview { position: static; }
+}

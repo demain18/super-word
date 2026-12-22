@@ -45,7 +45,7 @@ const Belt = styled.nav`
   color: #FFFFFF;
 `;
 
-// nav-a: 투명 테두리, 호버 시 1px 흰 외곽선
+// 상단 바 항목: 마우스를 올리면 바탕 상자 없이 흰 글자에 밑줄
 const NavItem = styled.button`
   display: flex;
   flex-direction: column;
@@ -59,9 +59,10 @@ const NavItem = styled.button`
   color: #FFFFFF;
   text-align: left;
   cursor: pointer;
-  transition: background-color ${theme.transitions.fast};
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
+  &:hover [data-u] {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
   }
   &:focus-visible {
     outline: 2px solid ${theme.colors.focusRing};
@@ -346,7 +347,7 @@ function RegionMenu({ onChange }: { onChange?: (j: Jurisdiction) => void }) {
           <Icon name="globe" size={12} />
           {LANGS.find((l) => l.id === lang)?.label}
         </Line1>
-        <Line2>
+        <Line2 data-u>
           {jurisdictionLabel(value, lang)}
           <Icon name="chevronDown" size={14} />
         </Line2>
@@ -475,7 +476,7 @@ function AccountMenu({ user, credits, onSignOut }: { user: User; credits?: numbe
         {user.image && <Avatar src={user.image} alt="" referrerPolicy="no-referrer" />}
         <UserText>
           <Line1>{t.nav.hello(name)}</Line1>
-          <Line2>
+          <Line2 data-u>
             {t.nav.myAccount}
             <Icon name="chevronDown" size={14} />
           </Line2>
@@ -557,7 +558,7 @@ function PolicyMenu() {
         aria-expanded={open}
       >
         <Line1>{t.nav.guide}</Line1>
-        <Line2>
+        <Line2 data-u>
           {t.nav.policies}
           <Icon name="chevronDown" size={14} />
         </Line2>
@@ -668,6 +669,10 @@ const SearchSubmit = styled.button`
 /* ── nav-main (아래 줄, 분야 링크) ───────────────── */
 
 const Main = styled.div`
+  /* 검색 줄 바로 아래에 같이 붙어 있는다 */
+  position: sticky;
+  top: 60px;
+  z-index: 950;
   background: ${theme.colors.navMain};
   height: 39px;
   display: flex;
@@ -685,17 +690,19 @@ const MainLink = styled.button<{ $active?: boolean }>`
   gap: 6px;
   height: 31px;
   padding: 0 9px;
-  background: ${({ $active }) => ($active ? 'rgba(255, 255, 255, 0.12)' : 'transparent')};
+  background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 0;
   color: #FFFFFF;
   font-size: 14px;
   font-weight: ${({ $active }) => ($active ? 700 : 400)};
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color ${theme.transitions.fast};
+  /* 고른 분야는 굵게만, 마우스를 올리면 밑줄 */
   &:hover {
-    background: rgba(255, 255, 255, 0.1);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    text-decoration-thickness: 1px;
   }
   &:focus-visible {
     outline: 2px solid ${theme.colors.focusRing};
@@ -769,7 +776,7 @@ export default function Navbar({
       <Belt>
         <Logo type="button" onClick={() => (onHome ? onHome() : router.push('/'))} aria-label={t.nav.home}>
           <LogoMark />
-          <Wordmark>
+          <Wordmark data-u>
             <span>Super</span>Word
           </Wordmark>
         </Logo>
@@ -814,7 +821,7 @@ export default function Navbar({
           title={user ? t.nav.passesUser : t.nav.passesGuest}
         >
           <Line1>{t.nav.passes}</Line1>
-          <Line2>{creditsText}</Line2>
+          <Line2 data-u>{creditsText}</Line2>
         </NavItem>
         {user ? (
           <AccountMenu user={user} credits={credits} onSignOut={onSignOut} />

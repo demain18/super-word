@@ -22,6 +22,8 @@ export interface ChatMsg {
   canUndo?: boolean;
   undone?: boolean;
   error?: boolean;
+  /** 문서에서 골라 보낸 부분 */
+  quote?: string;
 }
 
 const Box = styled.div`
@@ -206,6 +208,83 @@ const Chips = styled.div`
   }
 `;
 
+/* 문서에서 고른 부분: 입력창 바로 위에 붙는다 */
+const Picked = styled.div`
+  padding: 10px 12px 0;
+  border-top: 1px solid ${c.borderGray};
+  + form {
+    border-top: 0;
+  }
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 8px 7px 10px;
+    border-left: 3px solid ${c.accent};
+    background: #EDF7F9;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  b {
+    margin-right: 6px;
+  }
+  .row button {
+    flex: none;
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: ${c.textLink};
+    cursor: pointer;
+  }
+  .row button:hover {
+    text-decoration: underline;
+  }
+`;
+
+/* 문서에서 골라 고칠 수 있다는 안내. 고르면 그 자리에 고른 부분이 나온다 */
+const PickTip = styled.p`
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px 0;
+  border-top: 1px solid ${c.borderGray};
+  font-size: 12px;
+  line-height: 18px;
+  color: ${c.textPrimary};
+  svg {
+    flex: none;
+    margin-top: 2px;
+    color: ${c.accent};
+  }
+  + form {
+    border-top: 0;
+  }
+`;
+
+const Quote = styled.span`
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-bottom: 4px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.78);
+`;
+
 const Composer = styled.form`
   display: flex;
   align-items: flex-end;
@@ -217,6 +296,8 @@ const Composer = styled.form`
     flex: 1;
     min-height: 38px;
     max-height: 140px;
+    /* 위아래 고정 줄에 가리지 않게 */
+    scroll-margin: 170px 0 100px;
     resize: none;
     border: 1px solid #888C8C;
     border-radius: 8px;
@@ -279,7 +360,12 @@ export default function AiChat({
   onReset,
   examples,
   quota,
+  picked,
+  onClearPick,
 }: {
+  /** 문서에서 고른 글. 있으면 그 부분만 고친다 */
+  picked?: string | null;
+  onClearPick?: () => void;
   quota?: { freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null;
   messages: ChatMsg[];
   busy: boolean;
@@ -296,6 +382,14 @@ export default function AiChat({
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, busy]);
+
+  // 문서에서 고르면 바로 이어서 말할 수 있게 입력창으로
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!picked || !el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [picked]);
 
   // 입력 줄 수에 맞춰 높이 조절
   useEffect(() => {
@@ -359,6 +453,7 @@ export default function AiChat({
         )}
         {messages.map((m, i) => (
           <Bubble key={i} $me={m.role === 'user'} $error={m.error}>
+            {m.quote && <Quote>{m.quote}</Quote>}
             {m.text}
             {m.role === 'assistant' && (m.changed?.length || i === lastUndo || m.undone) ? (
               <Meta>
@@ -386,6 +481,32 @@ export default function AiChat({
           </Bubble>
         )}
       </List>
+      {!picked && (
+        <PickTip>
+          <Icon name="pointer" size={14} />
+          <span>{t.chat.pickTip}</span>
+        </PickTip>
+      )}
+      {picked && (
+        <Picked>
+          <div className="row">
+            <span className="txt">
+              <b>{t.chat.picked}</b>
+              {picked}
+            </span>
+            <button type="button" onClick={onClearPick}>
+              {t.chat.pickClear}
+            </button>
+          </div>
+          <Chips style={{ paddingTop: 8 }}>
+            {t.chat.pickActions.map((a) => (
+              <button key={a} type="button" onClick={() => send(a)} disabled={busy}>
+                {a}
+              </button>
+            ))}
+          </Chips>
+        </Picked>
+      )}
       <Composer
         onSubmit={(e) => {
           e.preventDefault();
@@ -397,7 +518,7 @@ export default function AiChat({
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={t.chat.placeholder}
+          placeholder={picked ? t.chat.pickPlaceholder : t.chat.placeholder}
           aria-label={t.chat.inputLabel}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

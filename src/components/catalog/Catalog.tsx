@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
@@ -8,7 +9,9 @@ import Icon from '@/components/ui/Icon';
 import { Breadcrumb, Divider, TextLink } from '@/components/ui/amz';
 import { TextArea } from '@/components/ui/form';
 import DocSheet from '@/components/doc/DocSheet';
+import { STICKY_TOP } from '@/components/layout/WorkBar';
 import Intro from './Intro';
+import TemplateRequest from './TemplateRequest';
 import { CATEGORIES, categoryLabel, searchTemplates, templatesOf, tplText } from '@/engine/templates';
 import { useI18n } from '@/i18n/I18nProvider';
 import { COUNTRIES, countryName, type Country } from '@/engine/regions';
@@ -33,20 +36,15 @@ interface CatalogProps {
   country: Country;
 }
 
-/* 화면 높이를 채우고, 필터와 목록이 각자 안에서 스크롤한다 */
+/* 페이지 전체가 스크롤되고, 필터만 옆에 붙어 따라온다 */
 const Root = styled.div`
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
 `;
 
 const Wrap = styled.div`
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
   gap: 24px;
   @media (max-width: ${theme.breakpoints.tablet}) {
     grid-template-columns: 1fr;
@@ -54,11 +52,8 @@ const Wrap = styled.div`
 `;
 
 const ListArea = styled.section`
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 6px 32px 0;
-  scrollbar-gutter: stable;
+  min-width: 0;
+  padding-bottom: 32px;
 `;
 
 const Legal = styled.nav`
@@ -84,9 +79,17 @@ const Legal = styled.nav`
 /* ── 왼쪽 필터 ─────────────────────────────────── */
 
 const Side = styled.aside`
-  min-height: 0;
-  overflow-y: auto;
-  padding-bottom: 24px;
+  align-self: start;
+  position: sticky;
+  top: ${STICKY_TOP + 12}px;
+  padding: 0 4px 24px 0;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    position: static;
+  }
+  /* 낮은 화면에서는 따라오지 않고 페이지와 함께 넘어간다 */
+  @media (max-height: 700px) {
+    position: static;
+  }
   font-size: 14px;
   line-height: 20px;
 `;
@@ -165,6 +168,7 @@ const ResultsTitle = styled.h2`
   line-height: 28px;
   font-weight: 700;
   margin: 0;
+  scroll-margin-top: ${STICKY_TOP + 12}px;
 `;
 
 const ResultsSub = styled.p`
@@ -476,14 +480,11 @@ const dotted = (label: string) => label.replace(/, /g, '·').replace(/、/g, '�
 const SCROLL_STORE = 'sw_catalog_scroll';
 
 /**
- * 목록 칸은 자체 스크롤이라 브라우저가 위치를 기억하지 못한다.
+ * 목록과 작성 화면이 한 페이지라 브라우저가 목록의 스크롤 위치를 기억하지 못한다.
  * 같은 나라, 분야, 검색어로 돌아오면 마지막 위치로 되돌린다(세션 동안).
  */
-function useListScroll(key: string) {
-  const ref = useRef<HTMLElement>(null);
+function usePageScroll(key: string) {
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
     let target = 0;
     try {
       const saved = JSON.parse(sessionStorage.getItem(SCROLL_STORE) ?? 'null') as { key: string; top: number } | null;
@@ -491,45 +492,43 @@ function useListScroll(key: string) {
     } catch {
       /* 저장소를 못 쓰면 맨 위 */
     }
-    el.scrollTop = target;
+    window.scrollTo(0, target);
     if (!target) return;
     // 축소판이 늦게 그려져 높이가 모자라면 몇 프레임 더 시도한다
     let tries = 0;
     let raf = 0;
     const again = () => {
-      if (el.scrollTop >= target - 1 || tries++ > 30) return;
-      el.scrollTop = target;
+      if (window.scrollY >= target - 1 || tries++ > 30) return;
+      window.scrollTo(0, target);
       raf = requestAnimationFrame(again);
     };
     raf = requestAnimationFrame(again);
     return () => cancelAnimationFrame(raf);
   }, [key]);
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
     let raf = 0;
     const onScroll = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         try {
-          sessionStorage.setItem(SCROLL_STORE, JSON.stringify({ key, top: el.scrollTop }));
+          sessionStorage.setItem(SCROLL_STORE, JSON.stringify({ key, top: window.scrollY }));
         } catch {
           /* 무시 */
         }
       });
     };
-    el.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      el.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scroll', onScroll);
       cancelAnimationFrame(raf);
     };
   }, [key]);
-  return ref;
 }
 
 export default function Catalog({ query: rawQuery, category, onCategory, onClearQuery, onOpen, onOpenForeign, onCustomGenerate, busy, country }: CatalogProps) {
   const query = rawQuery.trim();
-  const listRef = useListScroll(`${country}|${category}|${query}`);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  usePageScroll(`${country}|${category}|${query}`);
   const { t, lang } = useI18n();
   const [prompt, setPrompt] = useState('');
   const [pages, setPages] = useState<Record<string, number>>(() => Object.fromEntries(PAGE_CACHE));
@@ -662,13 +661,16 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
               }
             }}
           />
-          <div style={{ marginTop: 8 }}>
+          <div style={{ margin: '8px 0 16px' }}>
             <Button variant="normal" size="sm" fullWidth onClick={submitCustom} disabled={!prompt.trim() || busy}>
               <Icon name="sparkle" size={14} />
               {t.catalog.customButton}
             </Button>
           </div>
+          <Divider />
+          <TemplateRequest country={country} />
           <Legal aria-label={t.catalog.legal}>
+            <Link href="/templates">{t.catalog.allPages}</Link>
             <a href="/terms">{t.nav.terms}</a>
             <a href="/privacy">{t.nav.privacy}</a>
             <a href="/refund">{t.nav.refund}</a>
@@ -676,15 +678,15 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
           </Legal>
         </Side>
 
-        <ListArea ref={listRef} aria-label={t.catalog.list}>
+        <ListArea aria-label={t.catalog.list}>
           {category === 'all' && !query && (
             <Intro
               country={country}
               count={all.length}
-              onBrowse={() => listRef.current?.querySelector('h2')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              onBrowse={() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             />
           )}
-          <ResultsTitle>{t.catalog.resultsTitle}</ResultsTitle>
+          <ResultsTitle ref={resultsRef}>{t.catalog.resultsTitle}</ResultsTitle>
           <ResultsSub>{t.catalog.resultsSub}</ResultsSub>
           {results.length === 0 ? (
             <Empty>

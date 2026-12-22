@@ -20,6 +20,12 @@ html, body {
   height: 100%;
 }
 
+html {
+  /* 끝에서 고무줄처럼 튕기지 않게, 모달이 떠도 폭이 흔들리지 않게 */
+  overscroll-behavior-y: none;
+  scrollbar-gutter: stable;
+}
+
 a {
   color: #2162A1;
   text-decoration: none;

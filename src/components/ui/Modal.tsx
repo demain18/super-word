@@ -2,6 +2,7 @@
 
 import { useI18n } from '@/i18n/I18nProvider';
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
 import { theme } from '@/styles/theme';
@@ -114,9 +115,21 @@ export default function Modal({ open, title, onClose, width = 420, children }: M
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // 떠 있는 동안 뒤 페이지는 스크롤되지 않는다
+  useEffect(() => {
+    if (!open) return;
+    const el = document.documentElement;
+    const before = el.style.overflow;
+    el.style.overflow = 'hidden';
+    return () => {
+      el.style.overflow = before;
+    };
+  }, [open]);
+
   if (!open) return null;
 
-  return (
+  // 붙어 다니는 칸(sticky) 안에서 열려도 다른 내용에 가리지 않게 body에 바로 그린다
+  return createPortal(
     <Overlay onClick={onClose}>
       <Dialog
         $width={width}
@@ -133,6 +146,7 @@ export default function Modal({ open, title, onClose, width = 420, children }: M
         </Header>
         {children}
       </Dialog>
-    </Overlay>
+    </Overlay>,
+    document.body
   );
 }

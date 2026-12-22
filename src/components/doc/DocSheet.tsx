@@ -7,7 +7,21 @@ export const A4_PX = (210 / 25.4) * 96;
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
+/** 문서에서 고를 수 있는 단위. 순서(번호)로 가리켜서 다시 그려도 같은 곳을 찾는다 */
+const UNITS = 'td, th, li, .title, .heading, .para, .sm-label, .st, .party-title, .party-line, .sig-date';
+
+export interface DocPick {
+  text: string;
+  blocks: string[];
+  fields: string[];
+  /** 표시용: UNITS 순서 번호 */
+  units: number[];
+}
+
 interface DocSheetProps {
+  /** 있으면 누르거나 드래그해서 부분을 고를 수 있다. 빈 곳을 누르면 null */
+  onPick?: (pick: DocPick | null) => void;
+  picked?: number[] | null;
   /** renderHtmlParts의 css (root 선택자는 .sw-root). Emotion이 css 이름을 가로채서 styles로 받는다 */
   styles: string;
   /** renderHtmlParts의 html (.page 하나) */
@@ -73,6 +87,62 @@ function splitOverflow(el: HTMLElement, page: HTMLElement): HTMLElement | null {
   return null;
 }
 
+const PICK_CSS = `.sw-root.pick :is(${UNITS}){cursor:pointer}@media(hover:hover){.sw-root.pick :is(${UNITS}):hover{outline:1px dashed #6F9FA8;outline-offset:1px}}.sw-root :is(${UNITS}).picked{background:#E3F4F7!important;outline:2px solid #007185!important;outline-offset:1px}`;
+
+/** 그림자 DOM 안에서 드래그한 범위(브라우저마다 얻는 방법이 다르다) */
+function dragRange(shadow: ShadowRoot): Range | null {
+  const own = (shadow as ShadowRoot & { getSelection?: () => Selection | null }).getSelection?.();
+  const s = own ?? window.getSelection();
+  if (!s) return null;
+  const composed = (s as Selection & { getComposedRanges?: (o: { shadowRoots: ShadowRoot[] }) => StaticRange[] }).getComposedRanges;
+  const src = !own && composed ? composed.call(s, { shadowRoots: [shadow] })[0] : s.rangeCount ? s.getRangeAt(0) : null;
+  if (!src || !shadow.contains(src.startContainer) || !shadow.contains(src.endContainer)) return null;
+  const r = document.createRange();
+  r.setStart(src.startContainer, src.startOffset);
+  r.setEnd(src.endContainer, src.endOffset);
+  return r.collapsed ? null : r;
+}
+
+const clean = (s: string) => s.replace(/\u00a0/g, ' ').replace(/^\s*[•①-⑳]\s*/, '').trim();
+
+function readPick(root: HTMLElement, target: Element | null, range: Range | null): DocPick | null {
+  const all = Array.from(root.querySelectorAll<HTMLElement>(UNITS));
+  const dragged = range ? clean(range.toString()) : '';
+  let units: HTMLElement[];
+  if (range && dragged) {
+    units = all.filter((el) => {
+      if (!range.intersectsNode(el)) return false;
+      // 경계만 닿은 요소는 뺀다
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
+      return !!clean(r.toString());
+    });
+  } else {
+    const el = target?.closest<HTMLElement>(UNITS);
+    units = el ? [el] : [];
+  }
+  if (!units.length) return null;
+  const blocks = new Set<string>();
+  const fields = new Set<string>();
+  for (const el of units) {
+    const b = el.closest<HTMLElement>('[data-block]');
+    if (b?.dataset.block) blocks.add(b.dataset.block);
+    let marked = Array.from(el.querySelectorAll<HTMLElement>('[data-field]'));
+    if (range && dragged) marked = marked.filter((m) => range.intersectsNode(m));
+    marked.forEach((m) => m.dataset.field && fields.add(m.dataset.field));
+  }
+  // 고른 칸에 연결된 입력이 없으면(빈 표 칸, 합계) 그 블록의 입력 칸을 쓴다
+  if (!fields.size) {
+    for (const el of units) el.closest('[data-block]')?.querySelectorAll<HTMLElement>('[data-field]').forEach((m) => m.dataset.field && fields.add(m.dataset.field));
+  }
+  const text = dragged || clean(units[0].textContent ?? '');
+  // 빈 칸은 이름으로라도 가리킨다
+  const label = text || clean(units[0].closest('tr')?.querySelector('th')?.textContent ?? '');
+  return label ? { text: label, blocks: [...blocks], fields: [...fields], units: units.map((u) => all.indexOf(u)) } : null;
+}
+
 const isHeading = (el: Element | null) => !!el && /^H[1-6]$/.test(el.tagName);
 
 function paginate(root: HTMLElement): number {
@@ -133,7 +203,7 @@ function paginate(root: HTMLElement): number {
  * 엔진 문서를 그림자 DOM에 그린다. iframe과 달리 입력할 때마다 다시 불러오지 않아
  * 깜박임이 없고 스크롤 위치가 그대로다. 페이지 스타일이 앱으로 새지 않는다.
  */
-export default function DocSheet({ styles, html, variant = 'full', className, onPages }: DocSheetProps) {
+export default function DocSheet({ styles, html, variant = 'full', className, onPages, onPick, picked }: DocSheetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLStyleElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -156,7 +226,7 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
   }, []);
 
   useIsoLayoutEffect(() => {
-    if (styleRef.current) styleRef.current.textContent = styles + (variant === 'thumb' ? THUMB_CSS : FULL_CSS);
+    if (styleRef.current) styleRef.current.textContent = styles + (variant === 'thumb' ? THUMB_CSS : FULL_CSS) + PICK_CSS;
   }, [styles, variant]);
 
   useIsoLayoutEffect(() => {
@@ -177,6 +247,35 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
       onPages(n);
     }
   }, [html, styles, variant]);
+
+  const pickable = !!onPick;
+  useIsoLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.classList.toggle('pick', pickable);
+    const on = new Set(picked ?? []);
+    root.querySelectorAll(UNITS).forEach((el, i) => el.classList.toggle('picked', on.has(i)));
+  }, [html, styles, variant, picked, pickable]);
+
+  const pickRef = useRef(onPick);
+  useEffect(() => {
+    pickRef.current = onPick;
+  });
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !pickable) return;
+    const onUp = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target as Element | null;
+      // 브라우저가 이전 드래그를 푼 다음에 읽는다
+      window.setTimeout(() => {
+        const range = dragRange(root.getRootNode() as ShadowRoot);
+        pickRef.current?.(readPick(root, target, range));
+      }, 0);
+    };
+    root.addEventListener('mouseup', onUp);
+    return () => root.removeEventListener('mouseup', onUp);
+  }, [pickable]);
 
   // 폭에 맞춰 축소(확대는 하지 않음)
   useEffect(() => {

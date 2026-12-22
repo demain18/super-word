@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenerativeAI, type GenerationConfig } from '@google/generative-ai';
 import { generateTracked } from '@/lib/ai-usage';
+import { checkChatQuota, quotaMessage } from '@/lib/chat-quota';
+import { getCurrentUser } from '@/lib/auth';
 import { Packer } from 'docx';
 import { buildContentFillPrompt, buildCustomFeedbackPrompt, buildCustomFormPrompt, buildCustomEditPrompt, buildStyleFromPrompt } from '@/lib/prompts';
 import { buildDocument, buildDocumentFromAI, buildDocumentWithReplacements, extractPlaceholders, AIDocumentContent } from '@/lib/docx-builder';
@@ -26,6 +28,9 @@ function jsonModel() {
     } as GenerationConfig,
   });
 }
+
+/** Gemini를 부르는 작업. 양식별 채팅과 같은 횟수에서 깎는다 */
+const AI_ACTIONS = new Set(['custom-feedback', 'content', 'custom-generate', 'custom-edit', 'style-prompt']);
 
 function parseAIResponse<T>(responseText: string): T | null {
   try {
@@ -70,6 +75,28 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const { action, reportType, style, customFeedback, userInput, sessionId, version: currentVersion } = body;
+
+    // 빈 요청은 AI를 부르지 않으니 횟수를 깎기 전에 거른다
+    if ((action === 'custom-generate' || action === 'style-prompt') && !String(body.prompt || '').trim()) {
+      return NextResponse.json({ error: 'EMPTY_PROMPT' }, { status: 400 });
+    }
+    if (action === 'custom-edit' && (!body.aiContent?.sections || !String(body.instruction || '').trim())) {
+      return NextResponse.json({ error: 'MISSING_CONTENT' }, { status: 400 });
+    }
+
+    let userId: string | null = null;
+    let usageAction = String(action);
+    if (AI_ACTIONS.has(action)) {
+      userId = (await getCurrentUser().catch(() => null))?.id ?? null;
+      const quota = await checkChatQuota(req.headers, userId);
+      if (!quota.ok) {
+        return NextResponse.json(
+          { error: quotaMessage(quota.reason, body.lang), code: 'CHAT_LIMIT' },
+          { status: 429, headers: quota.retryAfter ? { 'Retry-After': String(quota.retryAfter) } : undefined }
+        );
+      }
+      if (quota.bonus) usageAction = `bonus:${action}`;
+    }
 
     const sid = sessionId || randomUUID();
     const nextVersion = (currentVersion || 0) + 1;
@@ -158,7 +185,7 @@ export async function POST(req: NextRequest) {
           customFeedback,
           typeof currentStyle === 'string' ? currentStyle : null
         );
-        const result = await generateTracked(model, { route: 'generate', action, guestId }, prompt);
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, prompt);
         const responseText = result.response.text();
 
         const aiContent = parseAIResponse<AIDocumentContent & { message?: string }>(responseText);
@@ -195,7 +222,7 @@ export async function POST(req: NextRequest) {
 
         const model = jsonModel();
         const prompt = buildContentFillPrompt(reportType as ReportType, placeholders, userInput);
-        const result = await generateTracked(model, { route: 'generate', action, guestId }, prompt);
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, prompt);
         const responseText = result.response.text();
 
         const parsed = parseAIResponse<{ replacements: Record<string, string>; message?: string; title?: string }>(responseText);
@@ -233,7 +260,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'EMPTY_PROMPT' }, { status: 400 });
         }
         const model = jsonModel();
-        const result = await generateTracked(model, { route: 'generate', action, guestId }, buildCustomFormPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildCustomFormPrompt(userPrompt));
         const ai = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
         if (!ai?.sections) {
           return NextResponse.json({
@@ -295,7 +322,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'MISSING_CONTENT' }, { status: 400 });
         }
         const model = jsonModel();
-        const result = await generateTracked(model, { route: 'generate', action, guestId }, 
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, 
           buildCustomEditPrompt(JSON.stringify(ai), instruction)
         );
         const edited = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
@@ -334,7 +361,7 @@ export async function POST(req: NextRequest) {
         }
         const ai = body.aiContent as AIDocumentContent | undefined;
         const model = jsonModel();
-        const result = await generateTracked(model, { route: 'generate', action, guestId }, buildStyleFromPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildStyleFromPrompt(userPrompt));
         const spec = parseAIResponse<CustomStyleSpec & { message?: string }>(result.response.text());
         if (!spec?.font) {
           return NextResponse.json({

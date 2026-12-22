@@ -72,3 +72,12 @@ CREATE TABLE IF NOT EXISTS ai_usage (
 );
 CREATE INDEX IF NOT EXISTS ai_usage_created_idx ON ai_usage (created_at DESC);
 CREATE INDEX IF NOT EXISTS ai_usage_guest_idx ON ai_usage (guest_id, created_at DESC);
+
+-- 추가를 바라는 양식 의견(src/app/api/template-requests). 추가 전용, 기존 테이블에 영향 없음
+CREATE TABLE IF NOT EXISTS template_requests (
+  id          bigserial PRIMARY KEY,
+  body        text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 500),
+  country     text,                    -- KR | US | JP
+  lang        text,                    -- ko | en | ja
+  created_at  timestamptz NOT NULL DEFAULT now()
+);

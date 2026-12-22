@@ -2,7 +2,10 @@
  * 메모리 기반 고정 창 횟수 제한. 서버 한 대(Railway 단일 인스턴스) 기준이며,
  * 재시작하면 초기화된다. 비용이 드는 AI 호출을 남용으로부터 막는 용도.
  */
-const buckets = new Map<string, { count: number; reset: number }>();
+type Buckets = Map<string, { count: number; reset: number }>;
+// API 라우트마다 모듈이 따로 올라갈 수 있어 전역에 하나만 둔다(횟수를 라우트끼리 나눠 쓰려면 필요)
+const store = globalThis as typeof globalThis & { __rateBuckets?: Buckets };
+const buckets: Buckets = (store.__rateBuckets ??= new Map());
 
 export function hit(key: string, limit: number, windowMs: number): { ok: boolean; retryAfter: number } {
   const now = Date.now();

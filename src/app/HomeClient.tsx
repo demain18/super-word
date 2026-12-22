@@ -15,7 +15,7 @@ import StylePicker from '@/components/StylePicker';
 import RecentProjects, { projectLabel } from '@/components/RecentProjects';
 import WorkBar from '@/components/layout/WorkBar';
 import LoadingOverlay from '@/components/common/LoadingOverlay';
-import DocSheet from '@/components/doc/DocSheet';
+import DocSheet, { type DocPick } from '@/components/doc/DocSheet';
 import LegacyFrame from '@/components/doc/LegacyFrame';
 import FieldForm from '@/components/detail/FieldForm';
 import AiChat, { type ChatMsg } from '@/components/detail/AiChat';
@@ -54,15 +54,14 @@ const c = theme.colors;
 
 /* 화면 하나에 다 들어가는 앱 틀: 페이지 자체는 스크롤하지 않고 목록과 입력 칸만 안에서 스크롤한다.
  * 아래 고정 줄(ActionBar)이 있으면 그 높이만큼 뺀다(--sw-actionbar). */
-const Shell = styled.div`
-  height: calc(100dvh - var(--sw-actionbar, 0px));
+/* 양식 선택은 페이지 전체가 스크롤되고, 스타일과 내용 작성은 화면에 고정해 두 칸이 각자 스크롤한다 */
+const Shell = styled.div<{ $fixed: boolean }>`
+  min-height: 100dvh;
+  padding-bottom: var(--sw-actionbar, 0px);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  @media (max-width: ${theme.breakpoints.tablet}) {
-    height: auto;
-    min-height: calc(100dvh - var(--sw-actionbar, 0px));
-    overflow: visible;
+  @media (min-width: 769px) {
+    ${({ $fixed }) => $fixed && 'height: 100dvh; overflow: hidden;'}
   }
 `;
 
@@ -235,6 +234,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const [focusField, setFocusField] = useState<string | null>(null);
   /** AI가 방금 바꾼 칸과 블록. 미리보기에서 노랗게 표시한다 */
   const [aiMarks, setAiMarks] = useState<{ fields: string[]; blocks: string[] } | null>(null);
+  /** 미리보기에서 고른 부분. 고를 때의 값과 같을 때만 유효하다(문서가 바뀌면 저절로 풀린다) */
+  const [pick, setPick] = useState<{ sel: DocPick; values: Values } | null>(null);
   const focusByUser = useCallback((id: string | null) => {
     setAiMarks(null);
     setFocusField(id);
@@ -580,11 +581,21 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     if (chatOpen) void loadChatQuota();
   }, [chatOpen, user?.id, credits, loadChatQuota]);
 
+  const picked = pick && engine && pick.values === engine.values && state.currentStep === 3 ? pick.sel : null;
+  const handlePick = (sel: DocPick | null) => {
+    if (chatBusy) return;
+    // 같은 곳을 다시 누르면 푼다
+    const same = !!sel && !!picked && sel.text === picked.text && sel.units.join() === picked.units.join();
+    setAiMarks(null);
+    setFocusField(null);
+    setPick(sel && engine && !same ? { sel, values: engine.values } : null);
+  };
+
   const handleChat = async (text: string) => {
     if (!tpl || !engine || chatBusy) return;
     const tplId = tpl.id;
     const before = engine.values;
-    const msgs: ChatMsg[] = [...chatMsgs, { role: 'user', text }];
+    const msgs: ChatMsg[] = [...chatMsgs, { role: 'user', text, quote: picked?.text }];
     setChat({ tplId, msgs, undo: chat.tplId === tplId ? chat.undo : null });
     setChatBusy(true);
     try {
@@ -595,8 +606,9 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           templateId: tplId,
           values: before,
           // 되돌린 답은 표시해서 보내, AI가 이미 바꿨다고 착각하지 않게 한다
-          messages: msgs.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text, undone: m.undone || undefined })),
+          messages: msgs.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.quote ? `(문서에서 고른 부분: "${m.quote.slice(0, 200)}") ${m.text}` : m.text, undone: m.undone || undefined })),
           lang,
+          selection: picked ? { text: picked.text, blocks: picked.blocks, fields: picked.fields } : undefined,
         }),
       });
       const data = await res.json();
@@ -896,7 +908,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         const res = await fetch('/api/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-guest-id': getGuestId() },
-          body: JSON.stringify({ ...body, sessionId: state.sessionId || undefined, version: state.versions.length }),
+          body: JSON.stringify({ ...body, lang, sessionId: state.sessionId || undefined, version: state.versions.length }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || t.detail.genericError);
@@ -928,7 +940,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         cleanup();
       }
     },
-    [state.sessionId, state.versions.length, animateLoadingMessages, t]
+    [state.sessionId, state.versions.length, animateLoadingMessages, t, lang]
   );
 
   const handleCustomGenerate = async (prompt: string): Promise<boolean> => {
@@ -1142,7 +1154,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         </SubHeader>
         <DetailGrid>
           <PreviewColumn
-            status={<span>{t.detail.previewLive}</span>}
+            status={<span>{step === 3 ? t.chat.pickHint : t.detail.previewLive}</span>}
             statusRight={<SaveStatus state={saveUi} text={autoSaveText} />}
             big={{ title: tplName, content: <DocSheet styles={sheet.css} html={sheet.html} /> }}
             versions={
@@ -1157,7 +1169,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
               setEngine((prev) => (prev ? { ...prev, values: v.values, style: v.style } : prev));
             }}
           >
-            <DocSheet styles={sheet.css} html={sheet.html} />
+            <DocSheet styles={sheet.css} html={sheet.html} onPick={step === 3 ? handlePick : undefined} picked={picked?.units} />
           </PreviewColumn>
 
           <CenterCol>
@@ -1220,6 +1232,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                 <Section>
                   <AiChat
                     quota={chatQuota}
+                    picked={picked?.text}
+                    onClearPick={() => setPick(null)}
                     messages={chatMsgs}
                     busy={chatBusy}
                     onSend={handleChat}
@@ -1359,7 +1373,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   );
 
   return (
-    <Shell>
+    <Shell $fixed={step !== 1}>
       <Navbar
         user={user}
         onSignOut={handleSignOut}

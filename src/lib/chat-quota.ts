@@ -3,6 +3,7 @@
  * - 누구나: 시간당 20회(연타 방지), 하루 무료 15회(IP, 게스트 id, 계정 각각)
  * - 이용권 구매자: 무료분을 다 쓰면 유효한 이용권 장당 30회가 더 열린다. 보너스로 쓴 대화는
  *   ai_usage.action 앞에 'bonus:'를 붙여 기록하고 그 수만큼 깎으니 무한히 쓸 수는 없다.
+ * 양식별 채팅(api/engine/chat)과 AI 양식 만들기, 수정(api/generate)이 같은 횟수를 나눠 쓴다.
  * 무료 카운트는 서버 메모리, 구매자 보너스는 DB(passes, ai_usage)를 읽어 계산한다(쓰기 없음).
  */
 import { getPool } from '@/lib/db';
@@ -26,7 +27,7 @@ async function bonusInfo(userId: string): Promise<{ total: number; left: number 
     const bought = Number(rows[0]?.bought ?? 0);
     if (!bought || !rows[0]?.since) return { total: 0, left: 0 };
     const used = await pool.query<{ n: string }>(
-      `SELECT count(*) AS n FROM ai_usage WHERE user_id = $1 AND route = 'chat' AND action LIKE 'bonus:%' AND created_at >= $2`,
+      `SELECT count(*) AS n FROM ai_usage WHERE user_id = $1 AND route IN ('chat', 'generate') AND action LIKE 'bonus:%' AND created_at >= $2`,
       [userId, rows[0].since]
     );
     const total = bought * BONUS_PER_CREDIT;
@@ -51,6 +52,16 @@ export async function checkChatQuota(headers: Headers, userId: string | null): P
   }
   if (!userId) return { ok: false, reason: 'free', retryAfter: 0 };
   return (await bonusInfo(userId)).left > 0 ? { ok: true, bonus: true } : { ok: false, reason: 'bonus', retryAfter: 0 };
+}
+
+/** 한도에 걸렸을 때 보여 줄 말 */
+export function quotaMessage(reason: 'hourly' | 'free' | 'bonus', lang?: string): string {
+  const L = lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'ko';
+  return {
+    hourly: { ko: '잠깐 너무 많이 보냈어요. 조금 뒤에 다시 보내 주세요', en: 'Too many messages in a short time. Please try again shortly', ja: '短時間に送信が多すぎます。少し時間をおいてお試しください' },
+    free: { ko: `오늘 무료 대화 ${FREE_PER_DAY}회를 다 썼어요. 로그인하고 이용권을 사면 장당 ${BONUS_PER_CREDIT}회가 더 열려요`, en: `You have used today's ${FREE_PER_DAY} free messages. Buying credits unlocks ${BONUS_PER_CREDIT} more per credit`, ja: `本日の無料${FREE_PER_DAY}回を使い切りました。利用券を購入すると1枚につき${BONUS_PER_CREDIT}回追加されます` },
+    bonus: { ko: `대화 횟수를 다 썼어요. 이용권을 더 사면 장당 ${BONUS_PER_CREDIT}회가 열리고, 내일 무료 ${FREE_PER_DAY}회가 다시 생겨요`, en: `You are out of messages. More credits unlock ${BONUS_PER_CREDIT} each, and ${FREE_PER_DAY} free ones return tomorrow`, ja: `対話回数を使い切りました。利用券1枚ごとに${BONUS_PER_CREDIT}回追加され、明日また無料${FREE_PER_DAY}回が使えます` },
+  }[reason][L];
 }
 
 export interface ChatQuotaStatus {
