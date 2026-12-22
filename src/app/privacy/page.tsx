@@ -96,7 +96,7 @@ export default function PrivacyPage() {
           <p>회사는 원활한 서비스 제공을 위해 아래와 같이 개인정보 처리 업무를 위탁하고 있습니다.</p>
           <ul style={{ paddingLeft: 18, marginTop: 6 }}>
             <li><strong>토스페이먼츠(주):</strong> 결제 처리 및 결제 도용 방지</li>
-            <li><strong>Supabase Inc.:</strong> 회원 인증 및 데이터 보관(클라우드 인프라)</li>
+            <li><strong>Railway Corporation:</strong> 서비스 운영 및 데이터 보관(클라우드 인프라)</li>
             <li><strong>Google LLC:</strong> 소셜 로그인(인증) 처리</li>
           </ul>
         </section>

@@ -1,4 +1,4 @@
-import { createServiceClient } from '@/lib/supabase/service';
+import { getPool, withTransaction, iso } from '@/lib/db';
 import { PACKAGES, type PackageCode } from '@/lib/passes-config';
 
 export type { PackageCode } from '@/lib/passes-config';
@@ -26,30 +26,28 @@ export class NoCreditsError extends Error {
 }
 
 export async function getCreditsSummary(userId: string): Promise<CreditsSummary> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('passes')
-    .select('id, package_code, credits_total, credits_remaining, purchased_at, expires_at, status')
-    .eq('user_id', userId)
-    .order('expires_at', { ascending: true });
-  if (error) throw error;
+  const { rows } = await getPool().query(
+    `SELECT id, package_code, credits_total, credits_remaining, purchased_at, expires_at, status
+       FROM passes WHERE user_id = $1 ORDER BY expires_at ASC`,
+    [userId]
+  );
 
   const now = Date.now();
-  const rows = (data ?? []).map((r) => ({
-    id: r.id as string,
-    packageCode: r.package_code as string,
-    creditsTotal: r.credits_total as number,
-    creditsRemaining: r.credits_remaining as number,
-    purchasedAt: r.purchased_at as string,
-    expiresAt: r.expires_at as string,
-    status: r.status as PassRow['status'],
+  const passes: PassRow[] = rows.map((r) => ({
+    id: r.id,
+    packageCode: r.package_code,
+    creditsTotal: r.credits_total,
+    creditsRemaining: r.credits_remaining,
+    purchasedAt: iso(r.purchased_at),
+    expiresAt: iso(r.expires_at),
+    status: r.status,
   }));
 
-  const totalCredits = rows
+  const totalCredits = passes
     .filter((p) => p.status === 'active' && p.creditsRemaining > 0 && new Date(p.expiresAt).getTime() > now)
     .reduce((sum, p) => sum + p.creditsRemaining, 0);
 
-  return { totalCredits, passes: rows };
+  return { totalCredits, passes };
 }
 
 export interface IssuePassResult {
@@ -57,34 +55,32 @@ export interface IssuePassResult {
   duplicated: boolean;
 }
 
+/**
+ * 결제 완료(Paddle transaction.completed) 후 이용권 발급.
+ * order_id = Paddle 트랜잭션 id 기준 멱등 — 웹훅 재전송에도 한 번만 발급된다.
+ */
 export async function issuePass(
   userId: string,
   packageCode: PackageCode,
-  meta: { orderId: string; paymentKey: string; amount: number }
+  meta: { orderId: string; amountPaid: number; customerId?: string | null }
 ): Promise<IssuePassResult> {
   const pkg = PACKAGES[packageCode];
   if (!pkg) throw new Error('INVALID_PACKAGE');
-  if (meta.amount !== pkg.amount) throw new Error('AMOUNT_MISMATCH');
 
-  const svc = createServiceClient();
-
-  const { data: existing } = await svc
-    .from('passes')
-    .select('id')
-    .eq('order_id', meta.orderId)
-    .maybeSingle();
-
-  const { data, error } = await svc.rpc('issue_pass', {
-    p_user: userId,
-    p_package_code: packageCode,
-    p_credits: pkg.credits,
-    p_amount_paid: pkg.amount,
-    p_order_id: meta.orderId,
-    p_payment_key: meta.paymentKey,
-  });
-  if (error) throw error;
-
-  return { passId: data as string, duplicated: !!existing };
+  const pool = getPool();
+  const inserted = await pool.query(
+    `INSERT INTO passes (user_id, package_code, credits_total, credits_remaining,
+                         amount_paid, order_id, payment_key, source, expires_at)
+     VALUES ($1, $2, $3, $3, $4, $5, $6, 'paddle', now() + interval '1 year')
+     ON CONFLICT (order_id) DO NOTHING
+     RETURNING id`,
+    [userId, packageCode, pkg.credits, meta.amountPaid, meta.orderId, meta.customerId ?? null]
+  );
+  if (inserted.rows[0]) {
+    return { passId: inserted.rows[0].id, duplicated: false };
+  }
+  const existing = await pool.query(`SELECT id FROM passes WHERE order_id = $1`, [meta.orderId]);
+  return { passId: existing.rows[0].id, duplicated: true };
 }
 
 export interface ConsumeCreditResult {
@@ -92,64 +88,74 @@ export interface ConsumeCreditResult {
   remainingTotal: number;
 }
 
+/** 만료 임박 순(FIFO)으로 1회 차감. 행 잠금으로 동시 차감을 막는다. */
 export async function consumeCredit(
   userId: string,
   meta: { downloadId: string }
 ): Promise<ConsumeCreditResult> {
-  const svc = createServiceClient();
-  const { data, error } = await svc.rpc('consume_credit', {
-    p_user: userId,
-    p_download_id: meta.downloadId,
-  });
-  if (error) {
-    if (String(error.message || '').includes('NO_CREDITS')) {
-      throw new NoCreditsError();
-    }
-    throw error;
-  }
+  return withTransaction(async (c) => {
+    const pick = await c.query(
+      `SELECT id FROM passes
+        WHERE user_id = $1 AND status = 'active' AND credits_remaining > 0 AND expires_at > now()
+        ORDER BY expires_at ASC, purchased_at ASC
+        LIMIT 1 FOR UPDATE`,
+      [userId]
+    );
+    const passId: string | undefined = pick.rows[0]?.id;
+    if (!passId) throw new NoCreditsError();
 
-  const row = Array.isArray(data) ? data[0] : data;
-  return {
-    passId: (row?.pass_id ?? '') as string,
-    remainingTotal: (row?.remaining_total ?? 0) as number,
-  };
+    await c.query(
+      `UPDATE passes
+          SET credits_remaining = credits_remaining - 1,
+              status = CASE WHEN credits_remaining - 1 = 0 THEN 'exhausted' ELSE status END
+        WHERE id = $1`,
+      [passId]
+    );
+    await c.query(
+      `INSERT INTO pass_consumptions (user_id, pass_id, download_id) VALUES ($1, $2, $3)`,
+      [userId, passId, meta.downloadId]
+    );
+    const total = await c.query(
+      `SELECT COALESCE(SUM(credits_remaining), 0)::int AS total
+         FROM passes WHERE user_id = $1 AND status = 'active' AND expires_at > now()`,
+      [userId]
+    );
+    return { passId, remainingTotal: total.rows[0].total as number };
+  });
 }
 
 export interface DownloadHistoryRow {
   id: string;
   credits_used: number;
   created_at: string;
-  report:
-    | {
-        id: string;
-        filename: string;
-        version: number;
-        label: string | null;
-        title: string | null;
-        session_id: string;
-        report_type: string | null;
-      }
-    | Array<{
-        id: string;
-        filename: string;
-        version: number;
-        label: string | null;
-        title: string | null;
-        session_id: string;
-        report_type: string | null;
-      }>
-    | null;
+  report: {
+    id: string;
+    filename: string;
+    version: number;
+    label: string | null;
+    title: string | null;
+    session_id: string;
+    report_type: string | null;
+  } | null;
 }
 
 export async function listDownloadHistory(userId: string): Promise<DownloadHistoryRow[]> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('downloads')
-    .select(
-      'id, credits_used, created_at, report:reports ( id, filename, version, label, title, session_id, report_type )'
-    )
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as DownloadHistoryRow[];
+  const { rows } = await getPool().query(
+    `SELECT d.id, d.credits_used, d.created_at,
+            CASE WHEN r.id IS NULL THEN NULL ELSE json_build_object(
+              'id', r.id, 'filename', r.filename, 'version', r.version, 'label', r.label,
+              'title', r.title, 'session_id', r.session_id, 'report_type', r.report_type
+            ) END AS report
+       FROM downloads d
+       LEFT JOIN reports r ON r.id = d.report_id
+      WHERE d.user_id = $1
+      ORDER BY d.created_at DESC`,
+    [userId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    credits_used: r.credits_used,
+    created_at: iso(r.created_at),
+    report: r.report,
+  }));
 }

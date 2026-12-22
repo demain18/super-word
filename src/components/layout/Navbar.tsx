@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { theme } from '@/styles/theme';
 import { COMPANY_INFO } from '@/lib/company-info';
-import type { User } from '@supabase/supabase-js';
+import type { AppUser as User } from '@/lib/auth-types';
 
 interface NavbarProps {
   currentStep: 1 | 2 | 3 | null;
@@ -510,14 +510,8 @@ export default function Navbar({
   credits,
 }: NavbarProps) {
   const router = useRouter();
-  const meta = (user?.user_metadata ?? {}) as {
-    full_name?: string;
-    name?: string;
-    avatar_url?: string;
-    picture?: string;
-  };
-  const displayName = meta.full_name || meta.name || user?.email || '';
-  const avatarUrl = meta.avatar_url || meta.picture || '';
+  const displayName = user?.name || user?.email || '';
+  const avatarUrl = user?.image || '';
   const showSteps = currentStep !== null;
 
   return (

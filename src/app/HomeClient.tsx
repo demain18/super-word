@@ -14,9 +14,8 @@ import Toast from '@/components/Toast';
 import RecentProjects from '@/components/RecentProjects';
 import { AppState, ReportType, StyleType, Message, VersionEntry } from '@/types';
 import type { ProjectSummary } from '@/lib/reports';
-import { createClient } from '@/lib/supabase/client';
-import { getTossClientKey } from '@/lib/toss-client';
-import type { User } from '@supabase/supabase-js';
+import { authClient } from '@/lib/auth-client';
+import type { AppUser as User } from '@/lib/auth-types';
 
 const AppLayout = styled.div`
   display: flex;
@@ -175,14 +174,6 @@ export default function HomeClient({ initialUser, initialCredits }: HomeClientPr
     userRef.current = user;
   }, [user]);
 
-  useEffect(() => {
-    const supabase = createClient();
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
-    return () => sub.subscription.unsubscribe();
-  }, []);
-
   const refreshCredits = useCallback(async () => {
     try {
       const res = await fetch('/api/passes');
@@ -294,15 +285,8 @@ export default function HomeClient({ initialUser, initialCredits }: HomeClientPr
       } catch {
         // 저장 실패는 무시 — 로그인 자체는 진행
       }
-      const supabase = createClient();
-      await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-          // 항상 구글 계정 선택 화면을 띄운다(이미 로그인된 계정으로 자동 통과 방지).
-          queryParams: { prompt: 'select_account' },
-        },
-      });
+      // 계정 선택 화면 강제(prompt=select_account)는 서버 설정(src/lib/auth.ts)에서 건다.
+      await authClient.signIn.social({ provider: 'google', callbackURL: '/' });
     },
     [state, previewHtml]
   );
@@ -313,8 +297,7 @@ export default function HomeClient({ initialUser, initialCredits }: HomeClientPr
     userRef.current = null;
     setUser(null);
     setCredits(null);
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await authClient.signOut();
   }, []);
 
   const animateLoadingMessages = useCallback(
@@ -689,12 +672,6 @@ export default function HomeClient({ initialUser, initialCredits }: HomeClientPr
   }, [user, refreshCredits, requestDownload]);
 
   const isStep3 = state.currentStep === 3;
-  let tossClientKey = '';
-  try {
-    tossClientKey = getTossClientKey();
-  } catch {
-    // env not configured; dialog renders disabled
-  }
 
   return (
     <>
@@ -759,13 +736,20 @@ export default function HomeClient({ initialUser, initialCredits }: HomeClientPr
           </StepTrack>
         </OptionsPanel>
       </AppLayout>
-      {user && tossClientKey && (
+      {user && (
         <PurchaseDialog
           open={purchaseDialog.open}
           user={user}
-          tossClientKey={tossClientKey}
           reportId={purchaseDialog.reportId}
+          creditsBefore={credits ?? 0}
           onClose={() => setPurchaseDialog({ open: false })}
+          onPurchased={(total) => {
+            const pendingReport = purchaseDialog.reportId;
+            setPurchaseDialog({ open: false });
+            setCredits(total);
+            // 이용권이 없어 막혔던 다운로드를 바로 이어간다.
+            if (pendingReport) requestDownload(pendingReport);
+          }}
         />
       )}
       <AuthModal

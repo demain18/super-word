@@ -8,9 +8,10 @@ import { theme } from '@/styles/theme';
 import Navbar from '@/components/layout/Navbar';
 import SiteFooter from '@/components/layout/SiteFooter';
 import Button from '@/components/common/Button';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 import { PACKAGE_LIST, PACKAGES, type PackageCode } from '@/lib/passes-config';
-import type { User } from '@supabase/supabase-js';
+import type { AppUser as User } from '@/lib/auth-types';
+import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 import type { PassRow, DownloadHistoryRow } from '@/lib/passes';
 
 interface Props {
@@ -18,7 +19,6 @@ interface Props {
   initialTotalCredits: number;
   initialPasses: PassRow[];
   initialHistory: DownloadHistoryRow[];
-  tossClientKey: string;
 }
 
 const Page = styled.div`
@@ -269,7 +269,6 @@ export default function PointClient({
   initialTotalCredits,
   initialPasses,
   initialHistory,
-  tossClientKey,
 }: Props) {
   const router = useRouter();
   const [totalCredits, setTotalCredits] = useState(initialTotalCredits);
@@ -279,8 +278,7 @@ export default function PointClient({
   const [error, setError] = useState<string | null>(null);
 
   const handleSignOut = useCallback(async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await authClient.signOut();
     router.push('/');
   }, [router]);
 
@@ -304,26 +302,13 @@ export default function PointClient({
     setBusy(code);
     const pkg = PACKAGES[code];
     try {
-      const { loadTossPayments } = await import('@tosspayments/tosspayments-sdk');
-      const tossPayments = await loadTossPayments(tossClientKey);
-      const payment = tossPayments.payment({ customerKey: user.id });
-      const orderId = (crypto?.randomUUID?.() ??
-        `order_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
-      await payment.requestPayment({
-        method: 'CARD',
-        amount: { currency: 'KRW', value: pkg.amount },
-        orderId,
-        orderName: pkg.orderName,
-        successUrl: `${window.location.origin}/point/payment/success?packageCode=${pkg.code}`,
-        failUrl: `${window.location.origin}/point/payment/fail`,
-        customerName: user.user_metadata?.full_name || user.email || '회원',
-        card: {
-          useEscrow: false,
-          flowMode: 'DEFAULT',
-          useCardPoint: false,
-          useAppCardOnly: false,
-        },
-      });
+      const completed = await openPassCheckout(pkg.code, user);
+      if (!completed) return;
+      const total = await waitForCredits(totalCredits);
+      if (total === null) {
+        setError('결제는 완료됐어요. 이용권 반영이 지연되고 있으니 잠시 후 새로고침해 주세요.');
+      }
+      await refresh();
     } catch (e) {
       const msg = e instanceof Error ? e.message : '결제 요청에 실패했습니다.';
       setError(msg);

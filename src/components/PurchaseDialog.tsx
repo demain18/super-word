@@ -5,14 +5,18 @@ import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import { PACKAGE_LIST, PACKAGES, type PackageCode } from '@/lib/passes-config';
-import type { User } from '@supabase/supabase-js';
+import type { AppUser as User } from '@/lib/auth-types';
+import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 
 interface Props {
   open: boolean;
   user: User;
-  tossClientKey: string;
   reportId?: string;
+  /** 구매 전 보유 이용권(웹훅 반영 확인 기준치). */
+  creditsBefore: number;
   onClose: () => void;
+  /** 결제가 반영돼 이용권이 늘었을 때. */
+  onPurchased: (totalCredits: number) => void;
 }
 
 const Overlay = styled.div`
@@ -116,7 +120,7 @@ function fmt(n: number) {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-export default function PurchaseDialog({ open, user, tossClientKey, reportId, onClose }: Props) {
+export default function PurchaseDialog({ open, user, reportId, creditsBefore, onClose, onPurchased }: Props) {
   const [busy, setBusy] = useState<PackageCode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,29 +132,14 @@ export default function PurchaseDialog({ open, user, tossClientKey, reportId, on
     setBusy(code);
     const pkg = PACKAGES[code];
     try {
-      const { loadTossPayments } = await import('@tosspayments/tosspayments-sdk');
-      const tossPayments = await loadTossPayments(tossClientKey);
-      const payment = tossPayments.payment({ customerKey: user.id });
-      const orderId = (crypto?.randomUUID?.() ??
-        `order_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
-      const nextUrl = reportId
-        ? `/?autoDownload=${encodeURIComponent(reportId)}`
-        : '/point?purchased=1';
-      await payment.requestPayment({
-        method: 'CARD',
-        amount: { currency: 'KRW', value: pkg.amount },
-        orderId,
-        orderName: pkg.orderName,
-        successUrl: `${window.location.origin}/point/payment/success?packageCode=${pkg.code}&next=${encodeURIComponent(nextUrl)}`,
-        failUrl: `${window.location.origin}/point/payment/fail`,
-        customerName: user.user_metadata?.full_name || user.email || '회원',
-        card: {
-          useEscrow: false,
-          flowMode: 'DEFAULT',
-          useCardPoint: false,
-          useAppCardOnly: false,
-        },
-      });
+      const completed = await openPassCheckout(pkg.code, user);
+      if (!completed) return;
+      const total = await waitForCredits(creditsBefore);
+      if (total === null) {
+        setError('결제는 완료됐어요. 이용권 반영이 지연되고 있으니 잠시 후 이용권 페이지에서 확인해 주세요.');
+        return;
+      }
+      onPurchased(total);
     } catch (e) {
       const msg = e instanceof Error ? e.message : '결제 요청에 실패했습니다.';
       setError(msg);

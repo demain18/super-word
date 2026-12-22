@@ -1,6 +1,9 @@
-import { createServiceClient } from '@/lib/supabase/service';
+import { getPool, iso } from '@/lib/db';
+import { putObject } from '@/lib/storage';
 
-export const REPORTS_BUCKET = 'reports';
+export { createSignedDownloadUrl } from '@/lib/storage';
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 interface SaveReportInput {
   guestId: string;
@@ -18,7 +21,6 @@ interface SaveReportInput {
 
 export interface ReportRow {
   id: string;
-  user_id: string | null;
   guest_id: string | null;
   session_id: string;
   version: number;
@@ -52,65 +54,64 @@ export interface ProjectVersion {
   aiContent: unknown;
 }
 
+const REPORT_COLUMNS = `id, guest_id, session_id, version, storage_path, filename,
+  report_type, style, label, title, preview_html, created_at`;
+
+function toReportRow(r: Record<string, unknown>): ReportRow {
+  return { ...(r as unknown as ReportRow), created_at: iso(r.created_at as Date) };
+}
+
 export async function saveReport(input: SaveReportInput): Promise<ReportRow> {
-  const svc = createServiceClient();
   const storagePath = `${input.guestId}/${input.sessionId}/${input.filename}`;
+  await putObject(storagePath, input.buffer, DOCX_MIME);
 
-  const { error: uploadErr } = await svc.storage
-    .from(REPORTS_BUCKET)
-    .upload(storagePath, input.buffer, {
-      contentType:
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      upsert: true,
-    });
-  if (uploadErr) throw uploadErr;
-
-  const { data, error } = await svc
-    .from('reports')
-    .upsert(
-      {
-        guest_id: input.guestId,
-        session_id: input.sessionId,
-        version: input.version,
-        report_type: input.reportType ?? null,
-        style: input.style ?? null,
-        label: input.label ?? null,
-        title: input.title ?? null,
-        preview_html: input.previewHtml ?? null,
-        ai_content: input.aiContent ?? null,
-        storage_path: storagePath,
-        filename: input.filename,
-      },
-      { onConflict: 'guest_id,session_id,version' }
-    )
-    .select()
-    .single();
-  if (error) throw error;
-  return data as ReportRow;
+  const { rows } = await getPool().query(
+    `INSERT INTO reports (guest_id, session_id, version, report_type, style, label, title,
+                          preview_html, ai_content, storage_path, filename)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     ON CONFLICT (guest_id, session_id, version) DO UPDATE SET
+       report_type = EXCLUDED.report_type, style = EXCLUDED.style, label = EXCLUDED.label,
+       title = EXCLUDED.title, preview_html = EXCLUDED.preview_html,
+       ai_content = EXCLUDED.ai_content, storage_path = EXCLUDED.storage_path,
+       filename = EXCLUDED.filename
+     RETURNING ${REPORT_COLUMNS}`,
+    [
+      input.guestId,
+      input.sessionId,
+      input.version,
+      input.reportType ?? null,
+      input.style ?? null,
+      input.label ?? null,
+      input.title ?? null,
+      input.previewHtml ?? null,
+      input.aiContent == null ? null : JSON.stringify(input.aiContent),
+      storagePath,
+      input.filename,
+    ]
+  );
+  return toReportRow(rows[0]);
 }
 
 /** 브라우저(게스트)의 세션(=프로젝트)별 요약 목록. 최근 수정 순. */
 export async function listProjects(guestId: string): Promise<ProjectSummary[]> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('reports')
-    .select('session_id, version, report_type, style, title, created_at')
-    .eq('guest_id', guestId)
-    .order('version', { ascending: true });
-  if (error) throw error;
+  const { rows } = await getPool().query(
+    `SELECT session_id, version, report_type, style, title, created_at
+       FROM reports WHERE guest_id = $1 ORDER BY version ASC`,
+    [guestId]
+  );
 
   const bySession = new Map<string, ProjectSummary>();
-  for (const r of data ?? []) {
+  for (const r of rows) {
     const sid = r.session_id as string;
     const prev = bySession.get(sid);
     const version = r.version as number;
-    const createdAt = r.created_at as string;
+    const createdAt = iso(r.created_at);
     if (!prev) {
       bySession.set(sid, {
         sessionId: sid,
-        title: (r.title as string | null) ?? null,
-        reportType: (r.report_type as string | null) ?? null,
-        style: (r.style as string | null) ?? null,
+        title: r.title ?? null,
+        reportType: r.report_type ?? null,
+        style: r.style ?? null,
         versionCount: 1,
         maxVersion: version,
         updatedAt: createdAt,
@@ -119,10 +120,10 @@ export async function listProjects(guestId: string): Promise<ProjectSummary[]> {
       prev.versionCount += 1;
       if (version >= prev.maxVersion) {
         prev.maxVersion = version;
-        prev.style = (r.style as string | null) ?? prev.style;
+        prev.style = r.style ?? prev.style;
       }
       // 행은 version 오름차순 — 최신 행의 비어있지 않은 title을 채택
-      if (r.title) prev.title = r.title as string;
+      if (r.title) prev.title = r.title;
       if (createdAt > prev.updatedAt) prev.updatedAt = createdAt;
     }
   }
@@ -137,81 +138,50 @@ export async function getProjectVersions(
   guestId: string,
   sessionId: string
 ): Promise<ProjectVersion[]> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('reports')
-    .select('id, version, label, report_type, style, preview_html, ai_content')
-    .eq('guest_id', guestId)
-    .eq('session_id', sessionId)
-    .order('version', { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map((r) => ({
-    id: r.id as string,
-    version: r.version as number,
-    label: (r.label as string | null) ?? null,
-    reportType: (r.report_type as string | null) ?? null,
-    style: (r.style as string | null) ?? null,
-    previewHtml: (r.preview_html as string | null) ?? null,
-    aiContent: (r.ai_content as unknown) ?? null,
+  const { rows } = await getPool().query(
+    `SELECT id, version, label, report_type, style, preview_html, ai_content
+       FROM reports WHERE guest_id = $1 AND session_id = $2 ORDER BY version ASC`,
+    [guestId, sessionId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    version: r.version,
+    label: r.label ?? null,
+    reportType: r.report_type ?? null,
+    style: r.style ?? null,
+    previewHtml: r.preview_html ?? null,
+    aiContent: r.ai_content ?? null,
   }));
 }
 
 export async function findReportById(reportId: string): Promise<ReportRow | null> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('reports')
-    .select('*')
-    .eq('id', reportId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as ReportRow | null) ?? null;
+  // 잘못된 형식의 id는 uuid 캐스팅 에러 대신 "없음"으로 처리
+  if (!/^[0-9a-f-]{36}$/i.test(reportId)) return null;
+  const { rows } = await getPool().query(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = $1`, [
+    reportId,
+  ]);
+  return rows[0] ? toReportRow(rows[0]) : null;
 }
 
 export async function findDownloadForReport(
   userId: string,
   reportId: string
 ): Promise<{ id: string } | null> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('downloads')
-    .select('id')
-    .eq('user_id', userId)
-    .eq('report_id', reportId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as { id: string } | null) ?? null;
+  const { rows } = await getPool().query(
+    `SELECT id FROM downloads WHERE user_id = $1 AND report_id = $2`,
+    [userId, reportId]
+  );
+  return rows[0] ?? null;
 }
 
-export async function recordDownload(
-  userId: string,
-  reportId: string
-): Promise<string> {
-  const svc = createServiceClient();
-  const { data, error } = await svc
-    .from('downloads')
-    .insert({ user_id: userId, report_id: reportId })
-    .select('id')
-    .single();
-  if (error) throw error;
-  return (data as { id: string }).id;
+export async function recordDownload(userId: string, reportId: string): Promise<string> {
+  const { rows } = await getPool().query(
+    `INSERT INTO downloads (user_id, report_id) VALUES ($1, $2) RETURNING id`,
+    [userId, reportId]
+  );
+  return rows[0].id;
 }
 
 export async function deleteDownload(downloadId: string): Promise<void> {
-  const svc = createServiceClient();
-  const { error } = await svc.from('downloads').delete().eq('id', downloadId);
-  if (error) throw error;
-}
-
-export async function createSignedDownloadUrl(
-  storagePath: string,
-  expiresInSeconds = 60
-): Promise<string> {
-  const svc = createServiceClient();
-  const { data, error } = await svc.storage
-    .from(REPORTS_BUCKET)
-    .createSignedUrl(storagePath, expiresInSeconds, {
-      download: storagePath.split('/').pop() || 'report.docx',
-    });
-  if (error) throw error;
-  return data.signedUrl;
+  await getPool().query(`DELETE FROM downloads WHERE id = $1`, [downloadId]);
 }
