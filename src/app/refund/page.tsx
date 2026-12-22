@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import SiteFooter from '@/components/layout/SiteFooter';
 import BackButton from '@/components/common/BackButton';
 
 export const metadata = {
@@ -96,7 +95,6 @@ export default function RefundPage() {
         </p>
       </section>
     </main>
-    <SiteFooter />
     </>
   );
 }

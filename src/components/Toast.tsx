@@ -3,50 +3,47 @@
 import { useEffect, useState } from 'react';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
+import { theme } from '@/styles/theme';
+import Icon from '@/components/ui/Icon';
 
-const slideIn = keyframes`
-  from { transform: translate(-50%, -140%); opacity: 0; }
+const enter = keyframes`
+  from { transform: translate(-50%, -8px); opacity: 0; }
   to { transform: translate(-50%, 0); opacity: 1; }
 `;
-const slideOut = keyframes`
-  from { transform: translate(-50%, 0); opacity: 1; }
-  to { transform: translate(-50%, -130%); opacity: 0; }
-`;
-const spin = keyframes`
-  to { transform: rotate(360deg); }
+const leave = keyframes`
+  from { opacity: 1; }
+  to { opacity: 0; }
 `;
 
 const Wrap = styled.div<{ $closing: boolean }>`
   position: fixed;
-  top: 18px;
+  top: 112px;
   left: 50%;
+  transform: translateX(-50%);
   z-index: 3000;
-  animation: ${({ $closing }) => ($closing ? slideOut : slideIn)}
-    ${({ $closing }) => ($closing ? '300ms' : '340ms')} cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: ${({ $closing }) => ($closing ? leave : enter)} 150ms ease-out both;
 `;
 
-const Card = styled.div`
-  background: #131921;
-  color: #ffffff;
-  padding: 13px 16px 13px 22px;
-  border-radius: 12px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), 0 3px 8px rgba(0, 0, 0, 0.28);
-  font-size: 14px;
-  font-weight: 600;
+// a-alert 정보형: 흰 바탕, 왼쪽 청록 띠, 아이콘
+const Box = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  max-width: min(92vw, 540px);
+  min-width: 320px;
+  max-width: min(92vw, 520px);
+  padding: 12px 12px 12px 16px;
+  background: ${theme.colors.white};
+  border: 1px solid ${theme.colors.accent};
+  border-radius: 8px;
+  box-shadow: inset 4px 0 0 ${theme.colors.accent}, ${theme.shadows.elevated};
+  color: ${theme.colors.textPrimary};
+  font-size: 14px;
+  line-height: 20px;
 `;
 
-const Spinner = styled.span`
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #ffd814;
-  animation: ${spin} 0.8s linear infinite;
+const IconWrap = styled.span`
+  color: ${theme.colors.accent};
+  padding-top: 2px;
 `;
 
 const Msg = styled.span`
@@ -55,18 +52,14 @@ const Msg = styled.span`
 
 const CloseBtn = styled.button`
   flex: none;
+  display: flex;
   background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 2px 4px;
-  border-radius: 6px;
-  transition: color 150ms ease, background 150ms ease;
+  color: ${theme.colors.textSecondary};
+  padding: 2px;
+  border-radius: 4px;
   &:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.1);
+    color: ${theme.colors.textPrimary};
+    background: #F0F2F2;
   }
 `;
 
@@ -81,26 +74,28 @@ export default function Toast({ message, onClose }: Props) {
   // 새 메시지 → 다시 보이기 + 자동 닫힘 타이머
   useEffect(() => {
     setClosing(false);
-    const hold = setTimeout(() => setClosing(true), 3000);
+    const hold = setTimeout(() => setClosing(true), 1800);
     return () => clearTimeout(hold);
   }, [message]);
 
   // 닫히기 시작하면(자동/수동) 애니메이션 끝난 뒤 제거
   useEffect(() => {
     if (!closing) return;
-    const done = setTimeout(onClose, 320);
+    const done = setTimeout(onClose, 160);
     return () => clearTimeout(done);
   }, [closing, onClose]);
 
   return (
     <Wrap role="status" aria-live="polite" $closing={closing}>
-      <Card>
-        <Spinner aria-hidden />
+      <Box>
+        <IconWrap>
+          <Icon name="info" />
+        </IconWrap>
         <Msg>{message}</Msg>
         <CloseBtn type="button" onClick={() => setClosing(true)} aria-label="닫기">
-          ×
+          <Icon name="close" />
         </CloseBtn>
-      </Card>
+      </Box>
     </Wrap>
   );
 }

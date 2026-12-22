@@ -9,30 +9,27 @@ import { COMPANY_INFO } from '@/lib/company-info';
  * 양쪽에서 그대로 사용할 수 있다.
  */
 const wrap: React.CSSProperties = {
-  borderTop: '1px solid #D5D9D9',
-  background: '#F7F8F8',
-  color: '#565959',
+  background: '#232F3E',
+  color: '#DDDDDD',
   fontSize: 12,
-  lineHeight: 1.8,
-  fontFamily: "'Amazon Ember', Arial, sans-serif",
+  lineHeight: '20px',
 };
 
 const inner: React.CSSProperties = {
-  maxWidth: 960,
+  maxWidth: 1000,
   margin: '0 auto',
-  padding: '24px 20px 32px',
+  padding: '32px 24px',
 };
 
 const linkRow: React.CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',
-  gap: 16,
-  marginBottom: 14,
+  gap: 24,
+  marginBottom: 16,
 };
 
 const linkStyle: React.CSSProperties = {
-  color: '#0F1111',
-  fontWeight: 600,
+  color: '#FFFFFF',
   textDecoration: 'none',
   fontSize: 13,
 };
@@ -40,13 +37,13 @@ const linkStyle: React.CSSProperties = {
 const bizGrid: React.CSSProperties = {
   display: 'flex',
   flexWrap: 'wrap',
-  rowGap: 2,
-  columnGap: 14,
+  rowGap: 0,
+  columnGap: 16,
 };
 
 const item = (label: string, value: string) => (
   <span>
-    <span style={{ color: '#888' }}>{label}</span>{' '}
+    <span style={{ color: '#AAB7B8' }}>{label}</span>{' '}
     <span>{value}</span>
   </span>
 );
@@ -61,7 +58,7 @@ export default function SiteFooter() {
           <Link href="/refund" style={linkStyle}>환불 정책</Link>
         </div>
 
-        <div style={{ fontWeight: 700, color: '#0F1111', marginBottom: 4 }}>
+        <div style={{ fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>
           {COMPANY_INFO.name}
         </div>
         <div style={bizGrid}>
@@ -77,8 +74,8 @@ export default function SiteFooter() {
           {item('이메일', COMPANY_INFO.email)}
         </div>
 
-        <div style={{ marginTop: 14, color: '#999' }}>
-          © {COMPANY_INFO.name}. 결제는 토스페이먼츠를 통해 안전하게 처리됩니다.
+        <div style={{ marginTop: 16, color: '#AAB7B8' }}>
+          © {COMPANY_INFO.name}. 결제는 Paddle이 판매 대행사(Merchant of Record)로 처리합니다.
         </div>
       </div>
     </footer>

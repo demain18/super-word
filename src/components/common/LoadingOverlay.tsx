@@ -8,80 +8,80 @@ interface LoadingOverlayProps {
   message?: string;
 }
 
-const pulse = keyframes`
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-`;
-
 const spin = keyframes`
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  to { transform: rotate(360deg); }
 `;
 
-const progressAnim = keyframes`
-  0% { width: 0%; }
-  20% { width: 30%; }
-  40% { width: 50%; }
-  60% { width: 65%; }
-  80% { width: 80%; }
-  100% { width: 95%; }
+// 진행 막대: 앞쪽은 빠르게, 뒤로 갈수록 느리게 차오르다 95%에서 멈춘다
+const fill = keyframes`
+  0% { transform: scaleX(0); }
+  20% { transform: scaleX(0.3); }
+  50% { transform: scaleX(0.6); }
+  80% { transform: scaleX(0.82); }
+  100% { transform: scaleX(0.95); }
 `;
 
 const Overlay = styled.div`
   position: absolute;
   inset: 0;
-  backdrop-filter: blur(8px);
-  background: rgba(255, 255, 255, 0.6);
-  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.88);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   z-index: 10;
-  gap: 20px;
+`;
+
+const Box = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 260px;
 `;
 
 const Spinner = styled.div`
-  width: 48px;
-  height: 48px;
-  border: 4px solid ${theme.colors.borderGray};
-  border-top: 4px solid ${theme.colors.primary};
+  width: 28px;
+  height: 28px;
+  border: 3px solid ${theme.colors.borderGray};
+  border-top-color: ${theme.colors.accent};
   border-radius: 50%;
   animation: ${spin} 0.8s linear infinite;
 `;
 
 const Message = styled.div`
-  font-size: ${theme.typography.fontSize.md};
+  font-size: 14px;
   color: ${theme.colors.textPrimary};
-  font-weight: ${theme.typography.fontWeight.medium};
-  animation: ${pulse} 2s ease-in-out infinite;
+  text-align: center;
 `;
 
-const ProgressBar = styled.div`
-  width: 200px;
-  height: 4px;
-  background: ${theme.colors.borderGray};
-  border-radius: 2px;
+const Meter = styled.div`
+  width: 100%;
+  height: 8px;
+  background: #F0F2F2;
+  border: 1px solid ${theme.colors.borderGray};
+  border-radius: 4px;
   overflow: hidden;
 `;
 
-const ProgressFill = styled.div`
+const MeterFill = styled.div`
   height: 100%;
-  background: linear-gradient(to right, ${theme.colors.primary}, #FFD814);
-  border-radius: 2px;
-  animation: ${progressAnim} 15s ease-out forwards;
+  background: ${theme.colors.buy};
+  transform-origin: left;
+  animation: ${fill} 15s ease-out forwards;
 `;
 
 export default function LoadingOverlay({
-  message = '문서를 생성하고 있습니다...',
+  message = '문서를 만들고 있어요',
 }: LoadingOverlayProps) {
   return (
-    <Overlay>
-      <Spinner />
-      <Message>{message}</Message>
-      <ProgressBar>
-        <ProgressFill />
-      </ProgressBar>
+    <Overlay role="status" aria-live="polite">
+      <Box>
+        <Spinner aria-hidden />
+        <Message>{message}</Message>
+        <Meter aria-hidden>
+          <MeterFill />
+        </Meter>
+      </Box>
     </Overlay>
   );
 }

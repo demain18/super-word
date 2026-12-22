@@ -1,5 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
 
+/* 토큰 근거: docs/DESIGN.md */
 * {
   margin: 0;
   padding: 0;
@@ -7,22 +8,24 @@
 }
 
 html, body {
-  font-family: 'Noto Sans KR', Arial, sans-serif;
+  font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', Arial, sans-serif;
   font-size: 14px;
+  line-height: 20px;
   color: #0F1111;
-  background-color: #EAEDED;
-  line-height: 1.4;
+  background-color: #FFFFFF;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   height: 100%;
 }
 
 a {
-  color: #007185;
+  color: #2162A1;
   text-decoration: none;
 }
 a:hover {
-  color: #C7511F;
+  color: #0C3353;
   text-decoration: underline;
 }
 
@@ -31,6 +34,7 @@ button {
   border: none;
   outline: none;
   font-family: inherit;
+  color: inherit;
 }
 
 input, textarea {
@@ -38,16 +42,20 @@ input, textarea {
   outline: none;
 }
 
+:focus-visible {
+  outline: none;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #F7F8F8;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: #D5D9D9;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #565959;
+  background: #A2A6AC;
 }

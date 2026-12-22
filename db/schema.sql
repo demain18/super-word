@@ -55,3 +55,20 @@ CREATE TABLE IF NOT EXISTS pass_consumptions (
   consumed_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS pass_consumptions_user_idx ON pass_consumptions (user_id, consumed_at DESC);
+
+-- Gemini 호출 비용 기록(src/lib/ai-usage.ts). 추가 전용, 기존 테이블에 영향 없음
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id               bigserial PRIMARY KEY,
+  route            text NOT NULL,           -- generate | extract
+  action           text NOT NULL,           -- generate, style, custom-edit, 양식 id 등
+  model            text NOT NULL,
+  guest_id         text,
+  user_id          text,
+  input_tokens     int  NOT NULL DEFAULT 0,
+  output_tokens    int  NOT NULL DEFAULT 0,
+  thinking_tokens  int  NOT NULL DEFAULT 0,
+  est_usd          numeric(10, 6) NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_usage_created_idx ON ai_usage (created_at DESC);
+CREATE INDEX IF NOT EXISTS ai_usage_guest_idx ON ai_usage (guest_id, created_at DESC);

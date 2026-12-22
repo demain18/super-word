@@ -6,7 +6,7 @@ import type { AppUser } from '@/lib/auth-types';
 
 let paddlePromise: Promise<Paddle | undefined> | null = null;
 // 현재 열린 체크아웃의 완료/닫힘 콜백 — initializePaddle의 eventCallback은 한 번만 등록되므로 여기로 위임한다.
-let pending: { resolve: (completed: boolean) => void; completed: boolean } | null = null;
+let pending: { resolve: (completed: boolean) => void; reject?: (e: Error) => void; completed: boolean; transactionId?: string } | null = null;
 
 function getPaddle(): Promise<Paddle | undefined> {
   if (paddlePromise) return paddlePromise;
@@ -18,14 +18,30 @@ function getPaddle(): Promise<Paddle | undefined> {
     checkout: { settings: { variant: 'one-page', locale: 'ko', allowLogout: false } },
     eventCallback: (event) => {
       if (!pending) return;
+      if (event.name === 'checkout.error') {
+        // 결제창 설정 문제(기본 결제 링크 미설정, 도메인 미승인 등)는 창을 닫고 알린다
+        const p = pending;
+        pending = null;
+        console.error('[Paddle] checkout error', event.data);
+        paddlePromise?.then((pd) => pd?.Checkout.close());
+        p.reject?.(new Error('결제창을 열지 못했습니다. 잠시 후 다시 시도해 주세요.'));
+        return;
+      }
       if (event.name === 'checkout.completed') {
         pending.completed = true;
+        const txnId = (event.data as { transaction_id?: unknown } | undefined)?.transaction_id;
+        if (typeof txnId === 'string') pending.transactionId = txnId;
         // 완료 화면을 잠깐 보여준 뒤 닫는다.
         setTimeout(() => paddlePromise?.then((p) => p?.Checkout.close()), 1200);
       } else if (event.name === 'checkout.closed') {
         const p = pending;
         pending = null;
-        p.resolve(p.completed);
+        if (p.completed && p.transactionId) {
+          // 웹훅을 기다리지 않고 서버가 Paddle에 직접 확인해 발급(멱등)
+          void confirmTransaction(p.transactionId).finally(() => p.resolve(true));
+        } else {
+          p.resolve(p.completed);
+        }
       }
     },
   }).catch((e) => {
@@ -35,6 +51,23 @@ function getPaddle(): Promise<Paddle | undefined> {
   return paddlePromise;
 }
 
+async function confirmTransaction(transactionId: string): Promise<void> {
+  // 결제 직후엔 상태가 아직 paid 전일 수 있어 몇 번 다시 묻는다
+  for (let i = 0; i < 4; i++) {
+    try {
+      const res = await fetch('/api/passes/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId }),
+      });
+      if (res.ok || res.status === 403) return;
+    } catch {
+      // 다음 시도
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
 /** Paddle 오버레이 체크아웃을 열고, 결제 완료 여부를 돌려준다(닫힐 때 resolve). */
 export async function openPassCheckout(code: PackageCode, user: AppUser): Promise<boolean> {
   const priceId = paddlePriceId(code);
@@ -42,8 +75,8 @@ export async function openPassCheckout(code: PackageCode, user: AppUser): Promis
   const paddle = await getPaddle();
   if (!paddle) throw new Error('결제 모듈을 불러오지 못했습니다.');
 
-  return new Promise<boolean>((resolve) => {
-    pending = { resolve, completed: false };
+  return new Promise<boolean>((resolve, reject) => {
+    pending = { resolve, reject, completed: false };
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
       customer: { email: user.email },

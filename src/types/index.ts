@@ -13,7 +13,8 @@ export interface ReportTypeInfo {
   id: ReportType;
   label: string;
   description: string;
-  icon: string;
+  /** components/ui/Icon 의 아이콘 이름 */
+  icon: import('@/components/ui/Icon').IconName;
 }
 
 export interface StyleOption {
@@ -82,43 +83,43 @@ export const REPORT_TYPES: ReportTypeInfo[] = [
     id: 'field-work',
     label: '외근 보고서',
     description: '외근 활동 내용과 결과를 정리하는 보고서',
-    icon: '🏢',
+    icon: 'building',
   },
   {
     id: 'business-trip',
     label: '출장 보고서',
     description: '출장 일정, 목적, 결과를 상세히 기록하는 보고서',
-    icon: '✈️',
+    icon: 'plane',
   },
   {
     id: 'meeting-minutes',
     label: '회의록',
     description: '회의 내용, 결정사항, 후속조치를 정리하는 문서',
-    icon: '📋',
+    icon: 'clipboard',
   },
   {
     id: 'weekly-monthly',
     label: '주간/월간 업무보고서',
     description: '주간 또는 월간 업무 진행 현황을 보고하는 문서',
-    icon: '📊',
+    icon: 'calendar',
   },
   {
     id: 'performance',
     label: '실적 보고서',
     description: '업무 성과와 실적을 수치와 함께 보고하는 문서',
-    icon: '📈',
+    icon: 'trending',
   },
   {
     id: 'quotation',
     label: '견적서',
-    description: '공급 품목·수량·단가·금액을 정리한 견적 문서',
-    icon: '🧾',
+    description: '공급 품목, 수량, 단가, 금액을 정리한 견적 문서',
+    icon: 'receipt',
   },
   {
     id: 'service-contract',
     label: '용역 계약서',
     description: '용역 제공 조건과 계약 사항을 정리한 계약 문서',
-    icon: '📜',
+    icon: 'contract',
   },
 ];
 
@@ -136,6 +137,6 @@ export const STYLE_OPTIONS: StyleOption[] = [
   {
     id: 'government',
     label: '공무원/정부 스타일',
-    description: '공문서 형식의 정부·공공기관 양식',
+    description: '공문서 형식의 정부, 공공기관 양식',
   },
 ];

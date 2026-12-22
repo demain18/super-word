@@ -1,434 +1,242 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type FormEvent } from 'react';
 import styled from '@emotion/styled';
-import { keyframes } from '@emotion/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { theme } from '@/styles/theme';
 import { COMPANY_INFO } from '@/lib/company-info';
 import type { AppUser as User } from '@/lib/auth-types';
+import Icon from '@/components/ui/Icon';
+import GoogleIcon from '@/components/common/GoogleIcon';
+import { CATEGORIES } from '@/engine/templates';
+import type { CategoryId } from '@/engine/types';
 
 interface NavbarProps {
-  currentStep: 1 | 2 | 3 | null;
   user: User | null;
   onSignOut: () => void;
   onSignIn?: () => void;
-  onStepNavigate?: (step: 1 | 2 | 3) => void;
-  /** 베이스 문서가 하나라도 생성됐는지 — true면 2·3단계로도 자유 이동 가능. */
-  baseReady?: boolean;
   credits?: number | null;
+  /** 검색과 분야 이동. 없으면 홈(/?q=&cat=)으로 이동한다 */
+  onSearch?: (query: string, category: CategoryId | 'all') => void;
+  /** 로고를 눌렀을 때. 홈 화면에서는 1단계(양식 선택)로 되돌린다 */
+  onHome?: () => void;
+  activeCategory?: CategoryId | 'all' | null;
+  initialQuery?: string;
 }
 
-const Nav = styled.nav`
-  background-color: #131921;
+/* ── nav-belt (위 줄) ───────────────────────────── */
+
+const Belt = styled.nav`
+  background: ${theme.colors.navBelt};
   height: 60px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 18px;
+  gap: 4px;
+  padding: 0 12px;
   position: sticky;
   top: 0;
   z-index: 1000;
-  box-shadow: ${theme.shadows.nav};
+  color: #FFFFFF;
 `;
 
-const UserMenu = styled.div`
+// nav-a: 투명 테두리, 호버 시 1px 흰 외곽선
+const NavItem = styled.button`
   display: flex;
-  align-items: center;
-  gap: 10px;
-`;
-
-const UserInfo = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 3px;
-  border: 1px solid transparent;
-  color: #ffffff;
-
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  height: 50px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #FFFFFF;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color ${theme.transitions.fast};
   &:hover {
-    border-color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.focusRing};
+    outline-offset: -2px;
   }
 `;
 
+const Line1 = styled.span`
+  font-size: 12px;
+  line-height: 14px;
+  color: #CCCCCC;
+  white-space: nowrap;
+`;
+
+const Line2 = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+`;
+
+const Logo = styled(NavItem)`
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 8px;
+`;
+
+const Wordmark = styled.span`
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #FFFFFF;
+  span {
+    color: #FF9900;
+  }
+`;
+
+/** 로고 마크: 접힌 모서리가 있는 문서 한 장 (단색) */
+function LogoMark() {
+  return (
+    <svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true">
+      <path d="M2 0h11l7 7v15a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="#FF9900" />
+      <path d="M13 0v5a2 2 0 0 0 2 2h5z" fill="#FFC266" />
+      <rect x="4" y="11" width="10" height="2" rx="1" fill="#131921" />
+      <rect x="4" y="15" width="12" height="2" rx="1" fill="#131921" />
+      <rect x="4" y="19" width="7" height="2" rx="1" fill="#131921" />
+    </svg>
+  );
+}
+
 const Avatar = styled.img`
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   object-fit: cover;
   background: ${theme.colors.secondaryHover};
 `;
 
-const AvatarFallback = styled.div`
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: flex;
+const UserItem = styled(NavItem)`
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  background: ${theme.colors.secondaryHover};
-  color: #d8dde3;
+  gap: 8px;
 `;
 
-/** 로그인 전·프로필 사진 없음 상태에서 쓰는 사람 실루엣 placeholder 아이콘. */
-function PersonIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden focusable="false">
-      <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-    </svg>
-  );
-}
-
-const UserName = styled.span`
-  font-size: 13px;
-  font-weight: 500;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  @media (max-width: ${theme.breakpoints.mobile}) {
+const UserText = styled.span`
+  display: flex;
+  flex-direction: column;
+  max-width: 180px;
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
     display: none;
   }
 `;
 
-const CreditBadge = styled.button`
-  position: relative;
-  background: linear-gradient(135deg, #FFF6D6 0%, #FFD97A 60%, #F4B73D 100%);
-  color: #4A2C00;
-  border: 1px solid #B86B00;
-  border-radius: 6px;
-  padding: 7px 18px;
-  font-size: 13px;
-  font-weight: 700;
+// Google 브랜드 가이드의 밝은 버튼: 흰 바탕, #747775 테두리, #1F1F1F 글자
+const GoogleButton = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.1),
-    0 2px 4px rgba(0, 0, 0, 0.25);
-  transition: transform ${theme.transitions.fast}, box-shadow ${theme.transitions.fast};
-
-  /* Ticket side notches — small circles colored to the navbar background, half-outside the badge edge */
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    width: 10px;
-    height: 10px;
-    background: #131921;
-    border-radius: 50%;
-    transform: translateY(-50%);
-    box-shadow: inset 0 0 0 1px rgba(184, 107, 0, 0.5);
-  }
-  &::before { left: -6px; }
-  &::after { right: -6px; }
-
-  &:hover {
-    transform: translateY(-1px);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.8),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.1),
-      0 4px 8px rgba(0, 0, 0, 0.3);
-  }
-  &:active {
-    transform: translateY(0);
-    box-shadow:
-      inset 0 2px 3px rgba(0, 0, 0, 0.2),
-      0 1px 2px rgba(0, 0, 0, 0.2);
-  }
-  &:focus {
-    outline: none;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.7),
-      0 0 0 3px rgba(255, 215, 0, 0.45);
-  }
-`;
-
-const CreditLabel = styled.span`
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: #6B3A00;
-  opacity: 0.85;
-`;
-
-const CreditDivider = styled.span`
-  display: inline-block;
-  width: 0;
-  height: 16px;
-  border-left: 1.5px dashed rgba(107, 58, 0, 0.55);
-`;
-
-const CreditValue = styled.span`
-  font-size: 14px;
-  font-weight: 900;
-  color: #1f0f00;
-  letter-spacing: 0.2px;
-`;
-
-// 이용권 숫자가 바뀔 때 위에서 살짝 내려오며 바뀌는 효과(클립 없이 → '회'와 정렬 유지)
-const rollDown = keyframes`
-  from { transform: translateY(-5px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-`;
-const Rolling = styled.span`
-  display: inline-block;
-  animation: ${rollDown} 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
-`;
-
-function formatCount(n: number): string {
-  return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
-const blink = keyframes`
-  0%, 80%, 100% { opacity: 0.25; }
-  40% { opacity: 1; }
-`;
-
-const Dots = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 2px;
-
-  span {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: #6b3a00;
-    animation: ${blink} 1.2s infinite both;
-  }
-  span:nth-of-type(2) {
-    animation-delay: 0.2s;
-  }
-  span:nth-of-type(3) {
-    animation-delay: 0.4s;
-  }
-`;
-
-function CreditLoading() {
-  return (
-    <Dots aria-label="이용권 불러오는 중" role="status">
-      <span />
-      <span />
-      <span />
-    </Dots>
-  );
-}
-
-const SignOutButton = styled.button`
-  background: transparent;
-  color: #ffffff;
-  border: 1px solid #565959;
-  border-radius: 3px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color ${theme.transitions.fast}, background ${theme.transitions.fast};
-
-  &:hover {
-    border-color: #ffffff;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  &:focus {
-    outline: none;
-    box-shadow: 0 0 3px 2px rgba(228, 121, 17, 0.5);
-  }
-`;
-
-const Logo = styled.div`
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  cursor: pointer;
-  user-select: none;
-  &:hover {
-    border-color: #ffffff;
-  }
-`;
-
-const LogoAccent = styled.span`
-  color: ${theme.colors.primary};
-`;
-
-const SubNav = styled.div`
-  background-color: #232f3e;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  gap: 0;
-`;
-
-const Step = styled.div<{ $active: boolean; $completed: boolean; $clickable: boolean }>`
-  color: ${({ $active, $completed }) =>
-    $active ? '#ffffff' : $completed ? theme.colors.primary : '#cccccc'};
-  font-size: 13px;
-  font-weight: ${({ $active }) => ($active ? 700 : 400)};
-  padding: 6px 14px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  margin-left: 8px;
+  background: #FFFFFF;
+  border: 1px solid #747775;
   border-radius: 4px;
-  cursor: ${({ $clickable }) => ($clickable ? 'pointer' : 'default')};
-  transition: background ${theme.transitions.fast};
-
-  ${({ $clickable }) =>
-    $clickable &&
-    `
-    &:hover { background: rgba(255, 255, 255, 0.08); }
-  `}
-
-  ${({ $active }) =>
-    $active &&
-    `
-    &::after {
-      content: '';
-      position: absolute;
-      bottom: -6px;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: ${theme.colors.primary};
-    }
-  `}
+  color: #1F1F1F;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color ${theme.transitions.fast};
+  &:hover {
+    background: #F2F2F2;
+  }
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px ${theme.colors.focusRing};
+  }
 `;
 
-const StepNumber = styled.span<{ $active: boolean; $completed: boolean }>`
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  background: ${({ $active, $completed }) =>
-    $active
-      ? theme.colors.primary
-      : $completed
-        ? theme.colors.success
-        : 'transparent'};
-  color: ${({ $active, $completed }) =>
-    $active || $completed ? '#ffffff' : '#cccccc'};
-  border: ${({ $active, $completed }) =>
-    $active || $completed ? 'none' : '1px solid #cccccc'};
-`;
-
-const StepDivider = styled.span`
-  color: #565959;
-  margin: 0 4px;
-  font-size: 16px;
-`;
-
-const RightArea = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 10px;
-`;
+/* ── 약관과 정책 팝오버 ─────────────────────────── */
 
 const PolicyWrap = styled.div`
   position: relative;
 `;
 
-const PolicyTrigger = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  color: #ffffff;
-  border: 1px solid #565959;
-  border-radius: 3px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color ${theme.transitions.fast}, background ${theme.transitions.fast};
-
-  &:hover {
-    border-color: #ffffff;
-    background: rgba(255, 255, 255, 0.08);
-  }
-  &:focus {
-    outline: none;
-    box-shadow: 0 0 3px 2px rgba(228, 121, 17, 0.5);
-  }
-`;
-
-const Chevron = styled.span<{ $open: boolean }>`
-  display: inline-block;
-  font-size: 9px;
-  transition: transform ${theme.transitions.fast};
-  transform: rotate(${({ $open }) => ($open ? '180deg' : '0deg')});
-`;
-
-const PolicyPanel = styled.div`
+const Popover = styled.div`
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
   width: 300px;
-  background: #ffffff;
-  border: 1px solid ${theme.colors.cardBorder};
+  background: #FFFFFF;
+  border: 1px solid #BBBFBF;
   border-radius: 8px;
-  box-shadow: ${theme.shadows.cardHover};
-  padding: 10px;
+  box-shadow: ${theme.shadows.popover};
+  padding: 12px 0;
   z-index: 1100;
   color: ${theme.colors.textPrimary};
 
-  @media (max-width: ${theme.breakpoints.mobile}) {
-    width: calc(100vw - 36px);
-    max-width: 300px;
+  &::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    right: 28px;
+    width: 10px;
+    height: 10px;
+    background: #FFFFFF;
+    border-left: 1px solid #BBBFBF;
+    border-top: 1px solid #BBBFBF;
+    transform: rotate(45deg);
   }
 `;
 
-const PolicyItem = styled(Link)`
-  display: block;
-  padding: 9px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: ${theme.colors.textPrimary};
-  text-decoration: none;
-
-  &:hover {
-    background: ${theme.colors.backgroundLight};
-  }
-`;
-
-const PanelDivider = styled.div`
-  height: 1px;
-  background: ${theme.colors.cardBorder};
-  margin: 8px 4px;
-`;
-
-const BizBlock = styled.div`
-  padding: 2px 10px 6px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: ${theme.colors.textSecondary};
-`;
-
-const BizName = styled.div`
+const PopoverTitle = styled.div`
+  padding: 0 20px 8px;
+  font-size: 16px;
   font-weight: 700;
+`;
+
+const PopoverLink = styled(Link)`
+  display: block;
+  padding: 4px 20px;
+  font-size: 13px;
+  line-height: 20px;
   color: ${theme.colors.textPrimary};
+  &:hover {
+    color: ${theme.colors.textLinkHover};
+    text-decoration: underline;
+  }
+`;
+
+const PopoverDivider = styled.hr`
+  border: none;
+  border-top: 1px solid ${theme.colors.divider};
+  margin: 12px 20px;
+`;
+
+const BizBlock = styled.dl`
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  padding: 0 20px;
   font-size: 12px;
-  margin-bottom: 3px;
+  line-height: 18px;
+  color: ${theme.colors.textSecondary};
+  dt {
+    color: ${theme.colors.textMuted};
+  }
+  dd {
+    color: ${theme.colors.textPrimary};
+  }
 `;
 
 function PolicyMenu() {
@@ -451,153 +259,306 @@ function PolicyMenu() {
     };
   }, [open]);
 
+  const close = () => setOpen(false);
+
   return (
     <PolicyWrap ref={ref}>
-      <PolicyTrigger
+      <NavItem
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        약관·정책
-        <Chevron $open={open} aria-hidden>
-          ▾
-        </Chevron>
-      </PolicyTrigger>
+        <Line1>안내</Line1>
+        <Line2>
+          약관과 정책
+          <Icon name="chevronDown" size={14} />
+        </Line2>
+      </NavItem>
       {open && (
-        <PolicyPanel role="menu">
-          <PolicyItem href="/terms" role="menuitem" onClick={() => setOpen(false)}>
+        <Popover role="menu">
+          <PopoverTitle>약관과 정책</PopoverTitle>
+          <PopoverLink href="/terms" role="menuitem" onClick={close}>
             이용약관
-          </PolicyItem>
-          <PolicyItem href="/privacy" role="menuitem" onClick={() => setOpen(false)}>
+          </PopoverLink>
+          <PopoverLink href="/privacy" role="menuitem" onClick={close}>
             개인정보처리방침
-          </PolicyItem>
-          <PolicyItem href="/refund" role="menuitem" onClick={() => setOpen(false)}>
+          </PopoverLink>
+          <PopoverLink href="/refund" role="menuitem" onClick={close}>
             환불 정책
-          </PolicyItem>
-          <PanelDivider />
+          </PopoverLink>
+          <PopoverDivider />
           <BizBlock>
-            <BizName>{COMPANY_INFO.name}</BizName>
-            대표자 {COMPANY_INFO.ceo} · 사업자등록번호 {COMPANY_INFO.bizRegNo}
-            <br />
-            통신판매업신고 {COMPANY_INFO.mailOrderNo}
-            <br />
-            {COMPANY_INFO.address}
-            <br />
-            전화 {COMPANY_INFO.phone}
-            <br />
-            이메일 {COMPANY_INFO.email}
+            <dt>상호</dt>
+            <dd>{COMPANY_INFO.name}</dd>
+            <dt>대표자</dt>
+            <dd>{COMPANY_INFO.ceo}</dd>
+            <dt>사업자번호</dt>
+            <dd>{COMPANY_INFO.bizRegNo}</dd>
+            <dt>통신판매업</dt>
+            <dd>{COMPANY_INFO.mailOrderNo}</dd>
+            <dt>주소</dt>
+            <dd>{COMPANY_INFO.address}</dd>
+            <dt>전화</dt>
+            <dd>{COMPANY_INFO.phone}</dd>
+            <dt>이메일</dt>
+            <dd>{COMPANY_INFO.email}</dd>
           </BizBlock>
-        </PolicyPanel>
+        </Popover>
       )}
     </PolicyWrap>
   );
 }
 
-const STEPS = [
-  { num: 1, label: '양식 선택' },
-  { num: 2, label: '양식 스타일' },
-  { num: 3, label: '내용 작성' },
-];
+/* ── 검색창 (nav-search) ────────────────────────── */
+
+const SearchForm = styled.form`
+  flex: 1;
+  display: flex;
+  height: 40px;
+  margin: 0 12px;
+  min-width: 240px;
+  border-radius: 4px;
+  overflow: hidden;
+  &:focus-within {
+    box-shadow: 0 0 0 3px ${theme.colors.searchButton};
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
+`;
+
+const ScopeSelect = styled.select`
+  flex: none;
+  max-width: 132px;
+  padding: 0 8px;
+  background: #E6E6E6;
+  border: none;
+  border-right: 1px solid #CDCDCD;
+  color: #555555;
+  font-size: 12px;
+  cursor: pointer;
+  &:hover {
+    background: #D4D4D4;
+    color: ${theme.colors.textPrimary};
+  }
+  &:focus {
+    outline: none;
+  }
+`;
+
+const SearchInput = styled.input`
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  border: none;
+  font-size: 15px;
+  color: ${theme.colors.textPrimary};
+  background: #FFFFFF;
+  &:focus {
+    outline: none;
+  }
+  &::placeholder {
+    color: #767676;
+  }
+`;
+
+const SearchSubmit = styled.button`
+  flex: none;
+  width: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: ${theme.colors.searchButton};
+  border: none;
+  color: #333333;
+  cursor: pointer;
+  &:hover {
+    background: ${theme.colors.searchButtonHover};
+  }
+`;
+
+/* ── nav-main (아래 줄, 분야 링크) ───────────────── */
+
+const Main = styled.div`
+  background: ${theme.colors.navMain};
+  height: 39px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  color: #FFFFFF;
+  overflow-x: auto;
+  scrollbar-width: none;
+`;
+
+const MainLink = styled.button<{ $active?: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 9px;
+  background: ${({ $active }) => ($active ? 'rgba(255, 255, 255, 0.12)' : 'transparent')};
+  border: none;
+  border-radius: 6px;
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: ${({ $active }) => ($active ? 700 : 400)};
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color ${theme.transitions.fast};
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.focusRing};
+    outline-offset: -2px;
+  }
+`;
+
+const MainNote = styled.span`
+  margin-left: auto;
+  padding-left: 16px;
+  font-size: 13px;
+  color: #FFFFFF;
+  white-space: nowrap;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
+`;
+
+function formatCount(n: number): string {
+  return n.toLocaleString('ko-KR');
+}
 
 export default function Navbar({
-  currentStep,
   user,
   onSignOut,
   onSignIn,
-  onStepNavigate,
-  baseReady = false,
+  onHome,
   credits,
+  onSearch,
+  activeCategory = null,
+  initialQuery = '',
 }: NavbarProps) {
   const router = useRouter();
   const displayName = user?.name || user?.email || '';
   const avatarUrl = user?.image || '';
-  const showSteps = currentStep !== null;
+  const [query, setQuery] = useState(initialQuery);
+  const [scope, setScope] = useState<CategoryId | 'all'>(
+    activeCategory && activeCategory !== 'all' ? activeCategory : 'all'
+  );
+
+  const go = (q: string, cat: CategoryId | 'all') => {
+    if (onSearch) onSearch(q, cat);
+    else {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (cat !== 'all') params.set('cat', cat);
+      const qs = params.toString();
+      router.push(qs ? `/?${qs}` : '/');
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    go(query.trim(), scope);
+  };
+  const creditsText =
+    user && typeof credits !== 'number'
+      ? '확인 중'
+      : `${formatCount(typeof credits === 'number' ? credits : 0)}장 남음`;
 
   return (
     <>
-      <Nav>
-        <Logo onClick={() => router.push('/')}>
-          <LogoAccent>Super</LogoAccent>Word
+      <Belt>
+        <Logo type="button" onClick={() => (onHome ? onHome() : router.push('/'))} aria-label="SuperWord 홈">
+          <LogoMark />
+          <Wordmark>
+            <span>Super</span>Word
+          </Wordmark>
         </Logo>
-        <RightArea>
-          <PolicyMenu />
-          <UserMenu>
-            <CreditBadge
-              type="button"
-              onClick={user ? () => router.push('/point') : onSignIn}
-              title={user ? '이용권 페이지로 이동' : '로그인하고 이용권 구매하기'}
-            >
-              <CreditLabel>이용권</CreditLabel>
-              <CreditDivider aria-hidden />
-              <CreditValue>
-                {user && typeof credits !== 'number' ? (
-                  <CreditLoading />
-                ) : (
-                  <>
-                    <Rolling key={typeof credits === 'number' ? credits : 0}>
-                      {formatCount(typeof credits === 'number' ? credits : 0)}
-                    </Rolling>
-                    회
-                  </>
-                )}
-              </CreditValue>
-            </CreditBadge>
-            <UserInfo>
-              {avatarUrl ? (
-                <Avatar src={avatarUrl} alt={displayName} referrerPolicy="no-referrer" />
-              ) : (
-                <AvatarFallback aria-label="프로필">
-                  <PersonIcon />
-                </AvatarFallback>
-              )}
-              {displayName && <UserName>{displayName}</UserName>}
-            </UserInfo>
-            {user ? (
-              <SignOutButton type="button" onClick={onSignOut}>
-                로그아웃
-              </SignOutButton>
-            ) : (
-              <SignOutButton type="button" onClick={onSignIn}>
-                로그인
-              </SignOutButton>
-            )}
-          </UserMenu>
-        </RightArea>
-      </Nav>
-      {showSteps && (
-        <SubNav>
-          {STEPS.map((step, i) => {
-            const completed = currentStep! > step.num;
-            // 1단계는 항상, 2·3단계는 베이스가 있으면 자유 이동. 현재 단계는 제외.
-            const clickable =
-              !!onStepNavigate &&
-              step.num !== currentStep &&
-              (step.num === 1 || baseReady);
-            return (
-              <span key={step.num} style={{ display: 'flex', alignItems: 'center' }}>
-                <Step
-                  $active={currentStep === step.num}
-                  $completed={completed}
-                  $clickable={clickable}
-                  onClick={
-                    clickable
-                      ? () => onStepNavigate?.(step.num as 1 | 2 | 3)
-                      : undefined
-                  }
-                  title={clickable ? `${step.label} 단계로 돌아가기` : undefined}
-                >
-                  <StepNumber $active={currentStep === step.num} $completed={completed}>
-                    {completed ? '✓' : step.num}
-                  </StepNumber>
-                  {step.label}
-                </Step>
-                {i < STEPS.length - 1 && <StepDivider>›</StepDivider>}
-              </span>
-            );
-          })}
-        </SubNav>
-      )}
+        <SearchForm role="search" onSubmit={submit}>
+          <ScopeSelect
+            aria-label="검색 분야"
+            value={scope}
+            onChange={(e) => setScope(e.target.value as CategoryId | 'all')}
+          >
+            <option value="all">전체 양식</option>
+            {CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </ScopeSelect>
+          <SearchInput
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="양식 검색 (예: 견적서, 근로계약서)"
+            aria-label="양식 검색"
+          />
+          <SearchSubmit type="submit" aria-label="검색">
+            <Icon name="search" size={20} strokeWidth={2} />
+          </SearchSubmit>
+        </SearchForm>
+        <PolicyMenu />
+        <NavItem
+          type="button"
+          onClick={user ? () => router.push('/point') : onSignIn}
+          title={user ? '이용권 페이지로 이동' : '로그인하고 이용권 구매'}
+        >
+          <Line1>이용권</Line1>
+          <Line2>{creditsText}</Line2>
+        </NavItem>
+        {user ? (
+          <>
+            <UserItem type="button" onClick={() => router.push('/point')}>
+              {avatarUrl && <Avatar src={avatarUrl} alt="" referrerPolicy="no-referrer" />}
+              <UserText>
+                <Line1>{displayName}님</Line1>
+                <Line2>내 계정</Line2>
+              </UserText>
+            </UserItem>
+            <NavItem type="button" onClick={onSignOut}>
+              <Line1>계정</Line1>
+              <Line2>로그아웃</Line2>
+            </NavItem>
+          </>
+        ) : (
+          <GoogleButton type="button" onClick={onSignIn}>
+            <GoogleIcon size={18} />
+            Google 계정으로 로그인
+          </GoogleButton>
+        )}
+      </Belt>
+      <Main>
+        <MainLink
+          type="button"
+          $active={activeCategory === 'all'}
+          onClick={() => {
+            setScope('all');
+            go('', 'all');
+          }}
+        >
+          <Icon name="menu" size={18} strokeWidth={2} />
+          전체 양식
+        </MainLink>
+        {CATEGORIES.map((c) => (
+          <MainLink
+            key={c.id}
+            type="button"
+            $active={activeCategory === c.id}
+            onClick={() => {
+              setScope(c.id);
+              go('', c.id);
+            }}
+          >
+            {c.label}
+          </MainLink>
+        ))}
+        <MainNote>미리보기와 편집은 무료, 워드 파일 받을 때만 이용권 1장</MainNote>
+      </Main>
     </>
   );
 }

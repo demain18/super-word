@@ -1,4 +1,3 @@
-import SiteFooter from '@/components/layout/SiteFooter';
 import BackButton from '@/components/common/BackButton';
 import { COMPANY_INFO } from '@/lib/company-info';
 
@@ -132,7 +131,6 @@ export default function PrivacyPage() {
           본 방침은 법령·서비스 변경에 따라 수정될 수 있으며, 변경 시 본 페이지를 통해 사전 고지합니다.
         </p>
       </main>
-      <SiteFooter />
     </>
   );
 }

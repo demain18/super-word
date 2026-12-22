@@ -1,0 +1,153 @@
+/**
+ * SuperWord 문서 엔진 타입.
+ *
+ * 흐름: TemplateDef(입력 스키마 + 규칙 + 레이아웃) + Values(사용자 입력)
+ *       → DocModel(블록 목록, 블록마다 고정 id) → HTML(브라우저) / DOCX(서버)
+ *
+ * 계산, 형식, 검증은 전부 코드가 한다. Gemini는 자유 문장을 Values로 뽑을 때만 쓴다.
+ */
+
+export type CategoryId = 'hr' | 'org' | 'ops' | 'biz' | 'trade' | 'report' | 'work';
+
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'date'
+  | 'number'
+  | 'money'
+  | 'email'
+  | 'phone'
+  | 'bizno'
+  | 'select'
+  | 'items';
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+/** 반복 행(품목, 일정 등)의 열 정의 */
+export interface ItemColumn {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'money' | 'date';
+  required?: boolean;
+  /** 표에서의 상대 폭(합이 100이 아니어도 비율로 계산) */
+  width?: number;
+  align?: 'left' | 'center' | 'right';
+}
+
+export interface FieldDef {
+  id: string;
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  /** 입력칸 안내 문구(예시) */
+  placeholder?: string;
+  hint?: string;
+  options?: SelectOption[];
+  default?: string;
+  /** 입력 폼에서 묶어 보여줄 그룹 이름 */
+  group?: string;
+  /** items 전용: 열 정의 */
+  columns?: ItemColumn[];
+  /** items 전용: 비어 있을 때 미리보기에 보여줄 빈 행 수 */
+  emptyRows?: number;
+  /** 조건부 노출: 다른 값에 따라 보이거나 숨김 */
+  showIf?: (values: Values) => boolean;
+}
+
+export type ItemRow = Record<string, string>;
+export type FieldValue = string | ItemRow[];
+export type Values = Record<string, FieldValue | undefined>;
+
+/* ── 문서 모델(IR) ─────────────────────────────── */
+
+/** 글자 조각. field가 있으면 입력값에서 온 것, placeholder면 아직 비어 있는 자리 표시 */
+export interface Inline {
+  text: string;
+  bold?: boolean;
+  field?: string;
+  placeholder?: boolean;
+}
+
+export type Align = 'left' | 'center' | 'right';
+
+export type Block =
+  | { id: string; type: 'title'; text: string }
+  /** level 1: 장(가운데, 크게), 2: 절(기본), 3: 조항 제목(본문보다 조금 크게) */
+  | { id: string; type: 'heading'; text: string; level?: 1 | 2 | 3 }
+  /** note: 작은 회색 안내 문구(※ 등) */
+  | { id: string; type: 'paragraph'; runs: Inline[]; align?: Align; note?: boolean }
+  /** circled: ①②③ 항 번호(법령 문서 형식). start로 이어 붙일 수 있다 */
+  | { id: string; type: 'list'; items: Inline[][]; ordered?: boolean; circled?: boolean; start?: number }
+  | { id: string; type: 'kv'; rows: KvRow[]; cols: 1 | 2 }
+  | {
+      id: string;
+      type: 'table';
+      head: string[];
+      widths?: number[];
+      align?: Align[];
+      rows: Inline[][][];
+      foot?: KvRow[];
+    }
+  | { id: string; type: 'callout'; label: string; value: Inline[] }
+  | { id: string; type: 'approval'; roles: string[] }
+  | { id: string; type: 'signature'; date?: Inline[]; parties: SignatureParty[] };
+
+export interface KvRow {
+  label: string;
+  value: Inline[];
+}
+
+export interface SignatureParty {
+  title: string;
+  lines: KvRow[];
+}
+
+export interface DocModel {
+  templateId: string;
+  title: string;
+  blocks: Block[];
+}
+
+/* ── 검증 ─────────────────────────────────────── */
+
+export type IssueLevel = 'error' | 'warning' | 'info';
+
+export interface Issue {
+  level: IssueLevel;
+  message: string;
+  field?: string;
+}
+
+/* ── 템플릿 ───────────────────────────────────── */
+
+export interface BuildCtx {
+  values: Values;
+  /** 필드 값을 Inline으로. 비어 있으면 [라벨] 자리 표시 */
+  v(id: string, fallback?: string): Inline;
+  /** 필드 값 문자열(비어 있으면 '') */
+  s(id: string): string;
+  has(id: string): boolean;
+  items(id: string): ItemRow[];
+  /** 문장 안의 {{필드}}를 Inline 목록으로 바꾼다 */
+  t(text: string): Inline[];
+  field(id: string): FieldDef | undefined;
+}
+
+export interface TemplateDef {
+  id: string;
+  name: string;
+  category: CategoryId;
+  /** 카탈로그 카드 한 줄 설명 */
+  summary: string;
+  /** 문서 상세의 "이 문서 정보" 목록 */
+  about: string[];
+  /** 검증 수준. high면 관할과 법적 요건 검토가 필요한 문서 */
+  risk: 'low' | 'high';
+  fields: FieldDef[];
+  build(ctx: BuildCtx): Block[];
+  /** 문서별 추가 검증(필수값, 형식 검증은 엔진이 공통으로 한다) */
+  validate?(values: Values): Issue[];
+}

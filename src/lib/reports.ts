@@ -42,6 +42,22 @@ export interface ProjectSummary {
   versionCount: number;
   maxVersion: number;
   updatedAt: string;
+  /** 최신 버전이 엔진 문서면 썸네일용 값(용량이 크면 생략) */
+  preview?: { templateId: string; values: unknown; style: unknown } | null;
+}
+
+const PREVIEW_MAX_CHARS = 24_000;
+
+function enginePreview(ai: unknown): ProjectSummary['preview'] {
+  if (!ai || typeof ai !== 'object') return null;
+  const a = ai as { engine?: unknown; templateId?: unknown; values?: unknown; style?: unknown };
+  if (a.engine !== 1 || typeof a.templateId !== 'string') return null;
+  try {
+    if (JSON.stringify(a.values ?? {}).length > PREVIEW_MAX_CHARS) return null;
+  } catch {
+    return null;
+  }
+  return { templateId: a.templateId, values: a.values ?? {}, style: a.style ?? null };
 }
 
 export interface ProjectVersion {
@@ -95,7 +111,7 @@ export async function saveReport(input: SaveReportInput): Promise<ReportRow> {
 /** 브라우저(게스트)의 세션(=프로젝트)별 요약 목록. 최근 수정 순. */
 export async function listProjects(guestId: string): Promise<ProjectSummary[]> {
   const { rows } = await getPool().query(
-    `SELECT session_id, version, report_type, style, title, created_at
+    `SELECT session_id, version, report_type, style, title, created_at, ai_content
        FROM reports WHERE guest_id = $1 ORDER BY version ASC`,
     [guestId]
   );
@@ -115,12 +131,14 @@ export async function listProjects(guestId: string): Promise<ProjectSummary[]> {
         versionCount: 1,
         maxVersion: version,
         updatedAt: createdAt,
+        preview: enginePreview(r.ai_content),
       });
     } else {
       prev.versionCount += 1;
       if (version >= prev.maxVersion) {
         prev.maxVersion = version;
         prev.style = r.style ?? prev.style;
+        prev.preview = enginePreview(r.ai_content);
       }
       // 행은 version 오름차순 — 최신 행의 비어있지 않은 title을 채택
       if (r.title) prev.title = r.title;

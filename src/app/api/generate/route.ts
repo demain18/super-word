@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI, type GenerationConfig } from '@google/generative-ai';
+import { generateTracked } from '@/lib/ai-usage';
 import { Packer } from 'docx';
 import { buildContentFillPrompt, buildCustomFeedbackPrompt, buildCustomFormPrompt, buildCustomEditPrompt, buildStyleFromPrompt } from '@/lib/prompts';
 import { buildDocument, buildDocumentFromAI, buildDocumentWithReplacements, extractPlaceholders, AIDocumentContent } from '@/lib/docx-builder';
@@ -19,8 +20,10 @@ function jsonModel() {
     generationConfig: {
       responseMimeType: 'application/json',
       temperature: 0.4,
-      maxOutputTokens: 4096,
-    },
+      maxOutputTokens: 6144,
+      // 사고 토큰도 출력 단가로 청구된다. 양식 설계엔 약간의 사고가 도움이 돼 상한만 둔다
+      thinkingConfig: { thinkingBudget: 1024 },
+    } as GenerationConfig,
   });
 }
 
@@ -155,7 +158,7 @@ export async function POST(req: NextRequest) {
           customFeedback,
           typeof currentStyle === 'string' ? currentStyle : null
         );
-        const result = await model.generateContent(prompt);
+        const result = await generateTracked(model, { route: 'generate', action, guestId }, prompt);
         const responseText = result.response.text();
 
         const aiContent = parseAIResponse<AIDocumentContent & { message?: string }>(responseText);
@@ -192,7 +195,7 @@ export async function POST(req: NextRequest) {
 
         const model = jsonModel();
         const prompt = buildContentFillPrompt(reportType as ReportType, placeholders, userInput);
-        const result = await model.generateContent(prompt);
+        const result = await generateTracked(model, { route: 'generate', action, guestId }, prompt);
         const responseText = result.response.text();
 
         const parsed = parseAIResponse<{ replacements: Record<string, string>; message?: string; title?: string }>(responseText);
@@ -230,7 +233,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'EMPTY_PROMPT' }, { status: 400 });
         }
         const model = jsonModel();
-        const result = await model.generateContent(buildCustomFormPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action, guestId }, buildCustomFormPrompt(userPrompt));
         const ai = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
         if (!ai?.sections) {
           return NextResponse.json({
@@ -292,7 +295,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'MISSING_CONTENT' }, { status: 400 });
         }
         const model = jsonModel();
-        const result = await model.generateContent(
+        const result = await generateTracked(model, { route: 'generate', action, guestId }, 
           buildCustomEditPrompt(JSON.stringify(ai), instruction)
         );
         const edited = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
@@ -331,7 +334,7 @@ export async function POST(req: NextRequest) {
         }
         const ai = body.aiContent as AIDocumentContent | undefined;
         const model = jsonModel();
-        const result = await model.generateContent(buildStyleFromPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action, guestId }, buildStyleFromPrompt(userPrompt));
         const spec = parseAIResponse<CustomStyleSpec & { message?: string }>(result.response.text());
         if (!spec?.font) {
           return NextResponse.json({
