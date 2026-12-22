@@ -526,20 +526,20 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     ? 'none'
     : saveState === 'error'
       ? 'error'
-      : dirty || saveState === 'saving'
+      : saveState === 'saving'
         ? 'saving'
         : 'saved';
   const autoSaveText = !engine?.versions.length
     ? t.detail.notSaved
     : saveState === 'error'
       ? t.detail.autoFailed
-      : dirty || saveState === 'saving'
+      : saveState === 'saving'
         ? t.detail.autoSaving
         : t.detail.autoSaved;
   useEffect(() => {
     if (!dirty) return;
-    // 입력이 2초 멈추면 저장. 실패했으면 10초 뒤 다시
-    const timer = setTimeout(() => void saveNow(), saveState === 'error' ? 10_000 : 2_000);
+    // 입력이 1초 멈추면 저장. 표시는 실제로 저장하는 동안만 돈다. 실패했으면 10초 뒤 다시
+    const timer = setTimeout(() => void saveNow(), saveState === 'error' ? 10_000 : 1_000);
     return () => clearTimeout(timer);
   }, [dirty, currentSnapshot, saveState, saveNow]);
 

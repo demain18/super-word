@@ -24,6 +24,99 @@ export interface DoneState {
 const c = theme.colors;
 
 const spin = keyframes`to { transform: rotate(360deg); }`;
+/** 완료 표시: 원이 튀어나오고 체크가 그려진다 */
+const pop = keyframes`
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+`;
+const draw = keyframes`to { stroke-dashoffset: 0; }`;
+/** 차감: 이전 수에 줄이 그어지고, 새 수가 올라오고, -1이 떠오른다 */
+const strike = keyframes`to { transform: scaleX(1); }`;
+const rise = keyframes`
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+`;
+const floatOut = keyframes`
+  0% { transform: translateY(4px); opacity: 0; }
+  25% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-14px); opacity: 0; }
+`;
+
+const Check = styled.svg`
+  path {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: ${draw} 320ms 180ms ease-out forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    path {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+  }
+`;
+
+/** 이용권 n장 → n-1장 */
+const Tally = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  .before {
+    position: relative;
+    color: ${c.textSecondary};
+    &::after {
+      content: '';
+      position: absolute;
+      left: -2px;
+      right: -2px;
+      top: 50%;
+      height: 1.5px;
+      background: ${c.textSecondary};
+      transform: scaleX(0);
+      transform-origin: left;
+      animation: ${strike} 260ms 520ms ease-out forwards;
+    }
+  }
+  .arrow {
+    color: ${c.textSecondary};
+    display: flex;
+  }
+  .after {
+    position: relative;
+    font-weight: 700;
+    color: ${c.textPrimary};
+    opacity: 0;
+    animation: ${rise} 280ms 760ms ease-out forwards;
+  }
+  .minus {
+    position: absolute;
+    right: -26px;
+    top: -6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: ${c.error};
+    opacity: 0;
+    animation: ${floatOut} 1100ms 760ms ease-out forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .before::after {
+      animation: none;
+      transform: scaleX(1);
+    }
+    .after {
+      animation: none;
+      opacity: 1;
+    }
+    .minus {
+      display: none;
+    }
+  }
+`;
 
 const Steps = styled.ol`
   list-style: none;
@@ -52,6 +145,14 @@ const Step = styled.li<{ $tone: 'done' | 'busy' | 'error' }>`
     justify-content: center;
     color: ${c.white};
     background: ${({ $tone }) => ($tone === 'done' ? c.success : $tone === 'error' ? c.error : c.borderGray)};
+  }
+  .mark.pop {
+    animation: ${pop} 360ms ease-out both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mark.pop {
+      animation: none;
+    }
   }
   .spinner {
     width: 20px;
@@ -146,21 +247,33 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
           )}
           {download?.status === 'done' && (
             <Step $tone="done" aria-live="polite">
-              <span className="mark">
-                <Icon name="download" size={18} strokeWidth={2.25} />
+              <span className="mark pop">
+                <Check width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </Check>
               </span>
               <div>
                 <strong>{download.consumed ? d.used : d.notCharged}</strong>
-                <p>
-                  {download.remaining !== null && (
-                    <>
+                {download.consumed && download.remaining !== null ? (
+                  <Tally aria-label={`${d.remaining}${t.credits(download.remaining)}`}>
+                    <span className="before">{t.credits(download.remaining + 1)}</span>
+                    <span className="arrow">
+                      <Icon name="chevronRight" size={14} />
+                    </span>
+                    <span className="after">
+                      {t.credits(download.remaining)}
+                      <span className="minus">-1</span>
+                    </span>
+                  </Tally>
+                ) : (
+                  download.remaining !== null && (
+                    <p>
                       {d.remaining}
                       <b>{t.credits(download.remaining)}</b>
-                      <br />
-                    </>
-                  )}
-                  {download.filename}
-                </p>
+                    </p>
+                  )
+                )}
+                <p>{download.filename}</p>
               </div>
             </Step>
           )}

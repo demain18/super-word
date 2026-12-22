@@ -7,7 +7,8 @@ import { renderHtml } from '../render-html';
 import { renderDocxBuffer } from '../render-docx';
 import { totals } from '../templates/kit';
 import { SAMPLE_VALUES } from '../samples';
-import { payroll, statementTotals, tenure } from '../templates/kr2';
+import { addMonths, dotDate, enDate, hourlyWage, installments, lateInterest, payroll, statementTotals, tenure } from '../templates/kr2';
+import { jpPay } from '../templates/jp3';
 
 describe('format', () => {
   it('한글 금액', () => {
@@ -83,6 +84,25 @@ describe('스타일 4종', () => {
 });
 
 describe('새 양식 계산', () => {
+  it('분할 일정은 매달 같은 날, 말일 보정, 나머지는 끝 회차', () => {
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28');
+    const plan = installments(1_000_000, 3, '2027-01-25');
+    expect(plan.map((p) => p.amount)).toEqual([333_330, 333_330, 333_340]);
+    expect(plan[2].date).toBe('2027-03-25');
+  });
+  it('지연손해금과 날짜 표기', () => {
+    expect(lateInterest(13_200_000, 6, 40)).toBe(86_794);
+    expect(dotDate('2026-12-22')).toBe('2026. 12. 22.');
+    expect(enDate('2026-12-22')).toBe('December 22, 2026');
+  });
+  it('통상시급은 기본급 ÷ 소정근로시간', () => {
+    expect(hourlyWage({ earnings: [{ name: '기본급', amount: '2090000' }], baseHours: '209' })).toBe(10_000);
+  });
+  it('일본 급여는 비과세, 사회보험, 세금을 나눈다', () => {
+    const t = jpPay({ pay: [{ name: '基本給', amount: '280000' }, { name: '通勤手当(非課税)', amount: '12000' }], deduct: [{ name: '健康保険料', amount: '14760' }, { name: '所得税', amount: '7070' }] });
+    expect(t).toMatchObject({ pay: 292_000, nontax: 12_000, taxable: 280_000, social: 14_760, tax: 7_070, net: 270_170 });
+  });
+
   it('급여명세서: 4대보험 자동 계산과 실지급액', () => {
     const p = payroll({ earnings: [{ name: '기본급', amount: '3000000' }, { name: '식대', amount: '200000' }], nontax: '200000', incomeTax: '84850' });
     expect(p.gross).toBe(3200000);
