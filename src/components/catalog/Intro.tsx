@@ -35,6 +35,10 @@ const Box = styled.section`
   }
 `;
 
+const SCENE_MS = 9000;
+const ease = 'cubic-bezier(0.2, 0, 0, 1)';
+
+
 const Copy = styled.div`
   h1 {
     margin: 0;
@@ -93,15 +97,8 @@ const Steps = styled.ol`
  * 장면이 끝나면 다음 양식으로 페이지를 넘긴다. 움직임을 줄인 환경에서는 채워진 첫 장면만 보여 준다.
  */
 
-const SCENE_MS = 6500;
-const ease = 'cubic-bezier(0.2, 0, 0, 1)';
-
 const pop = keyframes`
   from { opacity: 0; transform: translateY(6px) scale(0.94); }
-  to { opacity: 1; transform: none; }
-`;
-const turnIn = keyframes`
-  from { opacity: 0; transform: perspective(900px) translateX(40px) rotateY(-18deg); }
   to { opacity: 1; transform: none; }
 `;
 const dots = keyframes`
@@ -111,13 +108,80 @@ const dots = keyframes`
 const gone = keyframes`
   to { opacity: 0; height: 0; padding: 0; margin: 0; }
 `;
+/* 앞 장이 왼쪽으로 휙 넘어간다 */
+const flickOut = keyframes`
+  0% { transform: none; opacity: 1; }
+  100% { transform: translate(-125%, -18px) rotate(-14deg); opacity: 0; }
+`;
+/* 뒤에 있던 새 장이 제자리로 올라온다 */
+const riseIn = keyframes`
+  from { transform: translate(10px, 10px) rotate(3deg) scale(0.97); }
+  to { transform: none; }
+`;
+const fill = keyframes`
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+`;
+const swap = keyframes`
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+`;
+const fadeOut = keyframes`
+  to { opacity: 0; transform: scale(0.6); }
+`;
 
 const Stage = styled.div`
   position: relative;
   height: 340px;
   border-radius: 8px;
-  background: #F3F5F5;
+  background:
+    radial-gradient(circle, rgba(15, 17, 17, 0.07) 1px, transparent 1.2px) 0 0 / 16px 16px,
+    linear-gradient(160deg, #F6F8F8 0%, #E9EDED 100%);
   overflow: hidden;
+  /* 뒤에 깔린 종이 두 장: 지난 양식들이 쌓인 묶음 */
+  .back {
+    position: absolute;
+    top: 40px;
+    right: 8%;
+    width: 300px;
+    aspect-ratio: 210 / 297;
+    background: #fff;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.06), 0 4px 14px rgba(15, 17, 17, 0.08);
+  }
+  .back.b1 {
+    transform: rotate(4deg) translate(14px, 6px);
+  }
+  .back.b2 {
+    transform: rotate(-3deg) translate(-12px, 10px);
+    background: #FBFBFB;
+  }
+  .progress {
+    position: absolute;
+    left: 7%;
+    top: 18px;
+    display: flex;
+    gap: 4px;
+  }
+  .progress span {
+    position: relative;
+    width: 22px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(15, 17, 17, 0.12);
+    overflow: hidden;
+  }
+  .progress span.done {
+    background: rgba(15, 17, 17, 0.45);
+  }
+  .progress span.now::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 17, 17, 0.45);
+    transform-origin: left;
+    animation: ${fill} ${SCENE_MS}ms linear both;
+  }
   .sheet {
     position: absolute;
     top: 32px;
@@ -129,8 +193,13 @@ const Stage = styled.div`
     box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.08), 0 8px 24px rgba(15, 17, 17, 0.12);
     overflow: hidden;
     pointer-events: none;
-    transform-origin: left center;
-    animation: ${turnIn} 520ms ${ease} both;
+    transform-origin: 50% 100%;
+    animation: ${riseIn} 650ms ${ease} 120ms both;
+  }
+  .sheet.out {
+    z-index: 2;
+    box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.08), 0 16px 32px rgba(15, 17, 17, 0.2);
+    animation: ${flickOut} 620ms cubic-bezier(0.5, 0, 0.75, 0) both;
   }
   .file {
     position: absolute;
@@ -146,7 +215,7 @@ const Stage = styled.div`
     font-size: 12px;
     font-weight: 700;
     transform-origin: top right;
-    animation: ${pop} 220ms ${ease} 4400ms both;
+    animation: ${pop} 260ms ${ease} 6300ms both;
   }
   .file b {
     display: grid;
@@ -158,12 +227,51 @@ const Stage = styled.div`
     color: #fff;
     font-size: 12px;
   }
+  .file .name {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  /* 받는 중 막대가 차고, 다 차면 체크로 바뀐다 */
+  .file .bar {
+    height: 2px;
+    border-radius: 1px;
+    background: rgba(15, 17, 17, 0.1);
+    overflow: hidden;
+  }
+  .file .bar::after {
+    content: '';
+    display: block;
+    height: 100%;
+    background: #185ABD;
+    transform-origin: left;
+    animation: ${fill} 900ms ${ease} 6500ms both;
+  }
+  .file .ok {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-left: 2px;
+    border-radius: 50%;
+    background: ${c.success};
+    color: #fff;
+    animation: ${swap} 240ms ${ease} 7450ms both;
+  }
+  .file .bar {
+    animation: ${fadeOut} 1ms linear 7450ms forwards;
+  }
   @media (prefers-reduced-motion: reduce) {
     .sheet,
-    .file {
+    .sheet.out,
+    .file,
+    .file .ok,
+    .file .bar,
+    .file .bar::after,
+    .progress span.now::after {
       animation: none;
     }
-  }
+    }
 `;
 
 const Chat = styled.div`
@@ -188,7 +296,7 @@ const Chat = styled.div`
     background: #232F3E;
     color: #fff;
     transform-origin: bottom right;
-    animation: ${pop} 200ms ${ease} 250ms both;
+    animation: ${pop} 260ms ${ease} 900ms both;
   }
   .typing {
     align-self: flex-start;
@@ -197,7 +305,7 @@ const Chat = styled.div`
     padding: 12px 14px;
     background: #fff;
     border: 1px solid ${c.borderGray};
-    animation: ${pop} 160ms ${ease} 900ms both, ${gone} 1ms linear 1650ms forwards;
+    animation: ${pop} 200ms ${ease} 1600ms both, ${gone} 1ms linear 2550ms forwards;
   }
   .typing i {
     width: 6px;
@@ -221,7 +329,7 @@ const Chat = styled.div`
     color: ${c.textPrimary};
     border: 1px solid ${c.borderGray};
     transform-origin: bottom left;
-    animation: ${pop} 200ms ${ease} 1700ms both;
+    animation: ${pop} 260ms ${ease} 2600ms both;
   }
   .ai svg {
     flex: none;
@@ -258,55 +366,42 @@ const SCENES: Record<Country, Array<{ id: string; file: string }>> = {
   ],
 };
 
-const TYPE_START = 1900;
-const TYPE_SPAN = 2500;
-/* 그림자 DOM 안에 넣는 글쇠 커서 */
-const CARET_CSS = `.fv.typing::after{content:'';display:inline-block;width:1.5px;height:1em;margin-left:1px;vertical-align:-0.12em;background:#111;animation:sw-blink .5s steps(1) infinite}@keyframes sw-blink{50%{opacity:0}}`;
+const FILL_START = 2900;
+const FILL_SPAN = 2800;
+/* 그림자 DOM 안: AI가 채운 값이 편집 화면의 칸 강조(노란 바탕)와 함께 스르륵 나타났다가, 강조만 천천히 빠진다 */
+const FILL_CSS = `.fv{border-radius:2px}.fv.sw-pre{opacity:0;filter:blur(2px)}.fv.sw-in{opacity:1;filter:none;background:#FEF3C7;box-shadow:0 0 0 1px #F0B800;transition:opacity .5s ease-out,filter .5s ease-out,background-color .3s,box-shadow .3s}.fv.sw-done{transition:background-color 1s ease-in-out,box-shadow 1s ease-in-out}`;
 
-const Sheet = memo(function Sheet({ id }: { id: string }) {
+const Sheet = memo(function Sheet({ id, still = false }: { id: string; still?: boolean }) {
   const parts = useMemo(() => {
     const tpl = getTemplate(id);
     return tpl ? renderHtmlParts(buildDoc(tpl, SAMPLE_VALUES[id] ?? {})) : null;
   }, [id]);
   const ref = useRef<HTMLDivElement>(null);
 
-  // 채운 문서를 그린 뒤, 첫 화면에 보이는 입력값을 비우고 한 글자씩 다시 쳐 넣는다
+  // 채운 문서를 그린 뒤, 첫 화면에 보이는 입력값을 숨겼다가 한 칸씩 주황으로 띄운다
   useLayoutEffect(() => {
     const box = ref.current;
     const shadow = box?.querySelector('div')?.shadowRoot;
-    if (!box || !shadow || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (still || !box || !shadow || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const style = document.createElement('style');
-    style.textContent = CARET_CSS;
+    style.textContent = FILL_CSS;
     shadow.append(style);
     const bottom = box.getBoundingClientRect().bottom;
     const spans = [...shadow.querySelectorAll<HTMLElement>('.fv')].filter((el) => el.getBoundingClientRect().top < bottom);
-    const jobs = spans.map((el) => ({ el, html: el.innerHTML, text: el.textContent ?? '' }));
-    for (const j of jobs) j.el.textContent = '';
-    const total = jobs.reduce((n, j) => n + j.text.length, 0) || 1;
-    const step = Math.max(8, Math.min(45, TYPE_SPAN / total));
-    let timer = 0;
-    let k = 0;
-    let pos = 0;
-    const tick = () => {
-      const j = jobs[k];
-      if (!j) return;
-      j.el.classList.add('typing');
-      pos += 1;
-      j.el.textContent = j.text.slice(0, pos);
-      if (pos >= j.text.length) {
-        j.el.classList.remove('typing');
-        j.el.innerHTML = j.html;
-        k += 1;
-        pos = 0;
-      }
-      timer = window.setTimeout(tick, step);
-    };
-    timer = window.setTimeout(tick, TYPE_START);
+    for (const el of spans) el.classList.add('sw-pre');
+    const step = Math.max(70, Math.min(260, FILL_SPAN / (spans.length || 1)));
+    const timers: number[] = [];
+    spans.forEach((el, k) => {
+      const at = FILL_START + k * step;
+      timers.push(window.setTimeout(() => el.classList.replace('sw-pre', 'sw-in'), at));
+      // 나타나고 잠시 뒤 주황이 빠지며 원래 글자색으로
+      timers.push(window.setTimeout(() => el.classList.replace('sw-in', 'sw-done'), at + 1300));
+    });
     return () => {
-      window.clearTimeout(timer);
+      timers.forEach((t) => window.clearTimeout(t));
       style.remove();
     };
-  }, [parts]);
+  }, [parts, still]);
 
   if (!parts) return null;
   return (
@@ -339,6 +434,14 @@ export default function Intro({ country, count, onBrowse }: { country: Country; 
   const scenes = SCENES[country];
   const i = useScene(scenes.length) % scenes.length;
   const scene = scenes[i];
+  // 첫 장면이 아니면 앞 장면 문서가 위에서 넘어가며 사라진다
+  const [turned, setTurned] = useState(false);
+  const [seenI, setSeenI] = useState(i);
+  if (seenI !== i) {
+    setSeenI(i);
+    setTurned(true);
+  }
+  const prev = turned ? scenes[(i + scenes.length - 1) % scenes.length] : null;
   const lines = it.chat[country][i];
   return (
     <Box aria-label={it.label}>
@@ -364,12 +467,30 @@ export default function Intro({ country, count, onBrowse }: { country: Country; 
       </Copy>
       {/* key가 바뀌면 장면 전체가 다시 그려지며 애니메이션이 처음부터 돈다 */}
       <Stage aria-hidden key={`${country}-${i}`}>
+        <div className="progress">
+          {scenes.map((x, k) => (
+            <span key={x.id} className={k < i ? 'done' : k === i ? 'now' : ''} />
+          ))}
+        </div>
+        <div className="back b2" />
+        <div className="back b1" />
         <div className="sheet">
           <Sheet id={scene.id} />
         </div>
+        {prev && (
+          <div className="sheet out">
+            <Sheet id={prev.id} still />
+          </div>
+        )}
         <div className="file">
           <b>W</b>
-          {scene.file}
+          <span className="name">
+            {scene.file}
+            <span className="bar" />
+          </span>
+          <span className="ok">
+            <Icon name="check" size={12} strokeWidth={3} />
+          </span>
         </div>
         <Chat>
           <p className="me">{lines.me}</p>
