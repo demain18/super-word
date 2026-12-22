@@ -31,6 +31,7 @@ export const SAMPLE_VALUES: Record<string, Values> = {
     start: '2027-01-04', termType: 'indefinite', probation: '3', probationPay: '100',
     place: '서울특별시 마포구 본사', position: '제품개발팀 선임', duty: '웹 서비스 프론트엔드 개발과 운영',
     salary: '3300000', meal: '200000', otherName: '직책수당', other: '100000', signDate: '2026-12-28',
+    clauseRemote: 'yes', remoteDays: '주 2일', clauseInvention: 'yes',
   },
   nda: {
     ndaType: 'mutual', purpose: '공동 서비스 개발 검토', scope: '서비스 기획서와 화면 설계\n고객 및 매출 자료\n소스코드와 API 문서',

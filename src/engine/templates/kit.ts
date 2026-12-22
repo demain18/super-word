@@ -140,13 +140,23 @@ export const callout = (id: string, label: string, value: Inline[]): Block => ({
 export const signature = (
   ctx: BuildCtx,
   dateField: string | null,
-  parties: Array<{ title: string; lines: Array<[string, string]> }>
+  parties: Array<{ title: string; lines: Array<[string, string]>; self?: boolean }>
 ): Block => ({
   id: 'signature',
   type: 'signature',
   date: dateField ? [ctx.v(dateField)] : undefined,
-  parties: parties.map((p) => ({ title: p.title, lines: p.lines.map(([label, f]) => ({ label, value: [ctx.v(f, label)] })) })),
+  parties: parties.map((p) => ({ title: p.title, self: p.self, lines: p.lines.map(([label, f]) => ({ label, value: [ctx.v(f, label)] })) })),
 });
+
+/** 숫자 칸 줄 */
+export const stats = (id: string, items: Array<{ label: string; value: Inline[] | string; sub?: string; accent?: boolean }>): Block => ({
+  id,
+  type: 'stats',
+  items: items.map((it) => ({ ...it, value: typeof it.value === 'string' ? [{ text: it.value }] : it.value })),
+});
+
+/** 요약 상자 */
+export const summary = (id: string, label: string, items: Inline[][]): Block => ({ id, type: 'summary', label, items });
 
 /* ── 금액 계산 ─────────────────────────────────── */
 

@@ -55,7 +55,7 @@ describe('카탈로그', () => {
     const doc = buildDoc(t, {});
     const ids = doc.blocks.map((b) => b.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(renderHtml(doc)).toContain('<div class="page"');
+    expect(renderHtml(doc)).toContain('<div class="page l-');
     const buf = await renderDocxBuffer(doc);
     expect(buf.length).toBeGreaterThan(1000);
     // 필수값 누락은 오류로 잡힌다

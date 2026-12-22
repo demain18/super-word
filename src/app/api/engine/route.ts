@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getTemplate } from '@/engine/templates';
 import { buildDoc } from '@/engine/build';
+import { BRAND_KEY, okImage } from '@/engine/company';
 import { renderHtml } from '@/engine/render-html';
 import { renderDocxBuffer } from '@/engine/render-docx';
 import type { Values } from '@/engine/types';
@@ -13,12 +14,22 @@ import { saveReport } from '@/lib/reports';
  * 입력값은 ai_content jsonb에 { engine, templateId, values, style }로 넣어(스키마 변경 없음) 다시 열 때 복원한다.
  */
 
-const MAX_BODY = 200_000;
+// 회사 로고와 직인(각 200KB 이하)이 값에 같이 오므로 넉넉히 둔다
+const MAX_BODY = 700_000;
 
 function cleanValues(raw: unknown): Values {
   if (!raw || typeof raw !== 'object') return {};
   const out: Values = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k === BRAND_KEY) {
+      // 로고, 직인은 형식이 맞는 그림만 받는다
+      const row = Array.isArray(v) && v[0] && typeof v[0] === 'object' ? (v[0] as Record<string, unknown>) : {};
+      const r: Record<string, string> = { company: String(row.company ?? '').slice(0, 60) };
+      if (okImage(row.logo)) r.logo = row.logo;
+      if (okImage(row.seal)) r.seal = row.seal;
+      if (r.logo || r.seal) out[k] = [r];
+      continue;
+    }
     if (typeof v === 'string') out[k] = v.slice(0, 5000);
     else if (Array.isArray(v)) {
       out[k] = v.slice(0, 200).map((row) => {

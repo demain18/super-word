@@ -27,7 +27,8 @@ export function overridesOf(v: Values): Map<string, string> {
 }
 
 /** 덮어쓸 수 있는 블록인지 */
-export const editable = (b: Block) => b.type === 'paragraph' || b.type === 'list' || b.type === 'heading' || b.type === 'title';
+export const editable = (b: Block) =>
+  b.type === 'paragraph' || b.type === 'list' || b.type === 'heading' || b.type === 'title' || b.type === 'approval';
 
 /** 블록의 글자(덮어쓰기와 AI 개요용) */
 export function blockText(b: Block): string {
@@ -39,6 +40,8 @@ export function blockText(b: Block): string {
       return b.runs.map((r) => r.text).join('');
     case 'list':
       return b.items.map((it) => it.map((r) => r.text).join('')).join('\n');
+    case 'approval':
+      return b.roles.join(', ');
     default:
       return '';
   }
@@ -57,6 +60,15 @@ function override(b: Block, text: string): Block {
         .map((s) => s.replace(/^\s*(?:[-•]|\d+[.)]|[①-⑳])\s*/, '').trim())
         .filter(Boolean);
       return { ...b, items: items.map((s) => [{ text: s }]) };
+    }
+    case 'approval': {
+      // 결재란 칸 이름: 쉼표나 줄바꿈으로 나눈다(최대 6칸)
+      const roles = text
+        .split(/[,，、\n]/)
+        .map((s) => s.trim().slice(0, 12))
+        .filter(Boolean)
+        .slice(0, 6);
+      return roles.length ? { ...b, roles } : b;
     }
     default:
       return b;

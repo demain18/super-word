@@ -95,6 +95,10 @@ export type Block =
     }
   | { id: string; type: 'callout'; label: string; value: Inline[] }
   | { id: string; type: 'approval'; roles: string[] }
+  /** 회색 바탕 요약 상자(보고서 맨 앞 핵심 요약, 계약 요약 등) */
+  | { id: string; type: 'summary'; label: string; items: Inline[][] }
+  /** 숫자 칸 여러 개를 한 줄로(완료 건수, 평균 진척 등) */
+  | { id: string; type: 'stats'; items: StatItem[] }
   | { id: string; type: 'signature'; date?: Inline[]; parties: SignatureParty[] };
 
 export interface KvRow {
@@ -105,6 +109,28 @@ export interface KvRow {
 export interface SignatureParty {
   title: string;
   lines: KvRow[];
+  /** 우리 회사 쪽. 회사 정보에 직인이 있으면 이 자리에 찍는다 */
+  self?: boolean;
+}
+
+export interface StatItem {
+  label: string;
+  value: Inline[];
+  /** 아래 작은 설명 */
+  sub?: string;
+  /** 강조(주황 글씨) */
+  accent?: boolean;
+}
+
+/** 문서 모양. contract: 조항형 계약서, trade: 견적서 같은 거래 서류, report: 보고서, standard: 그 밖 */
+export type DocLayout = 'contract' | 'trade' | 'report' | 'standard';
+
+/** 회사 로고와 직인(data URL) */
+export interface DocBrand {
+  logo?: string;
+  seal?: string;
+  /** 머리말에 적을 회사 이름 */
+  company?: string;
 }
 
 export interface DocModel {
@@ -112,6 +138,9 @@ export interface DocModel {
   title: string;
   /** 표기 언어. 없으면 ko */
   locale?: Locale;
+  /** 문서 모양(없으면 standard) */
+  layout?: DocLayout;
+  brand?: DocBrand;
   blocks: Block[];
 }
 
@@ -161,6 +190,10 @@ export interface TemplateDef {
   /** 화면 언어별 이름과 설명. 없는 언어는 기본(name, summary, about)을 쓴다 */
   text?: Partial<Record<Locale, { name?: string; summary?: string; about?: string[] }>>;
   fields: FieldDef[];
+  /** 문서 모양. 없으면 서명 당사자 수와 분야로 정한다 */
+  layout?: DocLayout;
+  /** 회사 정보를 넣을 칸. 없으면 흔한 칸 이름(employer, sup..., company)으로 찾는다 */
+  company?: Partial<Record<'name' | 'ceo' | 'bizNo' | 'addr' | 'tel' | 'email', string>>;
   build(ctx: BuildCtx): Block[];
   /** 문서별 추가 검증(필수값, 형식 검증은 엔진이 공통으로 한다) */
   validate?(values: Values): Issue[];

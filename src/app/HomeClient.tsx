@@ -44,6 +44,9 @@ import { validateDoc } from '@/engine/validate';
 import { SAMPLE_VALUES } from '@/engine/samples';
 import type { CategoryId, ItemRow, Values } from '@/engine/types';
 import { REGION_KEY, type Jurisdiction } from '@/engine/regions';
+import { EXTRA_KEY, OVERRIDE_KEY, extrasOf, overridesOf } from '@/engine/custom';
+import { applyCompany, removeCompany, type CompanyProfile } from '@/engine/company';
+import CompanyDialog, { loadCompany } from '@/components/CompanyDialog';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { Messages } from '@/i18n/messages';
 import { countryOf } from '@/engine/templates';
@@ -230,6 +233,12 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [showAllIssues, setShowAllIssues] = useState(false);
   const [focusField, setFocusField] = useState<string | null>(null);
+  /** AI가 방금 바꾼 칸과 블록. 미리보기에서 노랗게 표시한다 */
+  const [aiMarks, setAiMarks] = useState<{ fields: string[]; blocks: string[] } | null>(null);
+  const focusByUser = useCallback((id: string | null) => {
+    setAiMarks(null);
+    setFocusField(id);
+  }, []);
   const [saving, setSaving] = useState(false);
   // 화면 언어와 문서 기준 국가(상단 바, 쿠키에 저장)
   const { t, lang, jurisdiction } = useI18n();
@@ -238,6 +247,16 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   // 대화식 작성: 양식별 대화와 마지막 답 직전 값(되돌리기용)
   const [chat, setChat] = useState<{ tplId: string; msgs: ChatMsg[]; undo: Values | null }>({ tplId: '', msgs: [], undo: null });
   const [chatBusy, setChatBusy] = useState(false);
+  /** AI 대화 남은 횟수(오늘 무료분 + 이용권 추가분) */
+  const [chatQuota, setChatQuota] = useState<{ freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null>(null);
+  const loadChatQuota = useCallback(async () => {
+    try {
+      const res = await fetch('/api/engine/chat/quota', { headers: { 'x-guest-id': getGuestId() }, cache: 'no-store' });
+      if (res.ok) setChatQuota(await res.json());
+    } catch {
+      /* 못 받으면 표시만 생략 */
+    }
+  }, []);
 
   // 결제, 다운로드 결과 모달(충전 → 자동 차감 → 다운로드를 한 창에서 보여 준다)
   const [done, setDone] = useState<DoneState | null>(null);
@@ -304,14 +323,44 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const tpl = getTemplate(engine?.templateId);
 
   /** 미국 양식이면 상단 바에서 고른 주를 값에 넣는다 */
+  /** 회사 정보(이 브라우저에 저장). 새 문서의 우리 회사 칸과 로고, 직인에 들어간다 */
+  const [company, setCompany] = useState<CompanyProfile | null>(null);
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const companyRef = useRef<CompanyProfile | null>(null);
+  useEffect(() => {
+    const co = loadCompany();
+    companyRef.current = co;
+    // 브라우저 저장소에서 읽은 값을 화면 상태로 옮긴다
+    setCompany(co);
+    if (!co) return;
+    // 주소로 바로 연 새 문서에도 회사 정보를 넣는다(이미 저장한 문서는 그대로)
+    setEngine((prev) => {
+      const t = prev && !prev.sessionId ? getTemplate(prev.templateId) : undefined;
+      return prev && t ? { ...prev, values: applyCompany(t, prev.values, co) } : prev;
+    });
+  }, []);
+
+  /** 미국 양식이면 상단 바에서 고른 주를 값에 넣고, 회사 정보를 채운다 */
   const withRegion = useCallback(
     (templateId: string, values: Values): Values => {
       const t = getTemplate(templateId);
-      if (!t || countryOf(t) !== 'US') return values;
-      return { ...values, [REGION_KEY]: jurisdiction.state };
+      if (!t) return values;
+      const v = countryOf(t) === 'US' ? { ...values, [REGION_KEY]: jurisdiction.state } : values;
+      return applyCompany(t, v, companyRef.current);
     },
     [jurisdiction.state]
   );
+
+  const handleCompanySave = useCallback((co: CompanyProfile | null) => {
+    const before = companyRef.current;
+    companyRef.current = co;
+    setCompany(co);
+    setEngine((prev) => {
+      const t = prev ? getTemplate(prev.templateId) : undefined;
+      if (!prev || !t) return prev;
+      return { ...prev, values: co ? applyCompany(t, prev.values, co, true) : removeCompany(t, prev.values, before) };
+    });
+  }, []);
 
   const handleJurisdiction = useCallback((j: Jurisdiction) => {
     // 작성 중인 미국 문서는 주를 바로 바꿔 준거법 등에 반영한다
@@ -323,12 +372,17 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     });
   }, []);
 
+  /** 내용 작성 자동 저장을 이미 시도한 양식 */
+  const autoSaveRef = useRef<string | null>(null);
+
   const openTemplate = useCallback((templateId: string) => {
+    autoSaveRef.current = null;
     setEngine({ templateId, values: withRegion(templateId, {}), style: null, sessionId: '', versions: [] });
     setState({ ...initialAppState, currentStep: 2 });
     setTouched(new Set());
     setShowAllIssues(false);
     setChat({ tplId: templateId, msgs: [], undo: null });
+    setAiMarks(null);
     window.scrollTo({ top: 0 });
   }, [withRegion]);
 
@@ -343,11 +397,40 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const sheet = useMemo(() => {
     if (!tpl || !engine) return null;
     const parts = renderHtmlParts(buildDoc(tpl, engine.values), { style: engine.style, watermark: WATERMARK });
-    const highlight = focusField
-      ? `[data-field="${focusField.replace(/"/g, '')}"]{background:#FEF3C7;box-shadow:0 0 0 1px #F0B800;border-radius:2px}`
-      : '';
+    const q = (v: string) => v.replace(/["\\]/g, '');
+    const fields = [...(focusField ? [focusField] : []), ...(aiMarks?.fields ?? [])].map((f) => `[data-field="${q(f)}"]`);
+    const blocks = (aiMarks?.blocks ?? []).map((b) => `[data-block="${q(b)}"]`);
+    let highlight = '';
+    if (fields.length) highlight += `${fields.join(',')}{background:#FEF3C7;box-shadow:0 0 0 1px #F0B800;border-radius:2px}`;
+    if (blocks.length) {
+      // 블록은 바탕을 칠하고, 표 머리칸처럼 자기 바탕이 있는 칸도 같이 칠한다
+      highlight += `${blocks.join(',')}{background:#FEF3C7!important;outline:1px solid #F0B800;outline-offset:1mm;border-radius:2px}`;
+      highlight += `${blocks.map((b) => `${b} th,${b} td`).join(',')}{background:#FEF3C7!important}`;
+    }
     return { css: parts.css + highlight, html: parts.html };
-  }, [tpl, engine, focusField]);
+  }, [tpl, engine, focusField, aiMarks]);
+
+  // AI가 바꾼 첫 곳으로 미리보기를 옮긴다(페이지 전체는 움직이지 않음)
+  useEffect(() => {
+    if (!aiMarks) return;
+    const sel = [...aiMarks.fields.map((f) => `[data-field="${f.replace(/["\\]/g, '')}"]`), ...aiMarks.blocks.map((b) => `[data-block="${b.replace(/["\\]/g, '')}"]`)].join(',');
+    if (!sel) return;
+    const timer = window.setTimeout(() => {
+      // 문서 미리보기는 그림자 DOM 안에 있다
+      for (const host of document.querySelectorAll<HTMLElement>('div')) {
+        if (!host.shadowRoot) continue;
+        const el = host.shadowRoot?.querySelector<HTMLElement>(sel);
+        if (!el) continue;
+        let sc: HTMLElement | null = host.parentElement;
+        while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+        if (!sc) return;
+        const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+        if (top < 40 || top > sc.clientHeight - 60) sc.scrollTo({ top: sc.scrollTop + top - sc.clientHeight / 3, behavior: 'smooth' });
+        return;
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [aiMarks]);
 
   const setValue = useCallback((id: string, value: string | ItemRow[]) => {
     setEngine((prev) => (prev ? { ...prev, values: { ...prev.values, [id]: value } } : prev));
@@ -361,11 +444,11 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   /** 지금 내용을 버전으로 저장. 같은 내용이 이미 있으면 그 버전을 쓴다 */
   const ensureSaved = useCallback(
-    async (label = '내용 작성'): Promise<string | null> => {
+    async (label = '내용 작성', quiet = false): Promise<string | null> => {
       if (!engine || !tpl) return null;
       const same = engine.versions.find((v) => snapshot(v.values, v.style) === snapshot(engine.values, engine.style));
       if (same) return same.reportId;
-      setSaving(true);
+      if (!quiet) setSaving(true);
       try {
         const lastVersion = engine.versions.length ? engine.versions[engine.versions.length - 1].version : 0;
         const res = await fetch('/api/engine', {
@@ -386,10 +469,10 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         setEngine((prev) => (prev ? { ...prev, sessionId: data.sessionId, versions: [...prev.versions, entry] } : prev));
         return data.reportId as string;
       } catch (e) {
-        alert(e instanceof Error ? e.message : t.detail.saveFailed);
+        if (!quiet) alert(e instanceof Error ? e.message : t.detail.saveFailed);
         return null;
       } finally {
-        setSaving(false);
+        if (!quiet) setSaving(false);
       }
     },
     [engine, tpl, t]
@@ -401,6 +484,11 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   };
 
   const chatMsgs = tpl && chat.tplId === tpl.id ? chat.msgs : [];
+  const chatOpen = !!(tpl && engine);
+  useEffect(() => {
+    // 작성 화면이 열리거나 로그인 상태가 바뀌면 남은 횟수를 다시 받는다
+    if (chatOpen) void loadChatQuota();
+  }, [chatOpen, user?.id, credits, loadChatQuota]);
 
   const handleChat = async (text: string) => {
     if (!tpl || !engine || chatBusy) return;
@@ -416,7 +504,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         body: JSON.stringify({
           templateId: tplId,
           values: before,
-          messages: msgs.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text })),
+          // 되돌린 답은 표시해서 보내, AI가 이미 바꿨다고 착각하지 않게 한다
+          messages: msgs.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text, undone: m.undone || undefined })),
           lang,
         }),
       });
@@ -431,8 +520,20 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           keys.forEach((k) => next.add(k));
           return next;
         });
-        const first = keys.find((k) => !k.startsWith('__'));
-        if (first) setFocusField(first);
+        const blocks: string[] = [];
+        if (OVERRIDE_KEY in patch) {
+          const was = overridesOf(before);
+          const now = overridesOf(patch);
+          for (const id of new Set([...was.keys(), ...now.keys()])) if (was.get(id) !== now.get(id)) blocks.push(id);
+        }
+        if (EXTRA_KEY in patch) {
+          const was = extrasOf(before);
+          extrasOf(patch).forEach((x, i) => {
+            if (JSON.stringify(x) !== JSON.stringify(was[i])) blocks.push(`x-${i}-h`, `x-${i}-p`);
+          });
+        }
+        setFocusField(null);
+        setAiMarks({ fields: keys.filter((k) => !k.startsWith('__')), blocks });
       }
       setChat((prev) =>
         prev.tplId !== tplId
@@ -448,11 +549,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         prev.tplId !== tplId ? prev : { ...prev, msgs: [...msgs, { role: 'assistant', text: e instanceof Error ? e.message : t.chat.error, error: true }] }
       );
     } finally {
+      void loadChatQuota();
       setChatBusy(false);
     }
   };
 
   const handleChatUndo = () => {
+    setAiMarks(null);
     if (!tpl || !chat.undo || chat.tplId !== tpl.id) return;
     const snapshot = chat.undo;
     setEngine((prev) => (prev ? { ...prev, values: snapshot } : prev));
@@ -583,6 +686,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       setNavReady(true);
     });
   }, [navReady, initialNav, handleOpenProject]);
+
+  // 내용 작성 단계에 들어오면 바로 최근 작업에 올린다(양식마다 한 번, 실패해도 다시 조르지 않는다)
+  useEffect(() => {
+    if (!navReady || state.currentStep !== 3 || !engine || engine.sessionId || engine.versions.length) return;
+    if (autoSaveRef.current === engine.templateId) return;
+    autoSaveRef.current = engine.templateId;
+    void ensureSaved('내용 작성', true);
+  }, [navReady, state.currentStep, engine, ensureSaved]);
 
   useEffect(() => {
     if (!navReady) return;
@@ -1006,6 +1117,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                 </Byline>
                 <Section>
                   <AiChat
+                    quota={chatQuota}
                     messages={chatMsgs}
                     busy={chatBusy}
                     onSend={handleChat}
@@ -1033,6 +1145,9 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                       {t.detail.sample}
                     </TextLink>
                   )}
+                  <TextLink type="button" onClick={() => setCompanyOpen(true)}>
+                    {company?.name ? t.company.linkSet(company.name) : t.company.link}
+                  </TextLink>
                   <TextLink
                     type="button"
                     onClick={() => {
@@ -1044,7 +1159,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                     {t.detail.clear}
                   </TextLink>
                 </FormActions>
-                <FieldForm tpl={tpl} values={engine.values} issues={visibleIssues} onChange={setValue} onFocusField={setFocusField} />
+                <FieldForm tpl={tpl} values={engine.values} issues={visibleIssues} onChange={setValue} onFocusField={focusByUser} />
               </>
             )}
             {step === 2 ? (
@@ -1202,6 +1317,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           }}
         />
       )}
+      <CompanyDialog open={companyOpen} onClose={() => setCompanyOpen(false)} onSave={handleCompanySave} />
       <AuthModal open={authModal.open} onClose={() => setAuthModal({ open: false })} onGoogle={() => handleLoginIntent(authModal.reportId)} />
       <DoneModal state={done} onClose={() => setDone(null)} onRedownload={triggerBlobDownload} />
       {toast && <Toast message={toast} onClose={hideToast} />}

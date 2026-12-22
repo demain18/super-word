@@ -12,7 +12,9 @@ import {
   numbered,
   section,
   splitLines,
+  stats,
   sumCol,
+  summary,
   table,
   textOf,
   title,
@@ -240,12 +242,13 @@ export const weeklyReport: TemplateDef = {
   id: 'weekly-monthly',
   name: '주간/월간 업무보고서',
   category: 'work',
-  summary: '주간, 월간을 골라 업무별 실적과 진척률, 다음 기간 계획, 이슈, 요청 사항을 정리하는 정기 보고서',
+  summary: '핵심 요약, 진척 현황 숫자, 업무별 실적과 다음 계획, 이슈 대응까지 한 장에 정리하는 정기 보고서',
   about: [
+    '맨 위에 핵심 요약과 진척 현황(완료 건수, 평균 진척, 지연 위험)을 숫자로 보여 줘요',
+    '요약을 비워 두면 실적에서 자동으로 만들어요',
+    '이슈는 영향, 대응, 상태로 나눠 표로 정리',
     '주간, 월간을 고르면 제목과 항목 이름이 맞춰 바뀌어요',
-    '업무별 진척률 평균과 완료 건수를 자동 계산',
-    '다음 기간 계획에 기한을 붙여 다음 보고 때 바로 비교',
-    '진척률이 0~100을 벗어나면 알려 줍니다',
+    '진척률이 0~100을 벗어나거나 계획 기한이 지났으면 알려 줍니다',
   ],
   risk: 'low',
   fields: [
@@ -253,18 +256,49 @@ export const weeklyReport: TemplateDef = {
     F.text('name', '작성자', { required: true, group: '기본 정보' }),
     F.text('dept', '소속', { group: '기본 정보' }),
     F.text('period', '보고 기간', { required: true, group: '기본 정보', placeholder: '2026년 12월 3주차' }),
+    F.date('reportDate', '작성일', { group: '기본 정보' }),
+    F.area('summary', '핵심 요약', { group: '요약', placeholder: '결제 연동 완료, 다음 주 출시 준비\n양식 개선 60% 진행', hint: '줄마다 하나씩, 3줄 이내 권장. 비우면 실적에서 자동으로 만들어요' }),
     F.items('done', '실적', [col('task', '업무', 'text', { width: 28, required: true }), col('result', '결과', 'text', { width: 52 }), col('progress', '진척(%)', 'number', { width: 12, align: 'center' })], { required: true, group: '실적', emptyRows: 4 }),
     F.items('plan', '다음 계획', [col('task', '업무', 'text', { width: 40, required: true }), col('due', '기한', 'date', { width: 24 }), col('note', '비고', 'text', { width: 36 })], { group: '계획', emptyRows: 3 }),
-    F.area('issues', '이슈', { group: '기타' }),
+    F.items(
+      'risks',
+      '이슈와 대응',
+      [
+        col('issue', '이슈', 'text', { width: 30, required: true }),
+        col('impact', '영향', 'text', { width: 24 }),
+        col('action', '대응', 'text', { width: 32 }),
+        col('status', '상태', 'text', { width: 14, align: 'center' }),
+      ],
+      { group: '이슈', emptyRows: 2, hint: '상태는 진행, 해결, 보류처럼 짧게' }
+    ),
+    F.area('issues', '기타 이슈', { group: '이슈' }),
     F.area('request', '요청, 건의', { group: '기타' }),
   ],
   build(ctx) {
     const monthly = ctx.values.kind === 'monthly';
     const unit = monthly ? '월' : '주';
     const done = ctx.items('done');
+    const plan = ctx.items('plan');
+    const risks = ctx.items('risks');
     const ps = done.map((r) => parseNumber(r.progress)).filter((n) => Number.isFinite(n));
     const avg = ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) : NaN;
     const finished = ps.filter((n) => n >= 100).length;
+    const lagging = done.filter((r) => {
+      const n = parseNumber(r.progress);
+      return Number.isFinite(n) && n < 50;
+    });
+    const open = risks.filter((r) => !/해결|완료|종료/.test(r.status ?? '')).length;
+
+    // 요약을 안 적었으면 실적에서 만든다
+    const written = splitLines(ctx.s('summary')).slice(0, 5);
+    const auto: Inline[][] = [];
+    if (done.length) auto.push([{ text: `${done.length}건 중 ${finished}건 완료${Number.isFinite(avg) ? `, 평균 진척 ${avg}%` : ''}` }]);
+    const top = done.find((r) => parseNumber(r.progress) >= 100);
+    if (top) auto.push([{ text: `완료: ${top.task}${top.result ? ` (${top.result})` : ''}` }]);
+    if (lagging.length) auto.push([{ text: `지연 주의: ${lagging.map((r) => r.task).join(', ')}` }]);
+    if (plan[0]) auto.push([{ text: `다음 ${unit} 중점: ${plan[0].task}${plan[0].due ? ` (${plan[0].due}까지)` : ''}` }]);
+    const summaryItems = written.length ? written.map((t) => [{ text: t, field: 'summary' }]) : auto.length ? auto : [[ctx.v('summary', '핵심 요약')]];
+
     return [
       approval(['작성', '팀장']),
       title(monthly ? '월간 업무보고서' : '주간 업무보고서'),
@@ -272,22 +306,38 @@ export const weeklyReport: TemplateDef = {
         ['작성자', label(ctx, 'name')],
         ['소속', label(ctx, 'dept')],
         ['보고 기간', label(ctx, 'period')],
-        ['진척 요약', Number.isFinite(avg) ? [{ text: `${done.length}건 중 ${finished}건 완료, 평균 진척 ${avg}%`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]],
+        ['작성일', label(ctx, 'reportDate')],
+      ]),
+      summary('summary', '핵심 요약', summaryItems),
+      stats('stats', [
+        { label: `이번 ${unit} 업무`, value: done.length ? `${done.length}건` : '-', sub: finished ? `완료 ${finished}건` : undefined },
+        { label: '평균 진척', value: Number.isFinite(avg) ? `${avg}%` : '-', accent: true },
+        { label: '지연 주의', value: `${lagging.length}건`, sub: '진척 50% 미만' },
+        { label: '미해결 이슈', value: `${open}건` },
       ]),
       section('h-1', `1. 이번 ${unit} 실적`),
       itemsTable(ctx, 'done', 'done', { numbered: true }),
       section('h-2', `2. 다음 ${unit} 계획`),
       itemsTable(ctx, 'plan', 'plan', { numbered: true }),
-      section('h-3', '3. 이슈'),
-      ctx.has('issues') ? lines(ctx, 'issues', 'issues') : textOf(ctx, 'issues', 'issues'),
+      section('h-3', '3. 이슈와 대응'),
+      ...(risks.length || !ctx.has('issues') ? [itemsTable(ctx, 'risks', 'risks', { numbered: true })] : []),
+      ...(ctx.has('issues') ? [lines(ctx, 'issues', 'issues')] : []),
       ...(ctx.has('request') ? [section('h-4', '4. 요청, 건의'), lines(ctx, 'request', 'request')] : []),
     ];
   },
   validate(v) {
-    return rowsOf(v, 'done').flatMap((r, i): Issue[] => {
+    const out = rowsOf(v, 'done').flatMap((r, i): Issue[] => {
       const n = parseNumber(r.progress);
       return Number.isFinite(n) && (n < 0 || n > 100) ? [{ level: 'warning', field: 'done', message: `${i + 1}행: 진척률은 0~100으로 적어 주세요` }] : [];
     });
+    const ref = trim(v.reportDate);
+    if (ref) {
+      rowsOf(v, 'plan').forEach((r, i) => {
+        const d = daysBetween(ref, trim(r.due));
+        if (Number.isFinite(d) && d < 0) out.push({ level: 'warning', field: 'plan', message: `${i + 1}행: 계획 기한이 작성일보다 앞서요` });
+      });
+    }
+    return out;
   },
 };
 
@@ -443,7 +493,12 @@ export const WORK_SAMPLES: Record<string, Values> = {
       { task: '양식 나머지 30종 재작성', due: '2026-12-31' },
       { task: '결제 후 자동 다운로드 점검', due: '2026-12-26', note: '테스트 카드로 확인' },
     ],
-    issues: '실서비스 DB로 테스트 결제 시 기록이 남아 테스트 전용 계정 필요',
+    reportDate: '2026-12-19',
+    summary: '결제 연동을 마쳐 1월 출시 일정에 맞출 수 있음\n양식 품질 개선은 60%, 나머지 30종은 이달 안에 마무리\n테스트 전용 계정이 있어야 결제 점검을 안전하게 진행 가능',
+    risks: [
+      { issue: '테스트 결제가 실서비스 DB에 남음', impact: '매출 통계 오염', action: '테스트 전용 계정 분리 요청', status: '진행' },
+      { issue: '미리보기 쪽 나눔 깨짐(긴 표)', impact: '인쇄물 품질', action: '표 행 단위 분할 적용', status: '해결' },
+    ],
   },
   performance: {
     name: '김하늘', dept: '마케팅팀', period: '2026년 4분기',

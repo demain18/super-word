@@ -2,6 +2,7 @@ import type { BuildCtx, DocModel, FieldDef, Inline, ItemRow, TemplateDef, Values
 import { formatBizNo, formatNumber, formatPhone, parseNumber } from './format';
 import { localePack, type LocalePack } from './locale';
 import { applyCustom } from './custom';
+import { brandOf, layoutOf } from './company';
 
 /** 필드 하나의 표시용 문자열(형식화 포함). 비어 있으면 '' */
 export function displayValue(field: FieldDef | undefined, raw: unknown, L: LocalePack = localePack('ko')): string {
@@ -92,7 +93,8 @@ export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
 export function buildDoc(tpl: TemplateDef, values: Values): DocModel {
   const filled = withDefaults(tpl, values);
   const ctx = makeCtx(tpl, filled);
-  return { templateId: tpl.id, title: tpl.name, locale: tpl.locale ?? 'ko', blocks: applyCustom(tpl.build(ctx), filled) };
+  const blocks = applyCustom(tpl.build(ctx), filled);
+  return { templateId: tpl.id, title: tpl.name, locale: tpl.locale ?? 'ko', layout: layoutOf(tpl, blocks), brand: brandOf(values), blocks };
 }
 
 /* ── 템플릿 작성 도우미 ───────────────────────── */

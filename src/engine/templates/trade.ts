@@ -1,10 +1,11 @@
-import type { Block, Issue, TemplateDef, Values } from '../types';
+import type { Block, Inline, Issue, TemplateDef, Values } from '../types';
 import { amountInWords, daysBetween, formatNumber, formatWon } from '../format';
 import {
   F,
   VAT_OPTIONS,
   amountCallout,
   articles,
+  callout,
   circled,
   col,
   itemsTable,
@@ -19,6 +20,7 @@ import {
   section,
   signature,
   splitLines,
+  stats,
   table,
   title,
   totals,
@@ -55,11 +57,12 @@ export const quotation: TemplateDef = {
   id: 'quotation',
   name: '견적서',
   category: 'trade',
-  summary: '품목, 수량, 단가만 넣으면 공급가액, 부가세, 한글 합계 금액과 견적 조건까지 갖춰지는 견적서',
+  summary: '품목, 수량, 단가만 넣으면 할인, 부가세, 한글 합계와 선금, 잔금까지 계산되는 견적서',
   about: [
-    '수량 × 단가, 공급가액, 부가세 10%, 합계를 자동 계산',
+    '수량 × 단가, 할인, 공급가액, 부가세 10%, 합계를 자동 계산',
     '합계 금액을 "금 일백일십만원정" 형식으로 함께 표기',
-    '유효기간, 납기, 결제 조건을 조항으로 정리',
+    '선금, 잔금 비율을 고르면 회차별 금액을 바로 보여 줘요',
+    '수신처와 공급자를 나란히 두고, 회사 직인을 등록하면 공급자 서명란에 찍혀요',
     '사업자등록번호 체크섬으로 오타를 잡고, 유효기간이 견적일보다 빠르면 알려 줘요',
   ],
   risk: 'low',
@@ -76,43 +79,99 @@ export const quotation: TemplateDef = {
     F.text('supCeo', '대표자', { group: '공급자' }),
     F.text('supAddr', '주소', { group: '공급자' }),
     F.phone('supTel', '연락처', { group: '공급자' }),
+    F.text('supManager', '견적 담당', { group: '공급자', placeholder: '이도윤 매니저' }),
+    F.email('supEmail', '이메일', { group: '공급자' }),
 
     F.items('items', '견적 품목', itemCols, { required: true, group: '품목', emptyRows: 4 }),
+    F.money('discount', '할인 금액', { group: '품목', hint: '부가세 계산 전 금액에서 빼요. 없으면 비워 두세요' }),
 
     F.text('delivery', '납기', { group: '조건', default: '발주 후 협의' }),
-    F.text('payment', '결제 조건', { group: '조건', default: '납품 후 30일 이내 현금 결제' }),
+    F.select('paySplit', '대금 지급', [['once', '한 번에 지급'], ['3070', '선금 30%, 잔금 70%'], ['5050', '선금 50%, 잔금 50%'], ['306010', '선금 30%, 중도금 60%, 잔금 10%']], { group: '조건' }),
+    F.text('payment', '결제 조건', { group: '조건', default: '세금계산서 발행 후 30일 이내 현금 결제' }),
+    F.text('bank', '입금 계좌', { group: '조건', placeholder: '국민은행 123456-01-234567 (예금주 새벽솔루션)' }),
     F.area('note', '특기 사항', { group: '조건', placeholder: '설치비 포함\n운송비 별도' }),
   ],
   build(ctx) {
-    const mode = String(ctx.values.vat ?? 'separate');
-    const t = totals(ctx.items('items'), 'qty', 'price', mode);
+    const v = ctx.values;
+    const mode = String(v.vat ?? 'separate');
+    const rows = ctx.items('items');
+    const gross = totals(rows, 'qty', 'price', 'none').total;
+    const discount = Math.min(numOf(v, 'discount'), gross);
+    const t = totals([{ q: '1', p: String(gross - discount) }], 'q', 'p', mode);
+    const foot = [
+      ...(discount > 0
+        ? [
+            { label: mode === 'included' ? '소계(부가세 포함)' : '소계', value: [{ text: formatWon(gross) }] },
+            { label: '할인', value: [{ text: `-${formatWon(discount)}`, field: 'discount' }] },
+          ]
+        : []),
+      ...totalsFoot(t, mode),
+    ];
+    const split = String(v.paySplit ?? 'once');
+    const parts: Array<[string, number]> =
+      split === '3070' ? [['선금', 30], ['잔금', 70]] : split === '5050' ? [['선금', 50], ['잔금', 50]] : split === '306010' ? [['선금', 30], ['중도금', 60], ['잔금', 10]] : [];
+    const splitText = parts.length ? parts.map(([n, p]) => `${n} ${p}%`).join(', ') : '한 번에 지급';
+    const line = (label: string, id: string): Inline[] => (ctx.has(id) ? [{ text: `${label}  ` }, ctx.v(id), { text: '\n' }] : []);
+    const recipient: Inline[] = [
+      ctx.v('clientName', '고객사'),
+      { text: ' 귀하', bold: true },
+      ...(ctx.has('clientContact') ? [{ text: ' (' }, ctx.v('clientContact'), { text: ')' }] : []),
+      { text: '\n' },
+      { text: '견적번호  ' },
+      ctx.v('docNo'),
+      { text: '\n견적일  ' },
+      ctx.v('date'),
+      { text: '\n유효기간  ' },
+      ...ctx.t('{{validUntil|견적일로부터 30일}}'),
+      { text: '\n납기  ' },
+      ctx.v('delivery'),
+    ];
+    const supplier: Inline[] = [
+      ctx.v('supName', '상호'),
+      ...(ctx.has('supCeo') ? [{ text: '  대표 ' }, ctx.v('supCeo')] : []),
+      { text: '\n' },
+      ...line('등록번호', 'supBizNo'),
+      ...line('주소', 'supAddr'),
+      ...line('연락처', 'supTel'),
+      ...(ctx.has('supManager') || ctx.has('supEmail')
+        ? [{ text: '담당  ' }, ...(ctx.has('supManager') ? [ctx.v('supManager')] : []), ...(ctx.has('supEmail') ? [{ text: ctx.has('supManager') ? ', ' : '' }, ctx.v('supEmail')] : [])]
+        : []),
+    ];
+    if (supplier[supplier.length - 1]?.text === '\n') supplier.pop();
     return [
       title('견 적 서'),
-      kv(ctx, 'meta', [
-        ['견적번호', 'docNo'],
-        ['견적일', 'date'],
-        ['수신', 'clientName'],
-        ['담당자', 'clientContact'],
-        ['공급자', 'supName'],
-        ['등록번호', 'supBizNo'],
-        ['대표자', 'supCeo'],
-        ['연락처', 'supTel'],
-      ]),
-      para(ctx, 'greeting', '{{clientName|고객사}} 귀하, 아래와 같이 견적합니다.'),
-      amountCallout('amount', '합계 금액', t.total),
-      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot: totalsFoot(t, mode) }),
+      table('parties', ['수신', '공급자'], [[recipient, supplier]], { widths: [46, 54] }),
+      para(ctx, 'greeting', '아래와 같이 견적합니다.'),
+      callout('amount', '합계 금액', t.total > 0 ? [{ text: `${amountInWords(t.total)}  ${mode === 'none' ? '면세' : '부가세 포함'}` }] : [{ text: '[품목을 넣으면 자동 계산]', placeholder: true }]),
+      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot }),
+      ...(parts.length && t.total > 0
+        ? [
+            stats(
+              'pay-split',
+              parts.map(([n, p], i) => {
+                const amt = i === parts.length - 1 ? t.total - parts.slice(0, -1).reduce((a, [, q]) => a + Math.floor((t.total * q) / 100), 0) : Math.floor((t.total * p) / 100);
+                return { label: `${n} ${p}%`, value: formatWon(amt), sub: i === 0 ? '계약 시' : i === parts.length - 1 ? '완료 후' : '중간 검수 후', accent: i === 0 };
+              })
+            ),
+          ]
+        : []),
       kvRows('terms', [
-        ['유효기간', ctx.t('{{validUntil|견적일로부터 30일}}')],
-        ['납기', [ctx.v('delivery')]],
+        ['대금 지급', [{ text: splitText, field: 'paySplit' }]],
         ['결제 조건', [ctx.v('payment')]],
         ['부가세', [{ text: vatLabel(mode), field: 'vat' }]],
+        ['입금 계좌', [ctx.v('bank')]],
       ]),
-      note(ctx, 'terms-note', '※ 견적 범위에 없는 추가 작업이나 사양 변경은 별도로 협의하여 정합니다.'),
+      note(ctx, 'terms-note', '※ 견적 범위에 없는 추가 작업이나 사양 변경은 별도로 협의하여 정합니다. 유효기간이 지나면 금액이 바뀔 수 있습니다.'),
       ...(ctx.has('note') ? [section('note-h', '특기 사항'), lines(ctx, 'note', 'note')] : []),
-      signature(ctx, 'date', [{ title: '공급자', lines: [['상호', 'supName'], ['대표자', 'supCeo']] }]),
+      signature(ctx, 'date', [{ title: '공급자', self: true, lines: [['상호', 'supName'], ['대표자', 'supCeo']] }]),
     ];
   },
-  validate: (v) => dateOrder(v, 'date', 'validUntil', 'validUntil', '유효기간이 견적일보다 빠릅니다'),
+  validate: (v) => [
+    ...dateOrder(v, 'date', 'validUntil', 'validUntil', '유효기간이 견적일보다 빠릅니다'),
+    ...(numOf(v, 'discount') > 0 && numOf(v, 'discount') >= totals(Array.isArray(v.items) ? (v.items as Array<Record<string, string>>) : [], 'qty', 'price', 'none').total
+      ? [{ level: 'warning' as const, field: 'discount', message: '할인 금액이 품목 합계보다 크거나 같아요' }]
+      : []),
+  ],
 };
 
 /* ══════════════════════════════════════════════
@@ -526,7 +585,8 @@ export const TRADE_SAMPLES: Record<string, Values> = {
       { name: '퍼블리싱', spec: 'HTML/CSS', qty: '10', unit: '페이지', price: '120000' },
       { name: '유지보수', spec: '월 정액', qty: '3', unit: '개월', price: '300000' },
     ],
-    delivery: '계약 후 6주', payment: '착수 시 30%, 완료 후 70% 현금 결제',
+    discount: '200000', delivery: '계약 후 6주', paySplit: '3070', payment: '세금계산서 발행 후 14일 이내 현금 결제',
+    supManager: '이도윤 매니저', supEmail: 'sales@saebyeok.co.kr', bank: '국민은행 123456-01-234567 (예금주 새벽솔루션)',
   },
   'purchase-order': {
     date: '2026-12-22', docNo: 'PO-2026-044', dueDate: '2027-01-05', place: '본사 3층 창고',

@@ -217,12 +217,16 @@ const PanelHead = styled.div`
   }
 `;
 
+/** 99개가 넘으면 99+ */
+const countLabel = (n: number) => (n > 99 ? '99+' : String(n));
+
 const RowWrap = styled.div`
   position: relative;
 `;
 
 const Row = styled.div`
   display: flex;
+  align-items: flex-start;
   gap: 16px;
   overflow-x: auto;
   scroll-behavior: smooth;
@@ -233,6 +237,10 @@ const Row = styled.div`
 
 const Card = styled.button<{ $active: boolean }>`
   flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   width: 164px;
   padding: 0;
   background: none;
@@ -466,7 +474,7 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
         {projects.length > 0 && (
           <PlainBtn type="button" $on={open} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="recent-panel">
             <Icon name="history" size={14} />
-            {t.recent.all(projects.length)}
+            {t.recent.all(countLabel(projects.length))}
             <Icon name="chevronDown" size={14} className="chev" />
           </PlainBtn>
         )}
@@ -481,7 +489,7 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
           <PanelInner>
             <PanelHead>
               <h2>
-                {t.recent.panel}<span className="count">{t.recent.count(projects.length)}</span>
+                {t.recent.panel}<span className="count">{t.recent.count(countLabel(projects.length))}</span>
               </h2>
               <PlainBtn type="button" onClick={() => setOpen(false)}>
                 <Icon name="close" size={14} />

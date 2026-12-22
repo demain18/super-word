@@ -19,7 +19,7 @@ import { usState } from '@/engine/regions';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
-type Msg = { role: 'user' | 'assistant'; text: string };
+type Msg = { role: 'user' | 'assistant'; text: string; undone?: boolean };
 
 function describeField(f: FieldDef): string {
   const opts = f.options ? `: ${f.options.map((o) => `${o.value}(${o.label})`).join('|')}` : '';
@@ -51,7 +51,10 @@ export async function POST(req: NextRequest) {
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && String(m.text ?? '').trim())
       .slice(-8)
       // 지난 답은 짧게, 사용자 말은 붙여 넣은 메모까지 살린다
-      .map((m) => ({ role: m.role, text: String(m.text).slice(0, m.role === 'user' ? 2000 : 400) }));
+      .map((m) => ({
+        role: m.role,
+        text: String(m.text).slice(0, m.role === 'user' ? 2000 : 400) + (m.role === 'assistant' && m.undone ? ' (사용자가 이 변경을 되돌림)' : ''),
+      }));
     const last = history[history.length - 1];
     if (!tpl || !last || last.role !== 'user') return NextResponse.json({ error: 'BAD_REQUEST' }, { status: 400 });
 
@@ -76,7 +79,7 @@ export async function POST(req: NextRequest) {
       '1. set: 입력 칸 값을 정한다. 날짜는 YYYY-MM-DD, 금액과 수량은 숫자만, select는 주어진 값 중 하나. items는 고친 뒤의 배열 전체.',
       '2. clear: 비울 칸 id 목록.',
       '3. extras: 양식에 없는 내용(추가 조항, 별도 섹션)을 넣을 때만. 기존 추가 섹션을 포함한 전체 목록 [{"heading","body","after"}]. after는 그 뒤에 넣을 블록 id(없으면 서명 앞). 바꿀 게 없으면 null.',
-      '4. overrides: 양식의 고정 문구를 사용자가 바꿔 달라고 할 때만 {"블록id": "새 글"}. 목록 블록은 줄바꿈으로 항목을 나눈다. 원래 문구로 되돌리려면 값에 null. 칸 값으로 바꿀 수 있는 내용은 칸으로 바꾼다. 표와 정보표는 칸 값으로만 고친다.',
+      '4. overrides: 양식의 고정 문구를 사용자가 바꿔 달라고 할 때만 {"블록id": "새 글"}. 목록 블록은 줄바꿈으로 항목을 나눈다. 결재란(approval) 블록은 칸 이름을 쉼표로 나눠 전체를 다시 적는다(예: \"담당자, 팀장\"). 결재란 칸 이름을 바꾸거나 칸을 더하고 빼는 요청은 이걸로 처리한다. \"A -> B\", \"A를 B로\"는 A를 B로 바꾸라는 뜻이다. 순서를 바꾸라는 말이 없으면 나머지 칸 이름과 순서는 그대로 둔다(예: \"보고자, 팀장\"에서 \"팀장 -> 담당자\"면 \"보고자, 담당자\"). 원래 문구로 되돌리려면 값에 null. 칸 값으로 바꿀 수 있는 내용은 칸으로 바꾼다. 표와 정보표는 칸 값으로만 고친다.',
       '',
       '원칙:',
       '- 사용자가 말한 사실(이름, 회사, 금액, 날짜, 수량)만 칸에 넣는다. 사실 정보를 지어내지 않는다. 모르면 물어본다.',
@@ -93,7 +96,7 @@ export async function POST(req: NextRequest) {
       `비어 있는 필수 칸: ${missing.length ? missing.join(', ') : '없음'}`,
       `현재 추가 섹션: ${extras.length ? JSON.stringify(extras) : '없음'}`,
       '',
-      '현재 문서 개요([블록id] 종류 글):',
+      '현재 문서 개요([블록id] 종류 글). 이게 지금 실제 상태다. 대화 기록과 다르면 이걸 믿고, 이미 했다고 넘기지 말고 다시 반영한다:',
       outlineOf(doc.blocks),
       '',
       '대화:',

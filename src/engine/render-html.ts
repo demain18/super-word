@@ -1,5 +1,5 @@
-import type { Align, Block, DocModel, Inline, KvRow } from './types';
-import { resolveStyle, type DocStyle, type StyleArg } from './style';
+import type { Align, Block, DocBrand, DocLayout, DocModel, Inline, KvRow } from './types';
+import { lookOf, resolveStyle, type DocStyle, type StyleArg } from './style';
 import { fontFor, localePack, type LocalePack } from './locale';
 
 /**
@@ -19,6 +19,14 @@ const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const pt = (n: number) => `${n}pt`;
+
+/** 거의 검정인 색인지(그러면 강조 바탕으로 쓰지 않는다) */
+export function dark(hex: string): boolean {
+  const n = parseInt(hex.replace('#', ''), 16);
+  if (!Number.isFinite(n)) return true;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 60;
+}
 
 function inlines(runs: Inline[]): string {
   const out = inlinesRaw(runs);
@@ -66,7 +74,7 @@ function kvTable(rows: KvRow[], cols: 1 | 2, cls = 'kv'): string {
   return `<table class="${cls}">${colgroup}${trs.join('')}</table>`;
 }
 
-function block(b: Block, L: LocalePack): string {
+function block(b: Block, L: LocalePack, brand?: DocBrand): string {
   const id = ` data-block="${esc(b.id)}"`;
   switch (b.type) {
     case 'title':
@@ -113,6 +121,15 @@ function block(b: Block, L: LocalePack): string {
         .join('');
       return `<table class="grid"${id}><colgroup>${cols}</colgroup><thead>${head}</thead><tbody>${rows}${foot}</tbody></table>`;
     }
+    case 'summary':
+      return `<div class="summary"${id}><div class="sm-label">${esc(b.label)}</div><ul>${b.items.map((it) => `<li>${inlines(it)}</li>`).join('')}</ul></div>`;
+    case 'stats':
+      return `<div class="stats"${id}>${b.items
+        .map(
+          (it) =>
+            `<div class="st${it.accent ? ' accent' : ''}"><div class="st-l">${esc(it.label)}</div><div class="st-v">${inlines(it.value)}</div>${it.sub ? `<div class="st-s">${esc(it.sub)}</div>` : ''}</div>`
+        )
+        .join('')}</div>`;
     case 'approval': {
       const head = `<tr><th rowspan="2" class="ap-side">${esc(L.approvalSide).replace(/\n/g, '<br>')}</th>${b.roles.map((r) => `<th>${esc(r)}</th>`).join('')}</tr>`;
       const sign = `<tr>${b.roles.map(() => '<td class="ap-sign"></td>').join('')}</tr>`;
@@ -120,20 +137,48 @@ function block(b: Block, L: LocalePack): string {
     }
     case 'signature': {
       const date = b.date ? `<p class="sig-date">${inlines(b.date)}</p>` : '';
+      // 우리 회사 쪽(self)이 따로 없으면 당사자가 하나일 때 그쪽에 직인을 찍는다
+      const selfIdx = b.parties.findIndex((p) => p.self);
+      const stampAt = selfIdx >= 0 ? selfIdx : b.parties.length === 1 ? 0 : -1;
       const parties = b.parties
-        .map(
-          (p) =>
-            `<div class="party"><div class="party-title">${esc(p.title)}</div>${p.lines
-              .map((l) => `<div class="party-line"><span class="pl">${esc(l.label)}</span><span class="pv">${inlines(l.value)}</span></div>`)
-              .join('')}<div class="party-line"><span class="pl">${esc(L.signLabel)}</span><span class="pv seal">${L.seal ? esc(L.seal) : ''}</span></div></div>`
-        )
+        .map((p, i) => {
+          const stamp = brand?.seal && i === stampAt ? `<img class="stamp" src="${brand.seal}" alt="">` : '';
+          return `<div class="party"><div class="party-title">${esc(p.title)}</div>${p.lines
+            .map((l) => `<div class="party-line"><span class="pl">${esc(l.label)}</span><span class="pv">${inlines(l.value)}</span></div>`)
+            .join('')}<div class="party-line"><span class="pl">${esc(L.signLabel)}</span><span class="pv seal">${L.seal ? esc(L.seal) : ''}${stamp}</span></div></div>`;
+        })
         .join('');
       return `<div class="signature"${id}>${date}<div class="parties">${parties}</div></div>`;
     }
   }
 }
 
-function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack = localePack('ko')): string {
+function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack = localePack('ko'), layout: DocLayout = 'standard'): string {
+  const k = lookOf(s, layout);
+  const accent = dark(s.titleColor) ? '333333' : s.titleColor;
+  const titleSize = s.titlePt + (k.titleAlign === 'left' ? 4 : 2);
+  const rule =
+    k.titleRule === 'double' ? 'border-bottom:3px double #333;padding-bottom:3mm'
+    : k.titleRule === 'bar' ? `border-bottom:3px solid #${accent};padding-bottom:3mm`
+    : k.titleRule === 'line' ? `border-bottom:1px solid #${s.borderColor};padding-bottom:2.5mm`
+    : '';
+  const hMark =
+    k.headingMark === 'bar' ? `padding-left:3mm;border-left:3px solid #${s.headingColor};line-height:1.35`
+    : k.headingMark === 'band' ? `padding:1.2mm 3mm;background:#${s.headerBgColor};border-left:3px solid #${s.headingColor}`
+    : k.headingMark === 'underline' ? `padding-bottom:1.5mm;border-bottom:1px solid #${s.borderColor}`
+    : '';
+  const pad = k.density === 'compact' ? '1.1mm 2mm' : k.density === 'airy' ? '2.4mm 3mm' : '1.6mm 2.4mm';
+  const lh = k.density === 'airy' ? 1.75 : k.density === 'compact' ? 1.5 : 1.6;
+  const look = `
+.page .title{text-align:${k.titleAlign};font-size:${pt(titleSize)};letter-spacing:${k.titleAlign === 'left' ? '.06em' : '.3em'};${rule};margin-bottom:${k.density === 'airy' ? '10mm' : '7mm'}}
+.page .heading.h2{${hMark}}
+.page{line-height:${lh}}
+.page .grid th,.page .grid td,.page .kv th,.page .kv td{padding:${pad}}
+.page .kv th{text-align:${k.labelAlign}}
+${k.tableHead === 'dark' ? `.page .grid thead th{background:#${dark(s.headingColor) ? '333333' : s.headingColor};color:#fff;border-color:#${dark(s.headingColor) ? '333333' : s.headingColor}}` : ''}
+${k.tableHead === 'line' ? `.page .grid thead th{background:transparent;border-top:1.5px solid #555;border-bottom:1px solid #999;color:#333;font-weight:700}.page .kv th,.page .callout th{background:transparent;color:#555;font-weight:400}` : ''}
+${k.grid === 'open' ? `.page th,.page td{border-left:none;border-right:none}.page .callout{border-left:none!important;border-right:none!important}.page .approval th,.page .approval td{border-left:1px solid #${s.borderColor};border-right:1px solid #${s.borderColor}}` : ''}
+${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transparent;color:#555;font-weight:400}` : ''}`;
   const wm = watermark
     ? `.page::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml;utf8,${encodeURIComponent(
         `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='220'><text x='50%' y='50%' text-anchor='middle' dominant-baseline='middle' transform='rotate(-30 160 110)' font-family='sans-serif' font-size='22' fill='rgba(0,0,0,0.10)'>${watermark.replace(/[<>&'"]/g, '')}</text></svg>`
@@ -175,10 +220,54 @@ th{background:#${s.headerBgColor};font-weight:700;text-align:center}
 .party-title{font-weight:700;border-bottom:1px solid #${s.borderColor};padding-bottom:1mm;margin-bottom:2mm}
 .party-line{display:flex;gap:3mm;margin-bottom:1.2mm}
 .pl{width:22mm;color:#444;flex:none}
-.seal{color:#888}
+.seal{color:#888;position:relative}
+.seal .stamp{position:absolute;left:-3mm;top:50%;width:20mm;height:20mm;margin-top:-10mm;object-fit:contain;mix-blend-mode:multiply;opacity:.92;pointer-events:none}
+.brandbar{display:flex;align-items:center;justify-content:space-between;gap:6mm;margin:-12mm 0 8mm;padding-bottom:3mm;border-bottom:1px solid #e2e4e6;font-size:${pt(s.bodyPt - 1)};color:#555}
+.brandbar img{max-height:12mm;max-width:60mm;object-fit:contain}
+.brandbar .co{font-weight:700;color:#333}
+.summary{margin:0 0 6mm;padding:3.5mm 5mm;background:#f4f5f6;border-left:3px solid #${s.headingColor}}
+.summary .sm-label{font-weight:700;color:#${s.headingColor};margin-bottom:1.5mm}
+.summary ul{margin:0 0 0 5mm}
+.summary li{margin:0 0 .8mm}
+.stats{display:flex;gap:3mm;margin:0 0 6mm}
+.stats .st{flex:1;border:1px solid #${s.borderColor};padding:2.5mm 3.5mm}
+.stats .st-l{font-size:${pt(s.bodyPt - 1.5)};color:#666}
+.stats .st-v{font-size:${pt(s.bodyPt + 6)};font-weight:700;line-height:1.25;color:#111;font-variant-numeric:tabular-nums}
+.stats .accent .st-v{color:#${dark(s.titleColor) ? 'C45500' : s.titleColor}}
+.stats .st-s{font-size:${pt(s.bodyPt - 2)};color:#888}
+/* 계약서: 서명 상자 */
+.l-contract .heading.h3{margin-top:5mm}
+.l-contract .parties{gap:6mm}
+.l-contract .party{border:1px solid #${s.borderColor};padding:4mm 5mm}
+.l-contract .party-title{border-bottom:none;letter-spacing:.15em;font-size:${pt(s.bodyPt + 1)}}
+.l-contract .sig-date{font-size:${pt(s.bodyPt + 1)};letter-spacing:.05em}
+/* 거래 서류: 굵은 합계 상자, 줄무늬 품목표 */
+.l-trade .kv td{font-weight:700}
+${dark(s.titleColor)
+    ? `.l-trade .callout{border:2px solid #333}
+.l-trade .callout th{background:#${s.headerBgColor};color:#111}`
+    : `.l-trade .callout{border:2px solid #${s.titleColor}}
+.l-trade .callout th{background:#${s.titleColor};color:#fff;border-color:#${s.titleColor}}`}
+.l-trade .callout td{font-size:${pt(s.bodyPt + 3)};padding:3mm 4mm}
+.l-trade .grid tbody tr:nth-child(even):not(.foot) td{background:#fafafa}
+.l-trade .grid .foot th,.l-trade .grid .foot td{background:#f3f4f5}
+.l-trade .grid .foot:last-child td{font-size:${pt(s.bodyPt + 1)}}
+
 .ph{color:#8a8f94}
 ${guides ? `.page{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(297mm - 1px),#c9cdcd calc(297mm - 1px),#c9cdcd 297mm)}` : ''}
+${look}
 ${wm}`;
+}
+
+/** 로고가 있으면 맨 위 머리말(로고와 회사 이름) */
+function brandBar(brand: DocBrand | undefined): string {
+  if (!brand?.logo) return '';
+  return `<div class="brandbar" data-block="brand"><img src="${brand.logo}" alt="">${brand.company ? `<span class="co">${esc(brand.company)}</span>` : ''}</div>`;
+}
+
+function pageHtml(doc: DocModel, L: LocalePack): string {
+  const body = doc.blocks.map((b) => block(b, L, doc.brand)).join('\n');
+  return `<div class="page l-${doc.layout ?? 'standard'}" data-template="${esc(doc.templateId)}">\n${brandBar(doc.brand)}${body}\n</div>`;
 }
 
 /** 화면에 바로 꽂는 조각(그림자 DOM용). root 선택자 아래에 .page 하나가 들어간다 */
@@ -186,10 +275,9 @@ export function renderHtmlParts(doc: DocModel, opts: HtmlOptions & { root?: stri
   const L = localePack(doc.locale);
   const base = resolveStyle(opts.style);
   const s = { ...base, font: fontFor(base.font, L) };
-  const body = doc.blocks.map((b) => block(b, L)).join('\n');
   return {
-    css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L),
-    html: `<div class="page" data-template="${esc(doc.templateId)}">\n${body}\n</div>`,
+    css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L, doc.layout),
+    html: pageHtml(doc, L),
   };
 }
 
@@ -197,8 +285,7 @@ export function renderHtml(doc: DocModel, opts: HtmlOptions = {}): string {
   const L = localePack(doc.locale);
   const base = resolveStyle(opts.style);
   const s = { ...base, font: fontFor(base.font, L) };
-  const body = doc.blocks.map((b) => block(b, L)).join('\n');
-  const styles = css(s, opts.watermark, 'body', !!opts.pageGuides, L);
+  const styles = css(s, opts.watermark, 'body', !!opts.pageGuides, L, doc.layout);
   return `<!DOCTYPE html>
 <html lang="${L.lang}">
 <head>
@@ -207,9 +294,7 @@ export function renderHtml(doc: DocModel, opts: HtmlOptions = {}): string {
 <style>${styles}</style>
 </head>
 <body>
-<div class="page" data-template="${esc(doc.templateId)}">
-${body}
-</div>
+${pageHtml(doc, L)}
 </body>
 </html>`;
 }

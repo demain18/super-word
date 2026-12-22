@@ -15,6 +15,7 @@ import {
   para,
   section,
   signature,
+  stats,
   table,
   textOf,
   title,
@@ -32,6 +33,15 @@ const num = (v: Values, id: string) => {
 
 /** 주 소정근로시간 → 월 소정근로시간(주휴 포함, 4.345주) */
 const monthlyHours = (weekly: number) => Math.round((weekly + weekly / 5) * (365 / 7 / 12));
+
+/** 주 소정근로시간: 단시간이면 요일별 표의 합, 아니면 입력값(기본 40) */
+const weeklyOf = (v: Values): number => {
+  if (v.termType === 'part') {
+    const rows = Array.isArray(v.partSchedule) ? v.partSchedule : [];
+    return Math.round(rows.reduce((a, r) => a + (parseNumber(String(r.hours ?? '')) || 0), 0) * 10) / 10;
+  }
+  return num(v, 'weeklyHours') || 40;
+};
 
 /** 입력값이 있으면 그 값(필드 표시), 없으면 자리 표시 */
 const val = (ctx: BuildCtx, id: string, label?: string): Inline[] => [ctx.v(id, label)];
@@ -53,6 +63,8 @@ export const employmentContract: TemplateDef = {
     '2026년 최저임금(시급 10,320원) 미달이면 바로 알려 줍니다',
     '수습 90% 감액은 1년 이상 계약일 때만 허용돼 조건을 따져 봐요',
     '기간제는 2년 초과 여부, 고정 연장수당은 법정 가산액 부족 여부까지 확인',
+    '단시간(파트타임)은 요일별 근로시간 표, 주휴수당과 연차 비례 조항을 자동으로 넣어요',
+    '재택근무, 직무발명, 경업금지 조항을 골라 넣을 수 있어요',
   ],
   risk: 'high',
   fields: [
@@ -66,8 +78,8 @@ export const employmentContract: TemplateDef = {
     F.text('employeeAddr', '근로자 주소', { group: '근로자' }),
 
     F.date('start', '근로 시작일', { required: true, group: '계약 기간' }),
-    F.select('termType', '계약 형태', [['indefinite', '기간의 정함 없음(정규직)'], ['fixed', '기간제(계약직)']], { group: '계약 기간' }),
-    F.date('end', '근로 종료일', { group: '계약 기간', showIf: (v) => v.termType === 'fixed' }),
+    F.select('termType', '계약 형태', [['indefinite', '기간의 정함 없음(정규직)'], ['fixed', '기간제(계약직)'], ['part', '단시간(파트타임)']], { group: '계약 기간' }),
+    F.date('end', '근로 종료일', { group: '계약 기간', showIf: (v) => v.termType === 'fixed' || v.termType === 'part', hint: '단시간은 기간이 없으면 비워 두세요' }),
     F.select('probation', '수습 기간', [['3', '3개월'], ['1', '1개월'], ['2', '2개월'], ['0', '없음']], { group: '계약 기간' }),
     F.select('probationPay', '수습 중 임금', [['100', '100% 지급'], ['90', '90% 지급']], {
       group: '계약 기간',
@@ -82,40 +94,67 @@ export const employmentContract: TemplateDef = {
     F.text('workStart', '시업 시각', { group: '근로시간', default: '09:00' }),
     F.text('workEnd', '종업 시각', { group: '근로시간', default: '18:00' }),
     F.text('breakTime', '휴게 시간', { group: '근로시간', default: '12:00 ~ 13:00 (1시간)' }),
-    F.num('weeklyHours', '주 소정근로시간', { group: '근로시간', default: '40' }),
+    F.num('weeklyHours', '주 소정근로시간', { group: '근로시간', default: '40', showIf: (v) => v.termType !== 'part' }),
+    F.items(
+      'partSchedule',
+      '요일별 근로시간',
+      [
+        col('day', '근로일', 'text', { width: 20, required: true }),
+        col('start', '시작', 'text', { width: 18, align: 'center' }),
+        col('end', '종료', 'text', { width: 18, align: 'center' }),
+        col('rest', '휴게', 'text', { width: 24, align: 'center' }),
+        col('hours', '근로시간', 'number', { width: 20, align: 'center', required: true }),
+      ],
+      { group: '근로시간', emptyRows: 3, showIf: (v) => v.termType === 'part', hint: '단시간 근로자는 근로일과 근로일별 근로시간을 반드시 적어야 해요' }
+    ),
     F.text('workdays', '근무일', { group: '근로시간', default: '주 5일, 월요일부터 금요일까지' }),
     F.text('holiday', '주휴일', { group: '근로시간', default: '매주 일요일' }),
 
-    F.money('salary', '월 기본급', { required: true, group: '임금' }),
-    F.money('fixedOT', '고정 연장근로수당', { group: '임금', hint: '없으면 비워 두세요' }),
-    F.num('fixedOTHours', '고정 연장근로 시간(월)', { group: '임금', showIf: (v) => !!String(v.fixedOT ?? '').trim() }),
+    F.money('salary', '월 기본급', { required: true, group: '임금', showIf: (v) => v.termType !== 'part' }),
+    F.money('hourly', '시급', { group: '임금', showIf: (v) => v.termType === 'part', hint: '2026년 최저임금 10,320원' }),
+    F.money('fixedOT', '고정 연장근로수당', { group: '임금', hint: '없으면 비워 두세요', showIf: (v) => v.termType !== 'part' }),
+    F.num('fixedOTHours', '고정 연장근로 시간(월)', { group: '임금', showIf: (v) => v.termType !== 'part' && !!String(v.fixedOT ?? '').trim() }),
     F.money('meal', '식대', { group: '임금', placeholder: '200,000' }),
     F.text('otherName', '기타 수당 이름', { group: '임금', placeholder: '직책수당' }),
     F.money('other', '기타 수당 금액', { group: '임금' }),
     F.text('payday', '임금 지급일', { group: '임금', default: '매월 25일' }),
 
-    F.area('extra', '특약 사항', { group: '기타', placeholder: '재택근무는 주 2회까지 허용한다.' }),
+    F.select('clauseRemote', '재택근무 조항', [['none', '넣지 않음'], ['yes', '넣기']], { group: '선택 조항' }),
+    F.text('remoteDays', '재택근무 한도', { group: '선택 조항', default: '주 2일', showIf: (v) => v.clauseRemote === 'yes' }),
+    F.select('clauseInvention', '직무발명 조항', [['none', '넣지 않음'], ['yes', '넣기']], { group: '선택 조항', hint: '개발, 연구 직무에 권해요' }),
+    F.select('clauseNonCompete', '퇴직 후 경업금지', [['none', '넣지 않음'], ['6', '퇴직 후 6개월'], ['12', '퇴직 후 1년']], { group: '선택 조항', hint: '대가 없이 길게 묶으면 무효가 될 수 있어요' }),
+    F.area('extra', '특약 사항', { group: '기타', placeholder: '교육 이수 후 자격 수당을 별도로 지급한다.' }),
     F.date('signDate', '계약일', { required: true, group: '서명' }),
   ],
   build(ctx) {
     const v = ctx.values;
-    const fixed = v.termType === 'fixed';
+    const part = v.termType === 'part';
+    const fixed = v.termType === 'fixed' || (part && ctx.has('end'));
     const prob = String(v.probation ?? '3');
-    const weekly = num(v, 'weeklyHours') || 40;
-    const base = num(v, 'salary');
-    const ot = num(v, 'fixedOT');
+    const weekly = weeklyOf(v);
+    const short = part && weekly > 0 && weekly < 15;
+    const ot = part ? 0 : num(v, 'fixedOT');
     const otH = num(v, 'fixedOTHours');
     const meal = num(v, 'meal');
     const other = num(v, 'other');
+    const partHourly = num(v, 'hourly');
+    const weekToMonth = 365 / 7 / 12;
+    // 단시간: 시급 × 주 시간 × 4.345주, 주 15시간 이상이면 주휴수당(주 시간/40 × 8시간)을 더한다
+    const weeklyRest = part && !short ? (weekly / 40) * 8 : 0;
+    const partBase = part ? Math.round(partHourly * (weekly + weeklyRest) * weekToMonth) : 0;
+    const base = part ? partBase : num(v, 'salary');
     const total = base + ot + meal + other;
-    const mh = monthlyHours(weekly);
-    const hourly = base > 0 ? Math.floor((base + meal + other) / mh) : 0;
+    const mh = part ? Math.round((weekly + weeklyRest) * weekToMonth) : monthlyHours(weekly);
+    const hourly = part ? partHourly : base > 0 ? Math.floor((base + meal + other) / mh) : 0;
 
     const art = articles(ctx, 'c');
 
-    const wageRows: Array<Array<string | Inline[]>> = [
-      ['기본급', won(base, 'salary', '월 기본급'), '소정근로시간에 대한 기본 임금'],
-    ];
+    const wageRows: Array<Array<string | Inline[]>> = part
+      ? [
+          ['시급', won(partHourly, 'hourly', '시급'), '소정근로시간 1시간당'],
+          ['월 예상 기본급', partBase > 0 ? [{ text: formatWon(partBase) }] : [{ text: '[자동 계산]', placeholder: true }], short ? `주 ${formatNumber(weekly)}시간 × 4.345주(주휴 없음)` : `주 ${formatNumber(weekly)}시간 + 주휴 ${formatNumber(Math.round(weeklyRest * 10) / 10)}시간, 4.345주 기준`],
+        ]
+      : [['기본급', won(base, 'salary', '월 기본급'), '소정근로시간에 대한 기본 임금']];
     if (ot > 0) wageRows.push(['고정 연장근로수당', won(ot, 'fixedOT'), otH > 0 ? `월 ${formatNumber(otH)}시간분 연장근로 포함` : '포함 시간을 적어 주세요']);
     if (meal > 0) wageRows.push(['식대', won(meal, 'meal'), '월 20만원까지 비과세']);
     if (other > 0) wageRows.push([ctx.s('otherName') || '기타 수당', won(other, 'other'), '매월 고정 지급']);
@@ -154,17 +193,32 @@ export const employmentContract: TemplateDef = {
         '업무 내용: {{duty}}',
         '사업주는 업무상 필요한 경우 근로자와 협의하여 근무 장소와 업무를 변경할 수 있다.',
       ]),
-      ...art('hours', '근로시간 및 휴게', [
-        '소정근로시간은 {{workStart}}부터 {{workEnd}}까지로 하고, 휴게시간은 {{breakTime}}로 한다.',
-        `1주 소정근로시간은 ${formatNumber(weekly)}시간으로 한다.`,
-        '휴게시간은 근로시간 도중에 주며, 근로자는 휴게시간을 자유롭게 이용할 수 있다.',
-        '업무상 필요한 경우 사업주와 근로자가 합의하여 1주 12시간 한도에서 연장근로를 할 수 있다.',
-      ]),
-      ...art('days', '근무일 및 휴일', [
-        '근무일은 {{workdays}}로 한다.',
-        '주휴일은 {{holiday}}로 하며, 1주간 소정근로일을 개근한 경우 유급으로 한다.',
-        '근로자의 날(5월 1일)과 관공서의 공휴일에 관한 규정에 따른 공휴일 및 대체공휴일은 유급휴일로 한다.',
-      ]),
+      ...(part
+        ? [
+            ...art('hours', '근로일 및 근로시간', ['근로일과 근로일별 근로시간은 다음 표와 같다.']),
+            itemsTable(ctx, 'c-part-table', 'partSchedule', {}),
+            { id: 'c-hours-more', type: 'list', circled: true, start: 2, items: [
+              `1주 소정근로시간은 ${weekly > 0 ? `${formatNumber(weekly)}시간` : '[근로시간 합계]'}으로 한다.`,
+              '휴게시간은 근로시간이 4시간이면 30분 이상, 8시간이면 1시간 이상을 근로시간 도중에 준다.',
+              '사업주는 근로자의 동의를 얻어 소정근로시간을 초과하여 근로하게 할 수 있으며, 이 경우 1주 12시간을 넘지 않고 초과근로에 대하여 통상임금의 50% 이상을 가산하여 지급한다(기간제 및 단시간근로자 보호 등에 관한 법률 제6조).',
+            ].map((t) => ctx.t(t)) } as Block,
+            ...art('days', '휴일', short
+              ? ['1주 소정근로시간이 15시간 미만이므로 주휴일은 적용하지 않는다(근로기준법 제18조 제3항).', '근로자의 날과 관공서 공휴일이 근로일에 해당하는 경우 유급휴일로 한다.']
+              : ['주휴일은 {{holiday}}로 하며, 1주간 소정근로일을 개근한 경우 유급으로 한다.', '근로자의 날(5월 1일)과 관공서의 공휴일에 관한 규정에 따른 공휴일 및 대체공휴일이 근로일에 해당하면 유급휴일로 한다.']),
+          ]
+        : [
+            ...art('hours', '근로시간 및 휴게', [
+              '소정근로시간은 {{workStart}}부터 {{workEnd}}까지로 하고, 휴게시간은 {{breakTime}}로 한다.',
+              `1주 소정근로시간은 ${formatNumber(weekly)}시간으로 한다.`,
+              '휴게시간은 근로시간 도중에 주며, 근로자는 휴게시간을 자유롭게 이용할 수 있다.',
+              '업무상 필요한 경우 사업주와 근로자가 합의하여 1주 12시간 한도에서 연장근로를 할 수 있다.',
+            ]),
+            ...art('days', '근무일 및 휴일', [
+              '근무일은 {{workdays}}로 한다.',
+              '주휴일은 {{holiday}}로 하며, 1주간 소정근로일을 개근한 경우 유급으로 한다.',
+              '근로자의 날(5월 1일)과 관공서의 공휴일에 관한 규정에 따른 공휴일 및 대체공휴일은 유급휴일로 한다.',
+            ]),
+          ]),
       ...art('wage', '임금', ['근로자의 월 임금은 다음과 같이 구성한다.']),
       table('wage-table', ['항목', '월 금액', '비고'], wageRows, {
         widths: [26, 26, 48],
@@ -172,7 +226,17 @@ export const employmentContract: TemplateDef = {
         foot: [{ label: '월 임금 총액', value: total > 0 ? [{ text: formatWon(total), bold: true }] : [{ text: '[자동 계산]', placeholder: true }] }],
       }),
       ...(hourly > 0
-        ? [note(ctx, 'wage-note', `※ 월 소정근로시간 ${mh}시간(주휴 포함) 기준 통상시급 약 ${formatWon(hourly)}. 2026년 최저임금 시급 ${formatWon(MIN_WAGE_2026)}.`)]
+        ? [
+            stats('wage-stats', [
+              { label: '월 임금 총액', value: formatWon(total), accent: true },
+              { label: part ? '시급' : '통상시급(환산)', value: formatWon(hourly), sub: `월 ${mh}시간 기준` },
+              {
+                label: '2026년 최저임금 대비',
+                value: hourly >= MIN_WAGE_2026 ? `+${formatWon(hourly - MIN_WAGE_2026)}` : `${formatWon(MIN_WAGE_2026 - hourly)} 부족`,
+                sub: `최저 시급 ${formatWon(MIN_WAGE_2026)}`,
+              },
+            ]),
+          ]
         : []),
       ...(() => {
         // 표 뒤에 ②항부터 이어 쓴다
@@ -188,13 +252,23 @@ export const employmentContract: TemplateDef = {
         '휴일근로 중 8시간을 초과하는 부분은 통상임금의 100% 이상을 가산하여 지급한다.',
         ...(ot > 0 ? ['제5조의 고정 연장근로수당에 포함된 시간을 초과한 연장근로는 별도로 정산하여 지급한다.'] : []),
       ]),
-      ...art('leave', '연차유급휴가', [
+      ...(part
+        ? art('leave', '연차유급휴가', short
+            ? '1주 소정근로시간이 15시간 미만이므로 연차유급휴가는 적용하지 않는다(근로기준법 제18조 제3항).'
+            : [
+                '연차유급휴가는 통상 근로자의 연차일수에 "단시간 근로자의 소정근로시간 ÷ 통상 근로자의 소정근로시간"을 곱하고 8시간을 곱한 시간 단위로 준다(근로기준법 시행령 별표 2).',
+                '그 밖의 사항은 근로기준법 제60조에 따른다.',
+              ])
+        : []),
+      ...(part ? [] : art('leave', '연차유급휴가', [
         '사업주는 1년간 80% 이상 출근한 근로자에게 15일의 유급휴가를 주고, 3년 이상 계속 근로한 경우 최초 1년을 초과하는 계속근로 연수 매 2년에 1일을 가산한다(총 25일 한도).',
         '계속근로기간이 1년 미만이거나 1년간 80% 미만 출근한 근로자에게는 1개월 개근 시 1일의 유급휴가를 준다.',
         '그 밖의 사항은 근로기준법 제60조 및 제61조에 따른다.',
-      ]),
+      ])),
       ...art('insurance', '사회보험', '사업주는 근로자를 고용보험, 산업재해보상보험, 국민연금, 국민건강보험에 가입시킨다.'),
-      ...art('retire', '퇴직급여', '계속근로기간이 1년 이상이고 4주 평균 1주 소정근로시간이 15시간 이상인 근로자가 퇴직하는 경우, 사업주는 근로자퇴직급여 보장법에 따라 퇴직급여를 지급한다.'),
+      ...(short
+        ? art('retire', '퇴직급여', '4주 평균 1주 소정근로시간이 15시간 미만인 기간은 근로자퇴직급여 보장법에 따른 퇴직급여 산정에서 제외한다.')
+        : art('retire', '퇴직급여', '계속근로기간이 1년 이상이고 4주 평균 1주 소정근로시간이 15시간 이상인 근로자가 퇴직하는 경우, 사업주는 근로자퇴직급여 보장법에 따라 퇴직급여를 지급한다.')),
       ...art('secret', '비밀유지 및 겸업', [
         '근로자는 재직 중은 물론 퇴직 후에도 업무상 알게 된 사업주의 영업비밀과 고객 정보를 누설하거나 부당하게 사용하지 않는다.',
         '근로자는 사업주의 사전 동의 없이 사업주와 경쟁 관계에 있는 업무에 종사하지 않는다.',
@@ -204,19 +278,50 @@ export const employmentContract: TemplateDef = {
         '사업주가 근로자를 해고하려는 경우 근로기준법 제23조부터 제27조까지의 규정에 따르며, 해고 사유와 시기를 서면으로 알린다.',
       ]),
       ...art('copy', '근로계약서 교부', '사업주는 이 계약을 체결함과 동시에 계약서 사본을 근로자에게 교부하며(근로기준법 제17조), 근로자는 교부받았음을 아래 서명으로 확인한다.'),
+      ...(v.clauseRemote === 'yes'
+        ? art('remote', '재택근무', [
+            '근로자는 사업주와 사전에 협의하여 {{remoteDays|주 2일}} 이내에서 재택근무를 할 수 있다.',
+            '재택근무 중에도 소정근로시간과 휴게시간은 이 계약에 따르며, 근로자는 업무 시간 중 연락이 가능하도록 한다.',
+            '재택근무에 필요한 업무 장비는 사업주가 제공하며, 근로자는 회사 정보보호 규정을 지킨다.',
+          ])
+        : []),
+      ...(v.clauseInvention === 'yes'
+        ? art('invention', '직무발명', [
+            '근로자가 직무와 관련하여 완성한 발명, 고안, 저작물에 관한 권리는 발명진흥법과 저작권법에 따라 사업주가 승계하거나 사업주에게 귀속한다.',
+            '사업주가 직무발명에 관한 권리를 승계한 경우 근로자에게 정당한 보상을 하며, 보상 기준은 회사 직무발명 보상 규정에 따른다.',
+          ])
+        : []),
+      ...(v.clauseNonCompete === '6' || v.clauseNonCompete === '12'
+        ? art('noncompete', '퇴직 후 경업금지', [
+            `근로자는 퇴직일부터 ${v.clauseNonCompete === '6' ? '6개월' : '1년'} 동안 사업주와 직접 경쟁 관계에 있는 사업체에 취업하거나 같은 사업을 직접 영위하지 않는다.`,
+            '사업주는 전항의 의무에 대하여 별도로 합의한 대가를 지급하며, 이 의무는 사업주의 정당한 영업상 이익을 보호하는 데 필요한 범위에서만 효력이 있다.',
+          ])
+        : []),
       ...(ctx.has('extra') ? [...art('extra', '특약 사항', []), lines(ctx, 'c-extra-list', 'extra', true)] : []),
       ...art('etc', '기타', '이 계약에 정하지 않은 사항은 근로기준법 등 관계 법령과 사업주의 취업규칙에 따른다.'),
 
       note(ctx, 'copies', '※ 이 계약서는 2부를 작성하여 사업주와 근로자가 서명 또는 날인한 후 각 1부씩 보관한다.'),
       signature(ctx, 'signDate', [
-        { title: '사업주', lines: [['사업체명', 'employer'], ['대표자', 'employerCeo'], ['소재지', 'employerAddr']] },
+        { title: '사업주', self: true, lines: [['사업체명', 'employer'], ['대표자', 'employerCeo'], ['소재지', 'employerAddr']] },
         { title: '근로자', lines: [['성명', 'employee'], ['생년월일', 'employeeBirth'], ['주소', 'employeeAddr']] },
       ]),
     ];
   },
   validate(v) {
     const out: Issue[] = [];
-    const weekly = num(v, 'weeklyHours') || 40;
+    const weekly = weeklyOf(v);
+    if (v.clauseNonCompete === '6' || v.clauseNonCompete === '12') {
+      out.push({ level: 'warning', field: 'clauseNonCompete', message: '경업금지는 대가와 범위가 없으면 무효가 될 수 있어요. 지급할 대가를 특약에 적어 두세요' });
+    }
+    if (v.termType === 'part') {
+      const h = num(v, 'hourly');
+      if (!h) out.push({ level: 'error', field: 'hourly', message: '단시간 근로자의 시급을 적어 주세요' });
+      else if (h < MIN_WAGE_2026) out.push({ level: 'error', field: 'hourly', message: `시급이 2026년 최저임금 ${formatWon(MIN_WAGE_2026)}보다 낮습니다` });
+      if (!weekly) out.push({ level: 'error', field: 'partSchedule', message: '근로일과 근로일별 근로시간을 적어 주세요' });
+      else if (weekly >= 40) out.push({ level: 'warning', field: 'partSchedule', message: '주 40시간 이상이면 단시간 근로자가 아니에요. 계약 형태를 바꿔 주세요' });
+      else if (weekly < 15) out.push({ level: 'info', field: 'partSchedule', message: '주 15시간 미만이라 주휴일, 연차, 퇴직금이 적용되지 않아요' });
+      return out;
+    }
     const base = num(v, 'salary');
     if (weekly > 40) out.push({ level: 'warning', field: 'weeklyHours', message: '주 소정근로시간은 40시간을 넘을 수 없어요(연장근로는 따로 합의)' });
     if (base > 0) {

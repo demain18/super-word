@@ -61,6 +61,32 @@ const Head = styled.div`
   }
 `;
 
+const HeadRight = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+`;
+
+/* 남은 대화 횟수: 넉넉하면 회색, 3회 이하면 주황, 다 쓰면 이용권 링크 */
+const Left = styled.span<{ $tone: 'ok' | 'low' | 'out' }>`
+  font-size: 12px;
+  line-height: 16px;
+  color: ${(p) => (p.$tone === 'low' ? '#C45500' : c.textSecondary)};
+  font-variant-numeric: tabular-nums;
+  b {
+    font-weight: 700;
+    color: ${(p) => (p.$tone === 'low' ? '#C45500' : c.textPrimary)};
+  }
+  a {
+    color: #B12704;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+`;
+
 const List = styled.div`
   max-height: 340px;
   min-height: 140px;
@@ -252,7 +278,9 @@ export default function AiChat({
   onUndo,
   onReset,
   examples,
+  quota,
 }: {
+  quota?: { freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null;
   messages: ChatMsg[];
   busy: boolean;
   onSend: (text: string) => void;
@@ -294,11 +322,27 @@ export default function AiChat({
           <Icon name="sparkle" size={14} />
           {t.chat.title}
         </strong>
-        {messages.length > 0 && (
-          <button type="button" onClick={onReset} disabled={busy}>
-            {t.chat.reset}
-          </button>
-        )}
+        <HeadRight>
+          {quota && (
+            <Left
+              $tone={quota.freeLeft + quota.bonusLeft === 0 ? 'out' : quota.freeLeft + quota.bonusLeft <= 3 ? 'low' : 'ok'}
+              title={t.point.chatBreakdown(quota.freeLeft, quota.freePerDay, quota.bonusLeft)}
+            >
+              {quota.freeLeft + quota.bonusLeft === 0 ? (
+                <a href="/point">{t.chat.quotaOut}</a>
+              ) : (
+                <>
+                  {t.chat.quotaLeft} <b>{t.chat.quotaN(quota.freeLeft + quota.bonusLeft)}</b>
+                </>
+              )}
+            </Left>
+          )}
+          {messages.length > 0 && (
+            <button type="button" onClick={onReset} disabled={busy}>
+              {t.chat.reset}
+            </button>
+          )}
+        </HeadRight>
       </Head>
       <List ref={listRef} aria-live="polite">
         <Bubble $me={false}>
