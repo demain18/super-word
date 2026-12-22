@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS downloads_user_idx ON downloads (user_id, created_at 
 CREATE TABLE IF NOT EXISTS passes (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id            text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
-  package_code       text NOT NULL CHECK (package_code IN ('P5','P15','P30')),
+  package_code       text NOT NULL CHECK (package_code IN ('P1','P5','P15','P20','P30')),
   credits_total      int  NOT NULL CHECK (credits_total > 0),
   credits_remaining  int  NOT NULL CHECK (credits_remaining >= 0 AND credits_remaining <= credits_total),
   amount_paid        int  NOT NULL CHECK (amount_paid >= 0),

@@ -1429,7 +1429,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             setCredits(total);
             setDone({ charged: { added, total } });
             // 충전 완료를 잠깐 보여 준 뒤 이어서 1장 차감하고 받는다
-            if (pendingReport) setTimeout(() => void requestDownload(pendingReport), 900);
+            if (pendingReport) setTimeout(() => void requestDownload(pendingReport), 1500);
           }}
         />
       )}

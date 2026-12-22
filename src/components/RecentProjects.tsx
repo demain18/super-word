@@ -311,6 +311,7 @@ const Card = styled.button<{ $active: boolean }>`
 
 const NewCard = styled.button`
   flex: none;
+  scroll-snap-align: start;
   width: 164px;
   height: 212px;
   display: flex;
@@ -393,6 +394,65 @@ const Thumb = memo(function Thumb({ preview }: { preview: ProjectSummary['previe
     </div>
   );
 });
+
+/**
+ * 축소판은 문서를 통째로 조판해서 무겁다. 가로 줄에서 보일 때가 된 것만, 한 프레임에 하나씩 그린다.
+ * 한 번 그린 것은 패널이 열려 있는 동안 그대로 둔다.
+ */
+const drawQueue: (() => void)[] = [];
+let drawing = false;
+function drawNext() {
+  const job = drawQueue.shift();
+  if (!job) {
+    drawing = false;
+    return;
+  }
+  job();
+  requestAnimationFrame(() => setTimeout(drawNext, 0));
+}
+function enqueueDraw(job: () => void): () => void {
+  drawQueue.push(job);
+  if (!drawing) {
+    drawing = true;
+    requestAnimationFrame(() => setTimeout(drawNext, 0));
+  }
+  return () => {
+    const i = drawQueue.indexOf(job);
+    if (i >= 0) drawQueue.splice(i, 1);
+  };
+}
+
+function LazyThumb({ preview }: { preview: ProjectSummary['preview'] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let cancel: (() => void) | undefined;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        cancel?.();
+        cancel = undefined;
+        if (!entry.isIntersecting) return;
+        cancel = enqueueDraw(() => {
+          io.disconnect();
+          setShow(true);
+        });
+      },
+      { root: el.closest('[data-recent-row]'), rootMargin: '0px 360px' }
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      cancel?.();
+    };
+  }, []);
+  return (
+    <div ref={ref} style={{ height: '100%' }}>
+      {show && <Thumb preview={preview} />}
+    </div>
+  );
+}
 
 /** 작업 바 오른쪽: 최근 작업 칩 + 펼치면 축소판이 줄지어 나오는 패널. 모든 단계에서 보인다 */
 export default function RecentProjects({ projects, loading, activeSessionId, onOpen, onNewProject }: Props) {
@@ -505,7 +565,7 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
                     <Icon name="chevronLeft" size={18} />
                   </Arrow>
                 )}
-                <Row ref={rowRef}>
+                <Row ref={rowRef} data-recent-row>
                   <NewCard
                     type="button"
                     onClick={() => {
@@ -522,7 +582,7 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
                       <Card key={p.sessionId} type="button" $active={active} onClick={() => pick(p.sessionId)}>
                         <div className="thumb">
                           <div className="sheet">
-                            <Thumb preview={p.preview ?? null} />
+                            <LazyThumb preview={p.preview ?? null} />
                           </div>
                           {active && <span className="badge">{t.recent.working}</span>}
                         </div>

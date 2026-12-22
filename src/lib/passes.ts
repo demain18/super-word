@@ -11,6 +11,8 @@ export interface PassRow {
   purchasedAt: string;
   expiresAt: string;
   status: 'active' | 'exhausted' | 'expired' | 'refunded';
+  /** 실제 결제 금액(원). 관리자가 준 이용권은 0 */
+  amountPaid: number;
 }
 
 export interface CreditsSummary {
@@ -27,7 +29,7 @@ export class NoCreditsError extends Error {
 
 export async function getCreditsSummary(userId: string): Promise<CreditsSummary> {
   const { rows } = await getPool().query(
-    `SELECT id, package_code, credits_total, credits_remaining, purchased_at, expires_at, status
+    `SELECT id, package_code, credits_total, credits_remaining, purchased_at, expires_at, status, amount_paid
        FROM passes WHERE user_id = $1 ORDER BY expires_at ASC`,
     [userId]
   );
@@ -41,6 +43,7 @@ export async function getCreditsSummary(userId: string): Promise<CreditsSummary>
     purchasedAt: iso(r.purchased_at),
     expiresAt: iso(r.expires_at),
     status: r.status,
+    amountPaid: Number(r.amount_paid) || 0,
   }));
 
   const totalCredits = passes

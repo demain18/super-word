@@ -57,6 +57,76 @@ const Check = styled.svg`
   }
 `;
 
+/** 결제 완료: 초록 원이 튀어나오고, 체크가 그려지면서 고리가 한 번 퍼진다 */
+const ring = keyframes`
+  from { transform: scale(1); opacity: 0.55; }
+  to { transform: scale(1.75); opacity: 0; }
+`;
+const Paid = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0 12px;
+  text-align: center;
+  .big {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    margin-bottom: 18px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: ${c.white};
+    background: ${c.success};
+    animation: ${pop} 420ms ease-out both;
+  }
+  .big::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 3px solid ${c.success};
+    opacity: 0;
+    animation: ${ring} 700ms 420ms ease-out;
+  }
+  .big path {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: ${draw} 380ms 300ms ease-out forwards;
+  }
+  strong {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 700;
+    color: ${c.textPrimary};
+    animation: ${rise} 280ms 480ms ease-out both;
+  }
+  p {
+    margin: 4px 0 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: ${c.textSecondary};
+    font-variant-numeric: tabular-nums;
+    animation: ${rise} 280ms 560ms ease-out both;
+  }
+  b {
+    color: ${c.textPrimary};
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .big,
+    .big::after,
+    .big path,
+    strong,
+    p {
+      animation: none;
+    }
+    .big path {
+      stroke-dashoffset: 0;
+    }
+  }
+`;
+
 /** 이용권 n장 → n-1장 */
 const Tally = styled.div`
   display: flex;
@@ -218,22 +288,22 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
   return (
     <Modal open title={title} onClose={busy ? () => undefined : onClose} width={460}>
       <ModalBody>
+        {charged && (
+          <Paid role="status">
+            <span className="big">
+              <svg width={42} height={42} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+            <strong>{d.added(charged.added)}</strong>
+            <p>
+              {d.have}
+              <b>{t.credits(charged.total)}</b>
+              {download ? d.thenDownload : d.validYear}
+            </p>
+          </Paid>
+        )}
         <Steps>
-          {charged && (
-            <Step $tone="done">
-              <span className="mark">
-                <Icon name="check" size={20} strokeWidth={2.5} />
-              </span>
-              <div>
-                <strong>{d.added(charged.added)}</strong>
-                <p>
-                  {d.have}
-                  <b>{t.credits(charged.total)}</b>
-                  {download ? d.thenDownload : d.validYear}
-                </p>
-              </div>
-            </Step>
-          )}
           {download?.status === 'busy' && (
             <Step $tone="busy" aria-live="polite">
               <span className="mark">

@@ -303,6 +303,9 @@ const Lower = styled.div`
   margin-top: 40px;
   padding-top: 24px;
   border-top: 1px solid ${c.borderGray};
+  #history {
+    grid-column: 1 / -1;
+  }
   @media (max-width: ${theme.breakpoints.tablet}) {
     grid-template-columns: 1fr;
   }
@@ -440,6 +443,13 @@ function packageLabel(code: string, t: Messages): string {
   return LEGACY_PACKAGE_LABELS[code] ?? code;
 }
 
+/** DB 상태가 아직 active여도 다 썼거나 기간이 지났으면 그렇게 보여 준다 */
+function passState(p: PassRow): PassRow['status'] {
+  if (p.status !== 'active') return p.status;
+  if (p.creditsRemaining <= 0) return 'exhausted';
+  return new Date(p.expiresAt).getTime() <= Date.now() ? 'expired' : 'active';
+}
+
 function reportOf(row: DownloadHistoryRow) {
   const r = row.report;
   if (Array.isArray(r)) return r[0] ?? null;
@@ -533,6 +543,9 @@ export default function PointClient({
   const activePasses = passes
     .filter((p) => p.status === 'active' && p.creditsRemaining > 0 && new Date(p.expiresAt).getTime() > Date.now())
     .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
+
+  /** 구매 내역: 다 쓴 것과 만료된 것까지 최근 구매부터 */
+  const purchases = [...passes].sort((a, b) => new Date(b.purchasedAt).getTime() - new Date(a.purchasedAt).getTime());
 
   const cur = currencyOfLang(lang);
   /** 아마존 가격 표기: 원은 뒤에 작게, 달러는 앞 기호와 센트를 위첨자로, 엔은 앞 기호 */
@@ -651,6 +664,38 @@ export default function PointClient({
                   </PassItem>
                 ))}
               </PassList>
+            )}
+          </section>
+
+          <section id="purchases">
+            <SectionTitle>{t.point.purchases}</SectionTitle>
+            {purchases.length === 0 ? (
+              <Empty>{t.point.noPurchases}</Empty>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <th>{t.point.when}</th>
+                    <th>{t.point.item}</th>
+                    <th>{t.point.paid}</th>
+                    <th>{t.point.left}</th>
+                    <th>{t.point.state}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {purchases.map((p) => (
+                    <tr key={p.id}>
+                      <td>{formatDateTime(p.purchasedAt)}</td>
+                      <td>{packageLabel(p.packageCode, t)}</td>
+                      <td>{p.amountPaid > 0 ? `₩${fmtNum(p.amountPaid)}` : '-'}</td>
+                      <td>
+                        {p.creditsRemaining} / {t.credits(p.creditsTotal)}
+                      </td>
+                      <td>{t.point.states[passState(p)]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
             )}
           </section>
 
