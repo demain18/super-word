@@ -9,6 +9,7 @@ import { SAMPLE_VALUES } from '@/engine/samples';
 import type { FieldDef } from '@/engine/types';
 import { seoInfo, siteUrl } from '@/lib/template-seo';
 import Preview from './Preview';
+import { brandLogo } from '@/lib/brand-logo';
 import css from '../templates.module.css';
 
 type Props = { params: Promise<{ id: string }> };
@@ -58,11 +59,15 @@ export default async function TemplatePage({ params }: Props) {
     ],
   };
 
+  const logo = brandLogo(x.lang);
   return (
     <div lang={x.lang}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(crumbs).replace(/</g, '\\u003c') }} />
       <header className={css.top}>
-        <Link href="/">SuperWord</Link>
+        <Link href="/">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo.src} width={logo.width} height={logo.height} alt={logo.alt} />
+        </Link>
       </header>
       <main className={css.main}>
         <nav className={css.crumb}>

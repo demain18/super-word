@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { brandLogoData } from '@/lib/brand';
 
 /**
  * 링크 공유 미리보기(카카오톡, 슬랙, X 등). 빌드할 때 한 번 그려 둔다.
@@ -67,7 +68,8 @@ function Paper({ rotate, x, y, title }: { rotate: number; x: number; y: number; 
 }
 
 export default async function Image() {
-  const text = `${TITLE.join('')}${LEAD.join('')}${CHIP}근로계약서SuperWord`;
+  const logo = await brandLogoData();
+  const text = `${TITLE.join('')}${LEAD.join('')}${CHIP}근로계약서`;
   const [regular, bold] = await Promise.all([font(400, text), font(700, text)]);
   const fonts = [
     ...(regular ? [{ name: 'Noto Sans KR', data: regular, weight: 400 as const, style: 'normal' as const }] : []),
@@ -90,18 +92,8 @@ export default async function Image() {
       >
         {/* 왼쪽: 로고와 소개 */}
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '0 0 0 80px', width: 640 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <svg width="44" height="53" viewBox="0 0 20 24">
-              <path d="M2 0h11l7 7v15a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="#FF9900" />
-              <path d="M13 0v5a2 2 0 0 0 2 2h5z" fill="#FFC266" />
-              <rect x="4" y="11" width="10" height="2" rx="1" fill="#131921" />
-              <rect x="4" y="15" width="12" height="2" rx="1" fill="#131921" />
-            </svg>
-            <div style={{ display: 'flex', fontSize: 46, fontWeight: 700, letterSpacing: -1 }}>
-              <span style={{ color: '#FF9900' }}>Super</span>
-              <span>Word</span>
-            </div>
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo.src} width={(logo.width / logo.height) * 72} height={72} alt="" />
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 44, fontSize: 64, lineHeight: 1.2, fontWeight: 700, letterSpacing: -1.5 }}>
             {TITLE.map((l) => (
               <span key={l}>{l}</span>

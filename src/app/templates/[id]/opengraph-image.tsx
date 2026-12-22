@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { getTemplate } from '@/engine/templates';
+import { brandLogoData } from '@/lib/brand';
 import { seoInfo } from '@/lib/template-seo';
 
 /** 양식 페이지 공유 이미지: 양식 이름을 크게 */
@@ -22,15 +23,14 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const tpl = getTemplate((await params).id);
   const x = tpl && !tpl.retired ? seoInfo(tpl) : null;
   const name = x?.h1 ?? 'SuperWord';
+  const logo = await brandLogoData(x?.lang);
   const foot = 'Word (docx)';
-  const data = await font(x?.lang === 'ja' ? 'Noto+Sans+JP' : 'Noto+Sans+KR', `${name}SuperWord${foot}`);
+  const data = await font(x?.lang === 'ja' ? 'Noto+Sans+JP' : 'Noto+Sans+KR', `${name}${foot}`);
   return new ImageResponse(
     (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 80, background: '#131921', color: '#fff', fontFamily: 'Noto' }}>
-        <div style={{ display: 'flex', fontSize: 40 }}>
-          <span style={{ color: '#FF9900' }}>Super</span>
-          <span>Word</span>
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logo.src} width={(logo.width / logo.height) * 72} height={72} alt="" />
         <div style={{ display: 'flex', fontSize: name.length > 22 ? 68 : 92, lineHeight: 1.25, wordBreak: 'keep-all' }}>{name}</div>
         <div style={{ display: 'flex', fontSize: 34, color: '#C9D1D9' }}>{foot}</div>
       </div>

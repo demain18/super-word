@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, type FormEvent } from 'react';
 import styled from '@emotion/styled';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { brandLogo } from '@/lib/brand-logo';
 import { theme } from '@/styles/theme';
 import { COMPANY_INFO } from '@/lib/company-info';
 import type { AppUser as User } from '@/lib/auth-types';
@@ -98,29 +99,11 @@ const Logo = styled(NavItem)`
   padding: 0 10px 0 8px;
 `;
 
-const Wordmark = styled.span`
-  font-size: 21px;
-  line-height: 1;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: #FFFFFF;
-  span {
-    color: #FF9900;
-  }
+const LogoImg = styled.img`
+  display: block;
+  width: auto;
+  height: 30px;
 `;
-
-/** 로고 마크: 접힌 모서리가 있는 문서 한 장 (단색) */
-function LogoMark() {
-  return (
-    <svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true">
-      <path d="M2 0h11l7 7v15a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="#FF9900" />
-      <path d="M13 0v5a2 2 0 0 0 2 2h5z" fill="#FFC266" />
-      <rect x="4" y="11" width="10" height="2" rx="1" fill="#131921" />
-      <rect x="4" y="15" width="12" height="2" rx="1" fill="#131921" />
-      <rect x="4" y="19" width="7" height="2" rx="1" fill="#131921" />
-    </svg>
-  );
-}
 
 const Avatar = styled.img`
   width: 32px;
@@ -771,14 +754,13 @@ export default function Navbar({
       ? t.nav.checking
       : t.nav.creditsLeft(formatCount(typeof credits === 'number' ? credits : 0));
 
+  const logo = brandLogo(lang);
+
   return (
     <>
       <Belt>
         <Logo type="button" onClick={() => (onHome ? onHome() : router.push('/'))} aria-label={t.nav.home}>
-          <LogoMark />
-          <Wordmark data-u>
-            <span>Super</span>Word
-          </Wordmark>
+          <LogoImg src={logo.src} width={logo.width} height={logo.height} alt="" />
         </Logo>
         <SearchForm role="search" onSubmit={submit}>
           <ScopeSelect

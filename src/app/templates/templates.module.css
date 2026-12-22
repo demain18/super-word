@@ -1,5 +1,6 @@
 .top { background: #131921; }
-.top a { display: inline-block; padding: 18px 24px; color: #fff; font-size: 18px; line-height: 24px; font-weight: 700; }
+.top a { display: inline-block; padding: 15px 24px; color: #fff; font-size: 18px; line-height: 24px; font-weight: 700; }
+.top img { display: block; width: auto; height: 30px; }
 .main { max-width: 1080px; margin: 0 auto; padding: 20px 24px 64px; color: #0f1111; }
 .crumb { font-size: 13px; color: #565959; margin-bottom: 20px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 48px; align-items: start; }

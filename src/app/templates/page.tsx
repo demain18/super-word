@@ -5,6 +5,7 @@ import { CATEGORIES, categoryLabel, templatesOf } from '@/engine/templates';
 import { countryName, type Country } from '@/engine/regions';
 import { getPrefs } from '@/i18n/server';
 import { SEO_COUNTRIES, seoInfo, seoText } from '@/lib/template-seo';
+import { brandLogo } from '@/lib/brand-logo';
 import css from './templates.module.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,10 +24,14 @@ export default async function TemplatesPage() {
   const L = seoText(lang);
   // 지금 기준 국가를 먼저 보여 준다
   const countries: Country[] = [...SEO_COUNTRIES].sort((a, b) => Number(b === jurisdiction.country) - Number(a === jurisdiction.country));
+  const logo = brandLogo(lang);
   return (
     <>
       <header className={css.top}>
-        <Link href="/">SuperWord</Link>
+        <Link href="/">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo.src} width={logo.width} height={logo.height} alt={logo.alt} />
+        </Link>
       </header>
       <main className={css.main}>
         <h1>{L.listH1}</h1>
