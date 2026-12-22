@@ -18,7 +18,7 @@ import DocSheet from '@/components/doc/DocSheet';
 import LegacyFrame from '@/components/doc/LegacyFrame';
 import FieldForm from '@/components/detail/FieldForm';
 import AiChat, { type ChatMsg } from '@/components/detail/AiChat';
-import { ActionBar, CenterCol, CreditNote, DetailGrid, PreviewColumn, Section } from '@/components/detail/DetailParts';
+import { ActionBar, CenterCol, CreditNote, DetailGrid, PreviewColumn, SaveStatus, Section } from '@/components/detail/DetailParts';
 import {
   Alert,
   Breadcrumb,
@@ -76,6 +76,12 @@ const Page = styled.main`
   padding: 12px 18px 0;
   display: flex;
   flex-direction: column;
+`;
+
+const AutoSaveNote = styled.span`
+  display: inline-flex;
+  margin-right: 12px;
+  vertical-align: middle;
 `;
 
 const SubHeader = styled.div`
@@ -137,6 +143,8 @@ interface EngineVersion {
   label: string;
   values: Values;
   style: StyleType | null;
+  /** 받은 적 있는 버전. 내용을 고정하고, 고치면 다음 버전에 저장한다 */
+  locked?: boolean;
 }
 
 interface EngineDoc {
@@ -239,7 +247,6 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     setAiMarks(null);
     setFocusField(id);
   }, []);
-  const [saving, setSaving] = useState(false);
   // 화면 언어와 문서 기준 국가(상단 바, 쿠키에 저장)
   const { t, lang, jurisdiction } = useI18n();
   const styleName = (s: StyleType | null) => styleNameOf(t, s);
@@ -410,16 +417,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     return { css: parts.css + highlight, html: parts.html };
   }, [tpl, engine, focusField, aiMarks]);
 
-  // AI가 바꾼 첫 곳으로 미리보기를 옮긴다(페이지 전체는 움직이지 않음)
-  useEffect(() => {
-    if (!aiMarks) return;
-    const sel = [...aiMarks.fields.map((f) => `[data-field="${f.replace(/["\\]/g, '')}"]`), ...aiMarks.blocks.map((b) => `[data-block="${b.replace(/["\\]/g, '')}"]`)].join(',');
-    if (!sel) return;
+  // 미리보기에서 sel에 맞는 첫 곳이 보이도록 미리보기 칸만 스크롤한다(페이지 전체는 움직이지 않음)
+  const scrollPreviewTo = useCallback((sel: string) => {
+    if (!sel) return () => {};
     const timer = window.setTimeout(() => {
       // 문서 미리보기는 그림자 DOM 안에 있다
       for (const host of document.querySelectorAll<HTMLElement>('div')) {
         if (!host.shadowRoot) continue;
-        const el = host.shadowRoot?.querySelector<HTMLElement>(sel);
+        const el = host.shadowRoot.querySelector<HTMLElement>(sel);
         if (!el) continue;
         let sc: HTMLElement | null = host.parentElement;
         while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
@@ -430,7 +435,19 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       }
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [aiMarks]);
+  }, []);
+
+  // AI가 바꾼 첫 곳으로
+  useEffect(() => {
+    if (!aiMarks) return;
+    return scrollPreviewTo([...aiMarks.fields.map((f) => `[data-field="${f.replace(/["\\]/g, '')}"]`), ...aiMarks.blocks.map((b) => `[data-block="${b.replace(/["\\]/g, '')}"]`)].join(','));
+  }, [aiMarks, scrollPreviewTo]);
+
+  // 입력 칸을 고르면 그 칸이 문서에서 처음 나오는 곳으로
+  useEffect(() => {
+    if (!focusField) return;
+    return scrollPreviewTo(`[data-field="${focusField.replace(/["\\]/g, '')}"]`);
+  }, [focusField, scrollPreviewTo]);
 
   const setValue = useCallback((id: string, value: string | ItemRow[]) => {
     setEngine((prev) => (prev ? { ...prev, values: { ...prev.values, [id]: value } } : prev));
@@ -442,46 +459,110 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const currentSnapshot = engine ? snapshot(engine.values, engine.style) : '';
   const activeVersion = engine?.versions.find((v) => snapshot(v.values, v.style) === currentSnapshot) ?? null;
 
-  /** 지금 내용을 버전으로 저장. 같은 내용이 이미 있으면 그 버전을 쓴다 */
-  const ensureSaved = useCallback(
-    async (label = '내용 작성', quiet = false): Promise<string | null> => {
-      if (!engine || !tpl) return null;
-      const same = engine.versions.find((v) => snapshot(v.values, v.style) === snapshot(engine.values, engine.style));
-      if (same) return same.reportId;
-      if (!quiet) setSaving(true);
-      try {
-        const lastVersion = engine.versions.length ? engine.versions[engine.versions.length - 1].version : 0;
-        const res = await fetch('/api/engine', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-guest-id': getGuestId() },
-          body: JSON.stringify({
-            templateId: tpl.id,
-            values: engine.values,
-            style: engine.style,
-            sessionId: engine.sessionId || undefined,
-            version: lastVersion,
-            label,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || t.detail.saveFailed);
-        const entry: EngineVersion = { version: data.version, reportId: data.reportId, label: data.label, values: engine.values, style: engine.style };
-        setEngine((prev) => (prev ? { ...prev, sessionId: data.sessionId, versions: [...prev.versions, entry] } : prev));
-        return data.reportId as string;
-      } catch (e) {
-        if (!quiet) alert(e instanceof Error ? e.message : t.detail.saveFailed);
-        return null;
-      } finally {
-        if (!quiet) setSaving(false);
-      }
-    },
-    [engine, tpl, t]
-  );
+  /*
+   * 자동 저장. 입력이 잠시 멈추면 지금 버전의 입력값만 서버에 덮어쓴다(워드 파일은 받을 때 만든다).
+   * 받은 버전은 고정이라, 그 뒤에 고치면 다음 버전을 하나 만들어 거기에 이어서 저장한다.
+   */
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const engineRef = useRef(engine);
+  useEffect(() => {
+    engineRef.current = engine;
+  }, [engine]);
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
 
-  const handleSaveVersion = async () => {
-    // 저장 결과는 하단 바와 버튼(저장됨)에 바로 보이므로 따로 알리지 않는다
-    await ensureSaved();
-  };
+  const saveOnce = useCallback(async (): Promise<string | null> => {
+    const e = engineRef.current;
+    const tp = getTemplate(e?.templateId);
+    if (!e || !tp) return null;
+    const last = e.versions[e.versions.length - 1];
+    if (last && snapshot(last.values, last.style) === snapshot(e.values, e.style)) return last.reportId;
+    const headers = { 'Content-Type': 'application/json', 'x-guest-id': getGuestId() };
+    const body = { templateId: tp.id, values: e.values, style: e.style };
+    const same = (prev: EngineDoc | null) => !!prev && prev.templateId === e.templateId && (!e.sessionId || prev.sessionId === e.sessionId);
+    setSaveState('saving');
+    try {
+      let lockedLast = false;
+      if (last && !last.locked && e.sessionId) {
+        const res = await fetch('/api/engine', { method: 'PATCH', headers, body: JSON.stringify({ ...body, sessionId: e.sessionId, version: last.version }) });
+        if (res.ok) {
+          const data = await res.json();
+          const versions = e.versions.map((v) => (v.version === last.version ? { ...v, values: e.values, style: e.style } : v));
+          engineRef.current = { ...e, versions };
+          setEngine((prev) => (same(prev) ? { ...prev!, versions: prev!.versions.map((v) => (v.version === last.version ? { ...v, values: e.values, style: e.style } : v)) } : prev));
+          setSaveState('saved');
+          return data.reportId as string;
+        }
+        if (res.status !== 409) throw new Error('SAVE_FAILED');
+        lockedLast = true; // 그사이 받은 버전이 됐다
+      }
+      const res = await fetch('/api/engine', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ ...body, sessionId: e.sessionId || undefined, version: last?.version ?? 0, label: '내용 작성' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'SAVE_FAILED');
+      const entry: EngineVersion = { version: data.version, reportId: data.reportId, label: data.label, values: e.values, style: e.style };
+      const lockOld = (vs: EngineVersion[]) => vs.map((v) => (lockedLast && v.version === last?.version ? { ...v, locked: true } : v));
+      engineRef.current = { ...e, sessionId: data.sessionId, versions: [...lockOld(e.versions), entry] };
+      setEngine((prev) => (same(prev) ? { ...prev!, sessionId: data.sessionId, versions: [...lockOld(prev!.versions), entry] } : prev));
+      setSaveState('saved');
+      return data.reportId as string;
+    } catch {
+      setSaveState('error');
+      return null;
+    }
+  }, []);
+
+  /** 저장을 한 번에 하나씩 차례로 돌린다 */
+  const saveNow = useCallback((): Promise<string | null> => {
+    const p = saveChain.current.then(saveOnce, saveOnce);
+    saveChain.current = p.catch(() => null);
+    return p;
+  }, [saveOnce]);
+
+  const dirty = !!engine && engine.versions.length > 0 && !activeVersion;
+  const saveUi: 'saving' | 'saved' | 'error' | 'none' = !engine?.versions.length
+    ? 'none'
+    : saveState === 'error'
+      ? 'error'
+      : dirty || saveState === 'saving'
+        ? 'saving'
+        : 'saved';
+  const autoSaveText = !engine?.versions.length
+    ? t.detail.notSaved
+    : saveState === 'error'
+      ? t.detail.autoFailed
+      : dirty || saveState === 'saving'
+        ? t.detail.autoSaving
+        : t.detail.autoSaved;
+  useEffect(() => {
+    if (!dirty) return;
+    // 입력이 2초 멈추면 저장. 실패했으면 10초 뒤 다시
+    const timer = setTimeout(() => void saveNow(), saveState === 'error' ? 10_000 : 2_000);
+    return () => clearTimeout(timer);
+  }, [dirty, currentSnapshot, saveState, saveNow]);
+
+  // 창을 닫거나 다른 탭으로 갈 때 남은 변경을 보낸다(받지 않은 버전만, 크면 생략)
+  useEffect(() => {
+    const flush = () => {
+      const e = engineRef.current;
+      const last = e?.versions[e.versions.length - 1];
+      if (!e || !last || last.locked || !e.sessionId || snapshot(last.values, last.style) === snapshot(e.values, e.style)) return;
+      const payload = JSON.stringify({ templateId: e.templateId, values: e.values, style: e.style, sessionId: e.sessionId, version: last.version });
+      if (payload.length > 60_000) return;
+      void fetch('/api/engine', { method: 'PATCH', keepalive: true, headers: { 'Content-Type': 'application/json', 'x-guest-id': getGuestId() }, body: payload }).catch(() => {});
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, []);
 
   const chatMsgs = tpl && chat.tplId === tpl.id ? chat.msgs : [];
   const chatOpen = !!(tpl && engine);
@@ -590,6 +671,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         style: string | null;
         previewHtml: string | null;
         aiContent: unknown;
+        downloaded?: boolean;
       }>;
       if (!rows.length) return;
       const last = rows[rows.length - 1];
@@ -605,6 +687,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             label: r.label ?? `버전 ${r.version}`,
             values: ai?.values ?? {},
             style: (typeof ai?.style === 'string' ? ai.style : null) as StyleType | null,
+            locked: !!r.downloaded,
           }));
         setEngine({
           templateId: lastAi.templateId!,
@@ -692,8 +775,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     if (!navReady || state.currentStep !== 3 || !engine || engine.sessionId || engine.versions.length) return;
     if (autoSaveRef.current === engine.templateId) return;
     autoSaveRef.current = engine.templateId;
-    void ensureSaved('내용 작성', true);
-  }, [navReady, state.currentStep, engine, ensureSaved]);
+    void saveNow();
+  }, [navReady, state.currentStep, engine, saveNow]);
 
   useEffect(() => {
     if (!navReady) return;
@@ -707,7 +790,6 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   }, [desiredSearch, navReady]);
 
   // 뒤로/앞으로 가기: 주소를 읽어 화면을 맞춘다. 같은 문서면 입력값은 그대로 둔다
-  const engineRef = useRef(engine);
   const stateRef = useRef(state);
   useEffect(() => {
     engineRef.current = engine;
@@ -939,6 +1021,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         }
         if (!res.ok) throw new Error(data.error || t.detail.downloadFailed);
         triggerBlobDownload(data.signedUrl, data.filename);
+        // 받은 버전은 고정. 이후 고치면 다음 버전에 저장된다
+        setEngine((prev) => (prev ? { ...prev, versions: prev.versions.map((v) => (v.reportId === reportId ? { ...v, locked: true } : v)) } : prev));
         const remaining = typeof data.creditsRemaining === 'number' ? data.creditsRemaining : null;
         if (remaining !== null) setCredits(remaining);
         setDone((prev) => ({
@@ -969,8 +1053,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       }, 50);
       return;
     }
-    const id = await ensureSaved();
-    if (id) await requestDownload(id);
+    // 받기 전에 남은 변경을 먼저 저장한다. 파일은 서버가 그 내용으로 만든다
+    const id = await saveNow();
+    if (!id) {
+      alert(t.detail.saveFailed);
+      return;
+    }
+    await requestDownload(id);
   };
 
   const handleLegacyDownload = () => {
@@ -1044,13 +1133,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         </SubHeader>
         <DetailGrid>
           <PreviewColumn
-            status={
-              <>
-                <span>{t.detail.previewLive}</span>
-                <span>{activeVersion ? t.detail.savedVersion(activeVersion.version) : engine.versions.length ? t.detail.unsaved : t.detail.notSaved}</span>
-              </>
+            status={<span>{t.detail.previewLive}</span>}
+            statusRight={<SaveStatus state={saveUi} text={autoSaveText} />}
+            big={{ title: tplName, content: <DocSheet styles={sheet.css} html={sheet.html} /> }}
+            versions={
+              engine.versions.length > 1
+                ? engine.versions.map((v) => ({ key: String(v.version), label: `v${v.version}`, title: v.locked ? t.detail.lockedVersion(v.version) : t.detail.loadVersion(v.version) }))
+                : []
             }
-            versions={engine.versions.map((v) => ({ key: String(v.version), label: `v${v.version}`, title: t.detail.loadVersion(v.version) }))}
             activeKey={activeVersion ? String(activeVersion.version) : null}
             onSelectVersion={(key) => {
               const v = engine.versions.find((x) => String(x.version) === key);
@@ -1171,19 +1261,19 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
               />
             ) : (
               <ActionBar
-                title={`${t.detail.titleStyle(tplName, styleName(engine.style))}${activeVersion ? t.detail.titleSaved(activeVersion.version) : ''}`}
+                title={t.detail.titleStyle(tplName, styleName(engine.style))}
                 status={errorCount > 0 ? t.detail.requiredLeft(errorCount) : t.detail.ready}
                 tone={errorCount > 0 ? 'warning' : 'success'}
                 note={
                   <>
+                    <AutoSaveNote>
+                      <SaveStatus state={saveUi} text={autoSaveText} />
+                    </AutoSaveNote>
                     {warningCount > 0 && <>{t.detail.checks(warningCount)}</>}
                     <CreditNote loggedIn={!!user} credits={credits} />
                   </>
                 }
-                actions={[
-                  { label: saving ? t.detail.saving : activeVersion ? t.detail.saved : t.detail.save, onClick: handleSaveVersion, disabled: saving || !!activeVersion, icon: 'save', tone: 'normal' },
-                  { label: t.detail.download, onClick: handleEngineDownload, disabled: saving, icon: 'download' },
-                ]}
+                actions={[{ label: t.detail.download, onClick: handleEngineDownload, icon: 'download' }]}
               />
             )}
           </CenterCol>

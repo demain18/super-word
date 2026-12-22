@@ -15,7 +15,8 @@ interface SaveReportInput {
   title?: string | null;
   previewHtml?: string | null;
   aiContent?: unknown;
-  buffer: Buffer;
+  /** 없으면 파일은 올리지 않는다(엔진 문서는 받을 때 만든다) */
+  buffer?: Buffer;
   filename: string;
 }
 
@@ -68,6 +69,8 @@ export interface ProjectVersion {
   style: string | null;
   previewHtml: string | null;
   aiContent: unknown;
+  /** 한 번이라도 받은 버전(고정, 덮어쓰지 않는다) */
+  downloaded: boolean;
 }
 
 const REPORT_COLUMNS = `id, guest_id, session_id, version, storage_path, filename,
@@ -79,7 +82,7 @@ function toReportRow(r: Record<string, unknown>): ReportRow {
 
 export async function saveReport(input: SaveReportInput): Promise<ReportRow> {
   const storagePath = `${input.guestId}/${input.sessionId}/${input.filename}`;
-  await putObject(storagePath, input.buffer, DOCX_MIME);
+  if (input.buffer) await putObject(storagePath, input.buffer, DOCX_MIME);
 
   const { rows } = await getPool().query(
     `INSERT INTO reports (guest_id, session_id, version, report_type, style, label, title,
@@ -157,8 +160,9 @@ export async function getProjectVersions(
   sessionId: string
 ): Promise<ProjectVersion[]> {
   const { rows } = await getPool().query(
-    `SELECT id, version, label, report_type, style, preview_html, ai_content
-       FROM reports WHERE guest_id = $1 AND session_id = $2 ORDER BY version ASC`,
+    `SELECT r.id, r.version, r.label, r.report_type, r.style, r.preview_html, r.ai_content,
+            EXISTS (SELECT 1 FROM downloads d WHERE d.report_id = r.id) AS downloaded
+       FROM reports r WHERE r.guest_id = $1 AND r.session_id = $2 ORDER BY r.version ASC`,
     [guestId, sessionId]
   );
   return rows.map((r) => ({
@@ -169,7 +173,53 @@ export async function getProjectVersions(
     style: r.style ?? null,
     previewHtml: r.preview_html ?? null,
     aiContent: r.ai_content ?? null,
+    downloaded: !!r.downloaded,
   }));
+}
+
+/** 받은 적 있는 버전인지. 받은 버전은 내용을 고정한다 */
+export async function isVersionLocked(guestId: string, sessionId: string, version: number): Promise<boolean> {
+  const { rows } = await getPool().query(
+    `SELECT 1 FROM reports r JOIN downloads d ON d.report_id = r.id
+      WHERE r.guest_id = $1 AND r.session_id = $2 AND r.version = $3 LIMIT 1`,
+    [guestId, sessionId, version]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * 자동 저장: 입력값(ai_content)과 스타일만 덮어쓴다. 워드 파일은 받을 때 만든다.
+ * 받은 적 있는 버전이거나 없는 버전이면 null.
+ */
+export async function updateDraft(
+  guestId: string,
+  sessionId: string,
+  version: number,
+  input: { style: string | null; aiContent: unknown }
+): Promise<string | null> {
+  const { rows } = await getPool().query(
+    `UPDATE reports SET style = $4, ai_content = $5
+      WHERE guest_id = $1 AND session_id = $2 AND version = $3
+        AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.report_id = reports.id)
+      RETURNING id`,
+    [guestId, sessionId, version, input.style, JSON.stringify(input.aiContent)]
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** 엔진 문서면 저장된 입력값으로 워드 파일을 새로 만들어 올린다. 엔진 문서가 아니면 false */
+export async function writeEngineFile(
+  reportId: string,
+  render: (ai: { templateId: string; values: unknown; style: unknown }) => Promise<Buffer | null>
+): Promise<boolean> {
+  const { rows } = await getPool().query(`SELECT storage_path, ai_content FROM reports WHERE id = $1`, [reportId]);
+  const r = rows[0];
+  const ai = r?.ai_content as { engine?: number; templateId?: string; values?: unknown; style?: unknown } | null;
+  if (!r || !ai || ai.engine !== 1 || typeof ai.templateId !== 'string') return false;
+  const buffer = await render({ templateId: ai.templateId, values: ai.values ?? {}, style: ai.style ?? null });
+  if (!buffer) return false;
+  await putObject(r.storage_path, buffer, DOCX_MIME);
+  return true;
 }
 
 export async function findReportById(reportId: string): Promise<ReportRow | null> {

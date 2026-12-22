@@ -9,6 +9,9 @@ import { BIZ_SAMPLES } from './templates/biz';
 import { OPS_SAMPLES } from './templates/ops';
 import { ORG_SAMPLES } from './templates/org';
 import { TRADE_SAMPLES } from './templates/trade';
+import { KR2_SAMPLES } from './templates/kr2';
+import { US3_SAMPLES } from './templates/us3';
+import { JP3_SAMPLES } from './templates/jp3';
 
 /**
  * 카탈로그 썸네일과 "예시로 채우기"에 쓰는 예시 값. 실존 업체나 사람이 아닌 가상의 값이다.
@@ -25,6 +28,9 @@ export const SAMPLE_VALUES: Record<string, Values> = {
   ...OPS_SAMPLES,
   ...ORG_SAMPLES,
   ...TRADE_SAMPLES,
+  ...KR2_SAMPLES,
+  ...US3_SAMPLES,
+  ...JP3_SAMPLES,
   'employment-contract': {
     employer: '새벽솔루션', employerCeo: '박서준', employerBizNo: '220-81-62517', employerAddr: '서울특별시 마포구 월드컵로 12, 5층',
     employee: '이도윤', employeeBirth: '1996-04-18', employeeAddr: '서울특별시 은평구 통일로 684',

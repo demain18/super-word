@@ -6,8 +6,21 @@ import {
   recordDownload,
   deleteDownload,
   createSignedDownloadUrl,
+  writeEngineFile,
 } from '@/lib/reports';
+import { getTemplate } from '@/engine/templates';
+import { buildDoc } from '@/engine/build';
+import { renderDocxBuffer } from '@/engine/render-docx';
+import type { Values } from '@/engine/types';
+import type { StyleArg } from '@/engine/style';
 import { consumeCredit, getCreditsSummary, NoCreditsError } from '@/lib/passes';
+
+/** 저장된 입력값으로 워드 파일을 만든다 */
+async function renderEngine(ai: { templateId: string; values: unknown; style: unknown }): Promise<Buffer | null> {
+  const tpl = getTemplate(ai.templateId);
+  if (!tpl) return null;
+  return renderDocxBuffer(buildDoc(tpl, (ai.values ?? {}) as Values), { style: (ai.style ?? null) as StyleArg });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -43,7 +56,14 @@ export async function POST(req: NextRequest) {
           { status: 409 }
         );
       }
+      // 받는 기록을 먼저 남겨 이 버전을 고정한 뒤(자동 저장이 더는 못 덮어쓴다), 그 내용으로 파일을 만든다
       const downloadId = await recordDownload(user.id, reportId);
+      try {
+        await writeEngineFile(reportId, renderEngine);
+      } catch (e) {
+        await deleteDownload(downloadId).catch(() => {});
+        throw e;
+      }
       try {
         const result = await consumeCredit(user.id, { downloadId });
         creditsRemaining = result.remainingTotal;

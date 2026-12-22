@@ -172,6 +172,66 @@ const ResultsSub = styled.p`
   margin: 0 0 12px;
 `;
 
+/** 분야마다 은은한 바탕색과 표시 색 */
+const CAT_TONE: Record<CategoryId, { bg: string; dot: string }> = {
+  hr: { bg: '#EDF1F6', dot: '#4A6B8A' },
+  org: { bg: '#F1EFF6', dot: '#6B5E8E' },
+  ops: { bg: '#EDF4F0', dot: '#4F7A64' },
+  biz: { bg: '#F6F1E9', dot: '#A0703A' },
+  trade: { bg: '#EBF3F4', dot: '#2F7480' },
+  report: { bg: '#F6EEEE', dot: '#9A5454' },
+  work: { bg: '#F2F2EA', dot: '#76763F' },
+};
+
+const Section = styled.section`
+  & + & {
+    margin-top: 40px;
+  }
+`;
+
+const SectionHead = styled.div`
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 16px;
+  margin-bottom: 16px;
+  border-top: 1px solid ${c.borderGray};
+  h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 700;
+    color: ${c.textPrimary};
+  }
+  .n {
+    font-size: 14px;
+    font-weight: 400;
+    color: ${c.textSecondary};
+    font-variant-numeric: tabular-nums;
+  }
+  p {
+    flex: 1;
+    min-width: 200px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: ${c.textSecondary};
+  }
+`;
+
+const Dot = styled.span<{ $c: string; $size?: number }>`
+  flex: none;
+  display: inline-block;
+  width: ${({ $size }) => $size ?? 10}px;
+  height: ${({ $size }) => $size ?? 10}px;
+  border-radius: 3px;
+  background: ${({ $c }) => $c};
+`;
+
 const Grid = styled.ul`
   list-style: none;
   margin: 0;
@@ -190,13 +250,13 @@ const Card = styled.li`
   }
 `;
 
-const ThumbButton = styled.button`
+const ThumbButton = styled.button<{ $bg: string }>`
   position: relative;
   display: block;
   width: 100%;
   height: 260px;
   padding: 20px 32px 0;
-  background: #f3f4f4;
+  background: ${({ $bg }) => $bg};
   border: none;
   border-radius: 8px;
   overflow: hidden;
@@ -216,8 +276,18 @@ const ThumbPage = styled.div`
   pointer-events: none;
 `;
 
+/** 쪽수: 썸네일 오른쪽 아래에 작게 */
 const PageCount = styled.span`
-  flex: none;
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  height: 22px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid ${c.borderGray};
+  border-radius: 100px;
+  font-size: 12px;
+  line-height: 20px;
   color: ${c.textSecondary};
   font-variant-numeric: tabular-nums;
 `;
@@ -249,15 +319,6 @@ const CardBody = styled.div`
   display: flex;
   flex-direction: column;
   padding: 10px 2px 0;
-`;
-
-const Meta = styled.div`
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 16px;
-  color: ${c.textSecondary};
 `;
 
 const CardTitle = styled.button`
@@ -397,6 +458,43 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
   // 그 나라에 양식이 있는 분야만 보여 준다
   const cats = useMemo(() => CATEGORIES.filter((cat) => all.some((t) => t.category === cat.id)), [all]);
   const results = useMemo(() => searchTemplates(query, category, country, lang), [query, category, country, lang]);
+  // 전체 양식에서는 분야별로 묶어 보여 준다(분야 순서는 사이드바와 같다)
+  const grouped = useMemo(() => {
+    if (category !== 'all') return null;
+    const out = CATEGORIES.map((cat) => [cat.id, results.filter((tp) => tp.category === cat.id)] as const).filter(([, list]) => list.length > 0);
+    return out.length > 1 ? out : null;
+  }, [category, results]);
+
+  const renderCard = (tp: TemplateDef) => {
+          const x = tplText(tp, lang);
+          return (
+            <Card key={tp.id}>
+              <ThumbButton type="button" $bg={CAT_TONE[tp.category].bg} onClick={() => onOpen(tp.id)} aria-label={t.catalog.open(x.name)} tabIndex={-1}>
+                <ThumbPage className="thumb-page">
+                  <Thumb tpl={tp} onPages={handlePages} />
+                </ThumbPage>
+                {tp.risk === 'high' && (
+                  <Tag>
+                    <Icon name="scale" size={14} />
+                    {t.catalog.review}
+                  </Tag>
+                )}
+                {pages[tp.id] ? <PageCount title={t.catalog.pagesTitle}>{pages[tp.id]}p</PageCount> : null}
+              </ThumbButton>
+              <CardBody>
+                <CardTitle type="button" onClick={() => onOpen(tp.id)}>
+                  {x.name}
+                </CardTitle>
+                <Summary title={x.summary}>{x.summary}</Summary>
+                <CardAction>
+                  <Button variant="primary" size="sm" onClick={() => onOpen(tp.id)}>
+                    {t.catalog.start}
+                  </Button>
+                </CardAction>
+              </CardBody>
+            </Card>
+          );
+  };
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     for (const x of searchTemplates(query, 'all', country, lang)) m.set(x.category, (m.get(x.category) ?? 0) + 1);
@@ -513,41 +611,26 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
               </p>
             </Empty>
           ) : (
-            <Grid>
-              {results.map((tp) => {
-                const x = tplText(tp, lang);
-                return (
-                  <Card key={tp.id}>
-                    <ThumbButton type="button" onClick={() => onOpen(tp.id)} aria-label={t.catalog.open(x.name)} tabIndex={-1}>
-                      <ThumbPage className="thumb-page">
-                        <Thumb tpl={tp} onPages={handlePages} />
-                      </ThumbPage>
-                      {tp.risk === 'high' && (
-                        <Tag>
-                          <Icon name="scale" size={14} />
-                          {t.catalog.review}
-                        </Tag>
-                      )}
-                    </ThumbButton>
-                    <CardBody>
-                      <Meta>
-                        <span>{categoryLabel(tp.category, lang)}</span>
-                        {pages[tp.id] ? <PageCount title={t.catalog.pagesTitle}>{pages[tp.id]}p</PageCount> : null}
-                      </Meta>
-                      <CardTitle type="button" onClick={() => onOpen(tp.id)}>
-                        {x.name}
-                      </CardTitle>
-                      <Summary title={x.summary}>{x.summary}</Summary>
-                      <CardAction>
-                        <Button variant="primary" size="sm" onClick={() => onOpen(tp.id)}>
-                          {t.catalog.start}
-                        </Button>
-                      </CardAction>
-                    </CardBody>
-                  </Card>
-                );
-              })}
-            </Grid>
+            grouped ? (
+              grouped.map(([cat, list]) => (
+                <Section key={cat} aria-labelledby={`cat-${cat}`}>
+                  <SectionHead>
+                    <h3 id={`cat-${cat}`}>
+                      <Dot $c={CAT_TONE[cat].dot} />
+                      {categoryLabel(cat, lang)}
+                      <span className="n">{list.length}</span>
+                    </h3>
+                    <p>{t.catalog.catDesc[cat]}</p>
+                    <TextLink type="button" onClick={() => onCategory(cat)}>
+                      {t.catalog.catAll}
+                    </TextLink>
+                  </SectionHead>
+                  <Grid>{list.map(renderCard)}</Grid>
+                </Section>
+              ))
+            ) : (
+              <Grid>{results.map(renderCard)}</Grid>
+            )
           )}
         </ListArea>
       </Wrap>

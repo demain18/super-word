@@ -102,7 +102,7 @@ export const usEstimate: TemplateDef = {
       note(ctx, 'basis', 'This estimate is based on the scope described above. Changes in scope may change the price and will be agreed in writing before work proceeds.'),
       section('accept-h', 'Acceptance'),
       para(ctx, 'accept', 'By signing below, {{toName|the customer}} accepts this estimate and authorizes {{fromName|us}} to proceed under the terms above.'),
-      signature(ctx, null, [{ title: 'ACCEPTED BY', lines: [['Name', 'toName'], ['Signature', ''], ['Date', '']] }]),
+      signature(ctx, null, [{ title: 'ACCEPTED BY', lines: [['Name', 'toName'], ['Date', '']] }]),
     ];
   },
   validate(v) {
@@ -296,7 +296,7 @@ export const usOfferLetter: TemplateDef = {
       para(ctx, 'sincerely', 'Sincerely,'),
       signature(ctx, null, [
         { title: 'COMPANY', lines: [['Company', 'company'], ['Name, Title', 'signer'], ['Date', 'date']] },
-        { title: 'ACCEPTED', lines: [['Name', 'candidate'], ['Signature', ''], ['Date', '']] },
+        { title: 'ACCEPTED', lines: [['Name', 'candidate'], ['Date', '']] },
       ]),
     ];
   },
@@ -389,7 +389,7 @@ export const usContractor: TemplateDef = {
       ...art('General', 'This Agreement is the entire agreement of the parties on its subject. It may be changed only in a signed writing, may be signed electronically and in counterparts, and may not be assigned by Contractor without Client\'s consent.'),
       signature(ctx, null, [
         { title: 'CLIENT', lines: [['Company', 'client'], ['Name, Title', 'clientSigner'], ['Date', 'effective']] },
-        { title: 'CONTRACTOR', lines: [['Name', 'contractor'], ['Signature', ''], ['Date', 'effective']] },
+        { title: 'CONTRACTOR', lines: [['Name', 'contractor'], ['Date', 'effective']] },
       ]),
     ];
   },
@@ -458,8 +458,8 @@ export const usExpenseReport: TemplateDef = {
       note(ctx, 'receipts', 'Attach itemized receipts for all lodging and for any expense of $75 or more. Submit this report within 60 days of incurring the expenses.'),
       para(ctx, 'cert', 'I certify that these expenses were incurred for business purposes and have not been reimbursed from any other source.'),
       signature(ctx, null, [
-        { title: 'EMPLOYEE', lines: [['Name', 'employee'], ['Signature', ''], ['Date', '']] },
-        { title: 'APPROVED BY', lines: [['Name, Title', 'approver'], ['Signature', ''], ['Date', '']] },
+        { title: 'EMPLOYEE', lines: [['Name', 'employee'], ['Date', '']] },
+        { title: 'APPROVED BY', lines: [['Name, Title', 'approver'], ['Date', '']] },
       ]),
     ];
   },
@@ -521,8 +521,8 @@ export const usTimesheet: TemplateDef = {
       note(ctx, 'ot', 'Overtime is paid at one and a half times the regular rate for hours worked over 40 in a workweek. Some states also require daily overtime.'),
       para(ctx, 'cert', 'I certify that the hours above are a true and complete record of the time I worked this week.'),
       signature(ctx, null, [
-        { title: 'EMPLOYEE', lines: [['Name', 'employee'], ['Signature', ''], ['Date', '']] },
-        { title: 'SUPERVISOR', lines: [['Name', 'manager'], ['Signature', ''], ['Date', '']] },
+        { title: 'EMPLOYEE', lines: [['Name', 'employee'], ['Date', '']] },
+        { title: 'SUPERVISOR', lines: [['Name', 'manager'], ['Date', '']] },
       ]),
     ];
   },
@@ -546,6 +546,7 @@ export const usTimesheet: TemplateDef = {
 
 export const usProposal: TemplateDef = {
   id: 'us-project-proposal',
+  retired: true,
   name: 'Project Proposal',
   category: 'biz',
   country: 'US',
@@ -607,6 +608,7 @@ export const usProposal: TemplateDef = {
 
 export const usHandover: TemplateDef = {
   id: 'us-handover',
+  retired: true,
   name: 'Role Handover',
   category: 'ops',
   country: 'US',
@@ -647,8 +649,8 @@ export const usHandover: TemplateDef = {
       ...opt(ctx, 'issues', () => [section('issues-h', ctx.has('docs') ? '6. Known issues' : '5. Known issues'), lines(ctx, 'issues', 'issues')]),
       note(ctx, 'pw', 'Do not write passwords in this document. Share credentials through the company password manager.'),
       signature(ctx, 'date', [
-        { title: 'HANDED OVER BY', lines: [['Name', 'fromPerson'], ['Signature', '']] },
-        { title: 'RECEIVED BY', lines: [['Name', 'toPerson'], ['Signature', '']] },
+        { title: 'HANDED OVER BY', lines: [['Name', 'fromPerson']] },
+        { title: 'RECEIVED BY', lines: [['Name', 'toPerson']] },
       ]),
     ];
   },
@@ -761,8 +763,8 @@ export const usIncidentReport: TemplateDef = {
         ? [note(ctx, 'osha', 'Record work-related injuries on the OSHA 300 log within 7 calendar days. Report a fatality to OSHA within 8 hours, and an in-patient hospitalization, amputation or loss of an eye within 24 hours.')]
         : []),
       signature(ctx, null, [
-        { title: 'REPORTED BY', lines: [['Name', 'reportedBy'], ['Signature', ''], ['Date', 'reportDate']] },
-        { title: 'REVIEWED BY', lines: [['Name, Title', ''], ['Signature', ''], ['Date', '']] },
+        { title: 'REPORTED BY', lines: [['Name', 'reportedBy'], ['Date', 'reportDate']] },
+        { title: 'REVIEWED BY', lines: [['Name, Title', ''], ['Date', '']] },
       ]),
     ];
   },

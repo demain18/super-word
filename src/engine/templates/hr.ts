@@ -862,6 +862,7 @@ const FIRST_WEEK: Array<[string, string, string]> = [
 
 export const handbook: TemplateDef = {
   id: 'employee-handbook',
+  retired: true,
   name: '직원 핸드북',
   category: 'hr',
   summary: '환영 인사, 회사와 핵심가치, 일하는 방식, 휴가와 복리후생, 보안, 행동 기준, 첫 주 일정까지 담은 온보딩 안내서',

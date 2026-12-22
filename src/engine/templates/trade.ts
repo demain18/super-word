@@ -502,7 +502,7 @@ export const serviceContract: TemplateDef = {
 
 export const powerOfAttorney: TemplateDef = {
   id: 'power-of-attorney',
-  name: '업무위임장',
+  name: '위임장',
   category: 'trade',
   summary: '대리인에게 관공서 제출, 서류 발급 같은 업무를 맡길 때 쓰는 위임장. 위임 범위와 기간을 분명히',
   about: [

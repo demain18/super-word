@@ -86,6 +86,24 @@ const Grid = styled.div`
   }
 `;
 
+const ClearRow = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  margin: -8px 0 8px;
+  button {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: ${c.textLink};
+    cursor: pointer;
+  }
+  button:hover {
+    text-decoration: underline;
+  }
+`;
+
 const Lead = styled.p`
   margin: 0 0 16px;
   font-size: 13px;
@@ -210,6 +228,8 @@ export default function CompanyDialog({ open, onClose, onSave }: { open: boolean
     }
   };
 
+  const hasAny = Object.values(co).some((v) => typeof v === 'string' && v.trim() !== '');
+
   const reset = () => {
     saveCompany(null);
     setCo(EMPTY_COMPANY);
@@ -229,6 +249,13 @@ export default function CompanyDialog({ open, onClose, onSave }: { open: boolean
     <Modal open={open} title={ct.title} onClose={onClose} width={560}>
       <ModalBody>
         <Lead>{ct.lead}</Lead>
+        {hasAny && (
+          <ClearRow>
+            <button type="button" onClick={() => { setCo(EMPTY_COMPANY); setErr(''); }}>
+              {ct.clearAll}
+            </button>
+          </ClearRow>
+        )}
         <Grid>
           {FIELDS.map(([key, wide]) => (
             <div key={key} className={wide ? 'wide' : undefined}>

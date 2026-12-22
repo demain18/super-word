@@ -209,6 +209,7 @@ export const proposal: TemplateDef = {
 
 export const projectCharter: TemplateDef = {
   id: 'project-charter',
+  retired: true,
   name: '프로젝트 헌장',
   category: 'biz',
   summary: '배경, 목표, 포함과 제외 범위, 성공 기준, 예산, 마일스톤, 이해관계자, PM 권한을 승인받는 착수 문서',
@@ -410,6 +411,7 @@ const scoreOf = (r: ItemRow) => {
 
 export const riskRegister: TemplateDef = {
   id: 'risk-register',
+  retired: true,
   name: '위험관리대장',
   category: 'biz',
   summary: '발생 가능성과 영향도(1~5)를 곱해 위험 점수와 등급을 매기고, 평가 기준표와 등급별 현황, 대응 원칙까지 갖춘 대장',

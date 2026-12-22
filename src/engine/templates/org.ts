@@ -238,6 +238,7 @@ const money = (s: string) => {
 
 export const approvalAuthority: TemplateDef = {
   id: 'approval-authority',
+  retired: true,
   name: '결재권한표',
   category: 'org',
   summary: '용어 정의, 전결, 대결, 후결 원칙과 안건, 금액 구간별 결재권자 표를 갖춘 위임전결 규정',

@@ -153,6 +153,13 @@ function block(b: Block, L: LocalePack, brand?: DocBrand): string {
   }
 }
 
+/** 워터마크 한 장: 대문자로 자간을 넓힌 작은 글자를 엇갈려 두 번 찍어, 바둑판처럼 반복되지 않게 */
+function wmSvg(text: string): string {
+  const t = text.replace(/[<>&'"]/g, '').toUpperCase();
+  const font = `font-family='Segoe UI,Helvetica Neue,Arial,sans-serif' font-size='13' font-weight='600' letter-spacing='4' fill='rgba(15,17,17,0.075)'`;
+  return `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='260'><g transform='rotate(-24 180 130)' text-anchor='middle' ${font}><text x='90' y='70'>${t}</text><text x='270' y='200'>${t}</text></g></svg>`;
+}
+
 function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack = localePack('ko'), layout: DocLayout = 'standard'): string {
   const k = lookOf(s, layout);
   const accent = dark(s.titleColor) ? '333333' : s.titleColor;
@@ -181,7 +188,7 @@ ${k.grid === 'open' ? `.page th,.page td{border-left:none;border-right:none}.pag
 ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transparent;color:#555;font-weight:400}` : ''}`;
   const wm = watermark
     ? `.page::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml;utf8,${encodeURIComponent(
-        `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='220'><text x='50%' y='50%' text-anchor='middle' dominant-baseline='middle' transform='rotate(-30 160 110)' font-family='sans-serif' font-size='22' fill='rgba(0,0,0,0.10)'>${watermark.replace(/[<>&'"]/g, '')}</text></svg>`
+        wmSvg(watermark)
       )}");background-repeat:repeat;}`
     : '';
   return `

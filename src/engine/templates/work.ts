@@ -32,6 +32,7 @@ const label = (ctx: Ctx, id: string): Inline[] => [ctx.v(id)];
 
 export const fieldWork: TemplateDef = {
   id: 'field-work',
+  retired: true,
   name: '외근 보고서',
   category: 'work',
   summary: '외근 시간, 방문처별 만난 사람과 목적, 결과, 후속 조치, 교통비까지 한 장에 정리하는 보고서',
@@ -240,7 +241,7 @@ export const meetingMinutes: TemplateDef = {
 
 export const weeklyReport: TemplateDef = {
   id: 'weekly-monthly',
-  name: '주간/월간 업무보고서',
+  name: '업무보고서(주간, 월간)',
   category: 'work',
   summary: '핵심 요약, 진척 현황 숫자, 업무별 실적과 다음 계획, 이슈 대응까지 한 장에 정리하는 정기 보고서',
   about: [

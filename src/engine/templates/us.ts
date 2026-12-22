@@ -215,6 +215,7 @@ const STATUS: Array<[string, string]> = [
 
 export const usWeeklyReport: TemplateDef = {
   id: 'us-weekly-report',
+  retired: true,
   name: 'Weekly Status Report',
   category: 'work',
   country: 'US',

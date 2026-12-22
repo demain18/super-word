@@ -284,6 +284,7 @@ const CYCLES: Array<[string, string]> = [
 
 export const assetPolicy: TemplateDef = {
   id: 'asset-policy',
+  retired: true,
   name: '자산관리 규정',
   category: 'ops',
   summary: '자산 등록 기준, 관리 책임, 대여와 반납, 정기 실사, 분실과 처분 절차에 자산 대장까지 붙인 규정',
@@ -368,6 +369,7 @@ const DATA_CLASSES: Array<[string, string, string]> = [
 
 export const securityPolicy: TemplateDef = {
   id: 'security-policy',
+  retired: true,
   name: '정보보안 정책',
   category: 'ops',
   summary: '계정, 비밀번호, 접근 권한, 단말기, 정보 분류와 반출, 개인정보, 보안 사고 대응, 교육까지 담은 보안 기본 정책',

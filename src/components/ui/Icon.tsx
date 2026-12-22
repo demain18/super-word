@@ -37,6 +37,7 @@ import {
   TrendingUp,
   X,
   type LucideIcon,
+  Maximize2,
 } from 'lucide-react';
 
 const ICONS = {
@@ -73,6 +74,7 @@ const ICONS = {
   undo: Undo2,
   globe: Globe,
   lock: Lock,
+  expand: Maximize2,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

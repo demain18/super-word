@@ -190,6 +190,11 @@ export interface TemplateDef {
   /** 화면 언어별 이름과 설명. 없는 언어는 기본(name, summary, about)을 쓴다 */
   text?: Partial<Record<Locale, { name?: string; summary?: string; about?: string[] }>>;
   fields: FieldDef[];
+  /**
+   * 카탈로그에서 내린 양식. 이미 만든 문서는 계속 열리고 받을 수 있지만 새로 고를 수는 없다.
+   * 지우지 않고 내리는 이유와 기준은 docs/TEMPLATES.md
+   */
+  retired?: boolean;
   /** 문서 모양. 없으면 서명 당사자 수와 분야로 정한다 */
   layout?: DocLayout;
   /** 회사 정보를 넣을 칸. 없으면 흔한 칸 이름(employer, sup..., company)으로 찾는다 */

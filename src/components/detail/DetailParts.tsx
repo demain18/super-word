@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import styled from '@emotion/styled';
+import { keyframes } from '@emotion/react';
+import Modal from '@/components/ui/Modal';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import Icon from '@/components/ui/Icon';
@@ -140,6 +142,79 @@ const ViewerBody = styled.div`
   background: #E3E6E6;
 `;
 
+const ExpandBtn = styled.button`
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid ${c.borderGray};
+  border-radius: 6px;
+  background: ${c.white};
+  font-size: 12px;
+  color: ${c.textPrimary};
+  cursor: pointer;
+  &:hover {
+    background: #F7FAFA;
+  }
+  &:focus-visible {
+    outline: 2px solid #888c8c;
+    outline-offset: 1px;
+  }
+`;
+
+const BarRight = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+`;
+
+/** 크게 보기 모달 본문: 회색 바탕에 문서를 크게 */
+const BigBody = styled.div`
+  height: min(86vh, 1200px);
+  overflow: auto;
+  background: #E3E6E6;
+  padding: 24px;
+`;
+
+const spin = keyframes`
+  to { transform: rotate(360deg); }
+`;
+
+const Spinner = styled.span`
+  flex: none;
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0.7;
+  animation: ${spin} 0.8s linear infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 2.4s;
+  }
+`;
+
+const SaveWrap = styled.span<{ $tone: 'muted' | 'error' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: ${({ $tone }) => ($tone === 'error' ? '#B12704' : 'inherit')};
+`;
+
+/** 자동 저장 상태: 저장 중이면 도는 표시 */
+export function SaveStatus({ state, text }: { state: 'saving' | 'saved' | 'error' | 'none'; text: string }) {
+  return (
+    <SaveWrap $tone={state === 'error' ? 'error' : 'muted'} role="status" aria-live="polite">
+      {state === 'saving' && <Spinner aria-hidden />}
+      {state === 'saved' && <Icon name="check" size={13} />}
+      {text}
+    </SaveWrap>
+  );
+}
+
 export interface AltVersion {
   key: string;
   label: string;
@@ -153,6 +228,8 @@ export function PreviewColumn({
   activeKey,
   onSelectVersion,
   overlay,
+  big,
+  statusRight,
 }: {
   children: ReactNode;
   status: ReactNode;
@@ -160,8 +237,13 @@ export function PreviewColumn({
   activeKey?: string | null;
   onSelectVersion?: (key: string) => void;
   overlay?: ReactNode;
+  /** 크게 보기 모달에 띄울 내용. 있으면 머리띠에 크게 보기 버튼이 생긴다 */
+  big?: { title: string; content: ReactNode };
+  /** 머리띠 오른쪽(크게 보기 버튼 앞)에 둘 상태 */
+  statusRight?: ReactNode;
 }) {
   const { t } = useI18n();
+  const [bigOpen, setBigOpen] = useState(false);
   return (
     <LeftCol>
       {versions.length > 0 && (
@@ -183,10 +265,28 @@ export function PreviewColumn({
         </AltStrip>
       )}
       <Viewer>
-        <ViewerBar>{status}</ViewerBar>
+        <ViewerBar>
+          {status}
+          {(big || statusRight) && (
+            <BarRight>
+              {statusRight}
+              {big && (
+                <ExpandBtn type="button" onClick={() => setBigOpen(true)}>
+                  <Icon name="expand" size={13} />
+                  {t.detail.bigView}
+                </ExpandBtn>
+              )}
+            </BarRight>
+          )}
+        </ViewerBar>
         <ViewerBody>{children}</ViewerBody>
         {overlay}
       </Viewer>
+      {big && (
+        <Modal open={bigOpen} title={big.title} onClose={() => setBigOpen(false)} width={1080}>
+          <BigBody>{big.content}</BigBody>
+        </Modal>
+      )}
     </LeftCol>
   );
 }

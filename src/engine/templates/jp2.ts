@@ -318,6 +318,7 @@ export const jpShimatsusho: TemplateDef = {
 
 export const jpTripReport: TemplateDef = {
   id: 'jp-trip-report',
+  retired: true,
   name: '出張報告書',
   category: 'work',
   country: 'JP',

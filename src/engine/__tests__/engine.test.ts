@@ -6,6 +6,8 @@ import { validateDoc, hasErrors } from '../validate';
 import { renderHtml } from '../render-html';
 import { renderDocxBuffer } from '../render-docx';
 import { totals } from '../templates/kit';
+import { SAMPLE_VALUES } from '../samples';
+import { payroll, statementTotals, tenure } from '../templates/kr2';
 
 describe('format', () => {
   it('한글 금액', () => {
@@ -45,8 +47,8 @@ describe('totals', () => {
 });
 
 describe('카탈로그', () => {
-  it('한국 35종, 미국 15종, 일본 15종, id 중복 없음', () => {
-    expect(templatesOf('KR').length).toBe(35);
+  it('한국 41종, 미국 15종, 일본 15종, id 중복 없음', () => {
+    expect(templatesOf('KR').length).toBe(41);
     expect(templatesOf('US').length).toBe(15);
     expect(templatesOf('JP').length).toBe(15);
     expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(TEMPLATES.length);
@@ -60,6 +62,44 @@ describe('카탈로그', () => {
     expect(buf.length).toBeGreaterThan(1000);
     // 필수값 누락은 오류로 잡힌다
     if (t.fields.some((f) => f.required)) expect(hasErrors(validateDoc(t, {}))).toBe(true);
+  });
+});
+
+describe('스타일 4종', () => {
+  const STYLES = [null, 'corporate', 'global-startup', 'government'] as const;
+  it.each(TEMPLATES.map((t) => [t.id, t] as const))('%s: 예시 값으로 네 스타일 모두 렌더된다', (_id, t) => {
+    const doc = buildDoc(t, SAMPLE_VALUES[t.id] ?? {});
+    const ids = doc.blocks.map((b) => b.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const st of STYLES) expect(renderHtml(doc, { style: st })).toContain('<div class="page l-');
+  });
+  it('고를 수 있는 양식은 모두 예시 값이 있다', () => {
+    for (const c of ['KR', 'US', 'JP'] as const) for (const t of templatesOf(c)) expect(SAMPLE_VALUES[t.id], t.id).toBeTruthy();
+  });
+  it('내린 양식도 id로 열린다', () => {
+    expect(getTemplate('employee-handbook')?.retired).toBe(true);
+    expect(templatesOf('KR').some((t) => t.id === 'employee-handbook')).toBe(false);
+  });
+});
+
+describe('새 양식 계산', () => {
+  it('급여명세서: 4대보험 자동 계산과 실지급액', () => {
+    const p = payroll({ earnings: [{ name: '기본급', amount: '3000000' }, { name: '식대', amount: '200000' }], nontax: '200000', incomeTax: '84850' });
+    expect(p.gross).toBe(3200000);
+    expect(p.pension).toBe(142500);
+    expect(p.health).toBe(107850);
+    expect(p.care).toBe(14170);
+    expect(p.employment).toBe(27000);
+    expect(p.localTax).toBe(8480);
+    expect(p.net).toBe(3200000 - (142500 + 107850 + 14170 + 27000 + 84850 + 8480));
+  });
+  it('거래명세서: 줄마다 세액 버림', () => {
+    const t = statementTotals([{ qty: '3', price: '3333' }, { qty: '1', price: '1005' }], 'separate');
+    expect(t).toEqual({ supply: 11004, tax: 999 + 100, total: 11004 + 1099 });
+  });
+  it('근속 기간', () => {
+    expect(tenure('2023-03-02', '2026-12-22')).toBe('3년 9개월');
+    expect(tenure('2026-12-01', '2026-12-22')).toBe('1개월 미만');
   });
 });
 

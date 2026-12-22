@@ -6,6 +6,9 @@ import { BIZ } from './biz';
 import { TRADE } from './trade';
 import { REPORT } from './report';
 import { WORK } from './work';
+import { KR2 } from './kr2';
+import { US3 } from './us3';
+import { JP3 } from './jp3';
 import { US } from './us';
 import { US2 } from './us2';
 import { JP2 } from './jp2';
@@ -30,12 +33,13 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'work', label: '업무 보고서', names: { ko: '업무 보고서', en: 'Work reports', ja: '業務報告' } },
 ];
 
-export const TEMPLATES: TemplateDef[] = [...HR, ...ORG, ...OPS, ...BIZ, ...TRADE, ...REPORT, ...WORK, ...US, ...US2, ...JP, ...JP2];
+/** 내린 양식(retired)까지 모두. 저장된 문서를 열 때 쓴다 */
+export const TEMPLATES: TemplateDef[] = [...HR, ...ORG, ...OPS, ...BIZ, ...TRADE, ...REPORT, ...WORK, ...KR2, ...US, ...US2, ...US3, ...JP, ...JP2, ...JP3];
 
 export const countryOf = (t: TemplateDef): Country => t.country ?? 'KR';
 
-/** 한 국가의 양식 */
-export const templatesOf = (country: Country): TemplateDef[] => TEMPLATES.filter((t) => countryOf(t) === country);
+/** 한 국가에서 지금 고를 수 있는 양식(내린 양식 제외) */
+export const templatesOf = (country: Country): TemplateDef[] => TEMPLATES.filter((t) => !t.retired && countryOf(t) === country);
 
 const BY_ID = new Map(TEMPLATES.map((t) => [t.id, t]));
 
@@ -61,7 +65,7 @@ export function tplText(t: TemplateDef, lang: Locale = 'ko'): { name: string; su
 export function searchTemplates(query: string, category: CategoryId | 'all' = 'all', country: Country = 'KR', lang: Locale = 'ko'): TemplateDef[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return TEMPLATES.filter((t) => {
-    if (countryOf(t) !== country) return false;
+    if (t.retired || countryOf(t) !== country) return false;
     if (category !== 'all' && t.category !== category) return false;
     if (!words.length) return true;
     const x = tplText(t, lang);

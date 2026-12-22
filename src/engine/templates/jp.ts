@@ -325,6 +325,7 @@ export const jpMeetingMinutes: TemplateDef = {
 
 export const jpWeeklyReport: TemplateDef = {
   id: 'jp-weekly-report',
+  retired: true,
   name: '週報',
   category: 'work',
   country: 'JP',
@@ -390,6 +391,7 @@ export const jpWeeklyReport: TemplateDef = {
 
 export const jpNda: TemplateDef = {
   id: 'jp-nda',
+  retired: true,
   name: '秘密保持契約書',
   category: 'hr',
   country: 'JP',
