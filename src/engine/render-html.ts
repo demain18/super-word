@@ -1,5 +1,6 @@
 import type { Align, Block, DocModel, Inline, KvRow } from './types';
 import { resolveStyle, type DocStyle, type StyleArg } from './style';
+import { fontFor, localePack, type LocalePack } from './locale';
 
 /**
  * 문서 모델 → A4 미리보기 HTML(완결된 문서 문자열). 브라우저에서 바로 돌린다.
@@ -65,7 +66,7 @@ function kvTable(rows: KvRow[], cols: 1 | 2, cls = 'kv'): string {
   return `<table class="${cls}">${colgroup}${trs.join('')}</table>`;
 }
 
-function block(b: Block): string {
+function block(b: Block, L: LocalePack): string {
   const id = ` data-block="${esc(b.id)}"`;
   switch (b.type) {
     case 'title':
@@ -113,7 +114,7 @@ function block(b: Block): string {
       return `<table class="grid"${id}><colgroup>${cols}</colgroup><thead>${head}</thead><tbody>${rows}${foot}</tbody></table>`;
     }
     case 'approval': {
-      const head = `<tr><th rowspan="2" class="ap-side">결<br>재</th>${b.roles.map((r) => `<th>${esc(r)}</th>`).join('')}</tr>`;
+      const head = `<tr><th rowspan="2" class="ap-side">${esc(L.approvalSide).replace(/\n/g, '<br>')}</th>${b.roles.map((r) => `<th>${esc(r)}</th>`).join('')}</tr>`;
       const sign = `<tr>${b.roles.map(() => '<td class="ap-sign"></td>').join('')}</tr>`;
       return `<table class="approval"${id}>${head}${sign}</table>`;
     }
@@ -124,7 +125,7 @@ function block(b: Block): string {
           (p) =>
             `<div class="party"><div class="party-title">${esc(p.title)}</div>${p.lines
               .map((l) => `<div class="party-line"><span class="pl">${esc(l.label)}</span><span class="pv">${inlines(l.value)}</span></div>`)
-              .join('')}<div class="party-line"><span class="pl">서명</span><span class="pv seal">(인)</span></div></div>`
+              .join('')}<div class="party-line"><span class="pl">${esc(L.signLabel)}</span><span class="pv seal">${L.seal ? esc(L.seal) : ''}</span></div></div>`
         )
         .join('');
       return `<div class="signature"${id}>${date}<div class="parties">${parties}</div></div>`;
@@ -132,7 +133,7 @@ function block(b: Block): string {
   }
 }
 
-function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean): string {
+function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack = localePack('ko')): string {
   const wm = watermark
     ? `.page::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:url("data:image/svg+xml;utf8,${encodeURIComponent(
         `<svg xmlns='http://www.w3.org/2000/svg' width='320' height='220'><text x='50%' y='50%' text-anchor='middle' dominant-baseline='middle' transform='rotate(-30 160 110)' font-family='sans-serif' font-size='22' fill='rgba(0,0,0,0.10)'>${watermark.replace(/[<>&'"]/g, '')}</text></svg>`
@@ -141,7 +142,7 @@ function css(s: DocStyle, watermark: string | undefined, root: string, guides: b
   return `
 :where(${root} *){margin:0;padding:0;box-sizing:border-box}
 ${root}{background:#e9ebee;display:flex;justify-content:center;padding:16px}
-.page{position:relative;flex:none;width:210mm;min-height:297mm;background:#fff;padding:25.4mm 22mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}','Malgun Gothic','맑은 고딕',sans-serif;font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.page{position:relative;flex:none;width:210mm;min-height:297mm;background:#fff;padding:25.4mm 22mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
 .title{text-align:center;font-size:${pt(s.titlePt)};color:#${s.titleColor};font-weight:700;letter-spacing:.2em;margin:0 0 8mm}
 .heading{font-size:${pt(s.headingPt)};color:#${s.headingColor};font-weight:700;margin:7mm 0 3mm;break-after:avoid}
 .heading.h1{text-align:center;font-size:${pt(s.headingPt + 1)};letter-spacing:.08em;margin:10mm 0 4mm;padding-bottom:2mm;border-bottom:1px solid #${s.borderColor}}
@@ -182,20 +183,24 @@ ${wm}`;
 
 /** 화면에 바로 꽂는 조각(그림자 DOM용). root 선택자 아래에 .page 하나가 들어간다 */
 export function renderHtmlParts(doc: DocModel, opts: HtmlOptions & { root?: string } = {}): { css: string; html: string } {
-  const s = resolveStyle(opts.style);
-  const body = doc.blocks.map(block).join('\n');
+  const L = localePack(doc.locale);
+  const base = resolveStyle(opts.style);
+  const s = { ...base, font: fontFor(base.font, L) };
+  const body = doc.blocks.map((b) => block(b, L)).join('\n');
   return {
-    css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides),
+    css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L),
     html: `<div class="page" data-template="${esc(doc.templateId)}">\n${body}\n</div>`,
   };
 }
 
 export function renderHtml(doc: DocModel, opts: HtmlOptions = {}): string {
-  const s = resolveStyle(opts.style);
-  const body = doc.blocks.map(block).join('\n');
-  const styles = css(s, opts.watermark, 'body', !!opts.pageGuides);
+  const L = localePack(doc.locale);
+  const base = resolveStyle(opts.style);
+  const s = { ...base, font: fontFor(base.font, L) };
+  const body = doc.blocks.map((b) => block(b, L)).join('\n');
+  const styles = css(s, opts.watermark, 'body', !!opts.pageGuides, L);
   return `<!DOCTYPE html>
-<html lang="ko">
+<html lang="${L.lang}">
 <head>
 <meta charset="utf-8">
 <title>${esc(doc.title)}</title>

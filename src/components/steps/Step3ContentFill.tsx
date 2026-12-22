@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import { useState, useRef, useEffect } from 'react';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
@@ -118,6 +119,8 @@ export default function Step3ContentFill({
     }
   }, [messages, isLoading]);
 
+  const { t } = useI18n();
+  const L = t.legacy;
   const handleSend = () => {
     if (input.trim() && !isLoading) {
       onSendMessage(input.trim());
@@ -136,19 +139,16 @@ export default function Step3ContentFill({
     <Container>
       <div>
         <BackLink onClick={onBack} disabled={isLoading}>
-          양식 스타일
+          {L.back2}
         </BackLink>
-        <PanelTitle>내용 작성</PanelTitle>
-        <PanelSubtitle>
-          이름, 부서, 날짜, 주요 내용을 적으면 양식에 맞게 채워 드려요. 몇 번이든 고쳐 달라고 할 수
-          있어요.
-        </PanelSubtitle>
+        <PanelTitle>{L.writeTitle}</PanelTitle>
+        <PanelSubtitle>{L.writeSub}</PanelSubtitle>
       </div>
 
       <ChatArea ref={chatRef} aria-live="polite">
         <Bubble $role="assistant">
           <Sender>SuperWord</Sender>
-          양식에 들어갈 내용을 알려 주세요. 한 번에 다 적지 않아도 괜찮아요.
+          {L.writeGreeting}
         </Bubble>
         {messages.map((msg, i) => (
           <Bubble key={i} $role={msg.role}>
@@ -156,13 +156,13 @@ export default function Step3ContentFill({
             {msg.content}
           </Bubble>
         ))}
-        {isLoading && <Working>양식에 반영하는 중</Working>}
+        {isLoading && <Working>{L.working}</Working>}
       </ChatArea>
 
       <InputArea>
         <MessageInput
-          aria-label="내용 입력"
-          placeholder="예: 김철수, 영업팀, 4월 15일 거래처 방문"
+          aria-label={L.inputLabel}
+          placeholder={L.inputPh}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -172,17 +172,17 @@ export default function Step3ContentFill({
           variant="normal"
           onClick={handleSend}
           disabled={!input.trim() || isLoading}
-          aria-label="보내기"
+          aria-label={t.common.send}
         >
           <Icon name="send" size={14} />
-          보내기
+          {t.common.send}
         </Button>
       </InputArea>
 
       <ActionArea>
         <Button variant="buy" fullWidth size="lg" onClick={onDownload} disabled={isLoading}>
           <Icon name="download" size={16} />
-          완료하고 다운로드
+          {L.finish}
         </Button>
       </ActionArea>
     </Container>

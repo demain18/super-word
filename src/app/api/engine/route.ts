@@ -24,7 +24,9 @@ function cleanValues(raw: unknown): Values {
       out[k] = v.slice(0, 200).map((row) => {
         const r: Record<string, string> = {};
         if (row && typeof row === 'object') {
-          for (const [ck, cv] of Object.entries(row as Record<string, unknown>)) r[ck] = String(cv ?? '').slice(0, 1000);
+          // 추가 섹션과 문구 수정(__extra, __override)은 긴 글이라 한도를 넉넉히 둔다
+          const cap = k.startsWith('__') ? 4000 : 1000;
+          for (const [ck, cv] of Object.entries(row as Record<string, unknown>)) r[ck] = String(cv ?? '').slice(0, cap);
         }
         return r;
       });

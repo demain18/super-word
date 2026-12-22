@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import { useMemo } from 'react';
 
 /** 예전(AI 생성) 양식의 완결 HTML을 A4 미리보기로 보여 준다. 쪽 경계와 폭 맞춤을 덧씌운다. */
@@ -15,9 +16,10 @@ function withSheet(html: string): string {
 }
 
 export default function LegacyFrame({ html }: { html: string }) {
+  const { t } = useI18n();
   const src = useMemo(() => {
     const blob = new Blob([withSheet(html)], { type: 'text/html; charset=utf-8' });
     return URL.createObjectURL(blob);
   }, [html]);
-  return <iframe src={src} title="문서 미리보기" style={{ display: 'block', width: '100%', height: '100%', border: 'none' }} />;
+  return <iframe src={src} title={t.legacy.frame} style={{ display: 'block', width: '100%', height: '100%', border: 'none' }} />;
 }

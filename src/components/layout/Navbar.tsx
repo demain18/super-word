@@ -9,8 +9,11 @@ import { COMPANY_INFO } from '@/lib/company-info';
 import type { AppUser as User } from '@/lib/auth-types';
 import Icon from '@/components/ui/Icon';
 import GoogleIcon from '@/components/common/GoogleIcon';
-import { CATEGORIES } from '@/engine/templates';
+import { CATEGORIES, categoryLabel, templatesOf } from '@/engine/templates';
 import type { CategoryId } from '@/engine/types';
+import { COUNTRIES, OTHER_STATE, US_STATES, countryName, jurisdictionLabel, stateName, type Jurisdiction } from '@/engine/regions';
+import { useI18n } from '@/i18n/I18nProvider';
+import { LANGS } from '@/i18n/messages';
 
 interface NavbarProps {
   user: User | null;
@@ -23,6 +26,8 @@ interface NavbarProps {
   onHome?: () => void;
   activeCategory?: CategoryId | 'all' | null;
   initialQuery?: string;
+  /** 문서 기준 국가를 바꿨을 때 추가로 할 일(작성 중 문서 갱신 등) */
+  onJurisdiction?: (j: Jurisdiction) => void;
 }
 
 /* ── nav-belt (위 줄) ───────────────────────────── */
@@ -65,6 +70,9 @@ const NavItem = styled.button`
 `;
 
 const Line1 = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 12px;
   line-height: 14px;
   color: #CCCCCC;
@@ -239,7 +247,286 @@ const BizBlock = styled.dl`
   }
 `;
 
+const RegionList = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+`;
+
+const RegionOption = styled.button<{ $on: boolean }>`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: ${(p) => (p.$on ? '#EDF8FF' : 'transparent')};
+  font: inherit;
+  font-size: 14px;
+  font-weight: ${(p) => (p.$on ? 700 : 400)};
+  color: ${theme.colors.textPrimary};
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: ${(p) => (p.$on ? '#EDF8FF' : '#F3F5F5')};
+  }
+  &:disabled {
+    color: ${theme.colors.textMuted};
+    cursor: default;
+  }
+  small {
+    font-size: 12px;
+    font-weight: 400;
+    color: ${theme.colors.textMuted};
+  }
+`;
+
+const StateField = styled.label`
+  display: block;
+  padding: 4px 20px 0;
+  font-size: 12px;
+  color: ${theme.colors.textSecondary};
+
+  select {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #888C8C;
+    border-radius: 8px;
+    background: #F0F2F2;
+    font: inherit;
+    font-size: 13px;
+    color: ${theme.colors.textPrimary};
+    cursor: pointer;
+  }
+`;
+
+const PopoverNote = styled.p`
+  margin: 0;
+  padding: 0 20px 10px;
+  font-size: 12px;
+  line-height: 17px;
+  color: ${theme.colors.textSecondary};
+`;
+
+function RegionMenu({ onChange }: { onChange?: (j: Jurisdiction) => void }) {
+  const { t, lang, setLang, jurisdiction: value, setJurisdiction } = useI18n();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const pick = (j: Jurisdiction) => {
+    setJurisdiction(j);
+    onChange?.(j);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <PolicyWrap ref={ref}>
+      <NavItem type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open} title={t.nav.regionTitle}>
+        <Line1>
+          <Icon name="globe" size={12} />
+          {LANGS.find((l) => l.id === lang)?.label}
+        </Line1>
+        <Line2>
+          {jurisdictionLabel(value, lang)}
+          <Icon name="chevronDown" size={14} />
+        </Line2>
+      </NavItem>
+      {open && (
+        <Popover role="dialog" aria-label={t.nav.regionTitle}>
+          <PopoverTitle>{t.nav.country}</PopoverTitle>
+          <PopoverNote>{t.nav.countryNote}</PopoverNote>
+          <RegionList>
+            {COUNTRIES.map((c) => (
+              <li key={c.id}>
+                <RegionOption
+                  type="button"
+                  $on={value.country === c.id}
+                  disabled={!c.ready}
+                  aria-pressed={value.country === c.id}
+                  onClick={() => {
+                    pick({ ...value, country: c.id });
+                    if (c.id !== 'US') setOpen(false);
+                  }}
+                >
+                  <span>{countryName(c.id, lang)}</span>
+                  {!c.ready ? <small>{t.nav.soon}</small> : value.country === c.id ? <Icon name="check" size={16} /> : null}
+                </RegionOption>
+              </li>
+            ))}
+          </RegionList>
+          {value.country === 'US' && (
+            <>
+              <StateField>
+                {t.nav.state}
+                <select value={value.state} onChange={(e) => pick({ ...value, state: e.target.value })}>
+                  {US_STATES.map((st) => (
+                    <option key={st.code} value={st.code}>
+                      {lang === 'en' ? st.name : `${stateName(st.code, lang)} (${st.name})`}
+                    </option>
+                  ))}
+                  <option value={OTHER_STATE}>{t.nav.otherState}</option>
+                </select>
+              </StateField>
+              <PopoverNote style={{ paddingTop: 8, paddingBottom: 0 }}>{t.nav.stateNote}</PopoverNote>
+            </>
+          )}
+          <PopoverDivider />
+          <PopoverTitle>{t.nav.language}</PopoverTitle>
+          <RegionList>
+            {LANGS.map((l) => (
+              <li key={l.id}>
+                <RegionOption type="button" $on={lang === l.id} aria-pressed={lang === l.id} lang={l.id} onClick={() => setLang(l.id)}>
+                  <span>{l.label}</span>
+                  {lang === l.id ? <Icon name="check" size={16} /> : null}
+                </RegionOption>
+              </li>
+            ))}
+          </RegionList>
+        </Popover>
+      )}
+    </PolicyWrap>
+  );
+}
+
+const AccountHead = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px 4px;
+  img {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+  }
+  strong {
+    display: block;
+    font-size: 14px;
+  }
+  span {
+    display: block;
+    font-size: 12px;
+    color: ${theme.colors.textSecondary};
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+`;
+
+const MenuButton = styled.button`
+  display: block;
+  width: 100%;
+  padding: 4px 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  color: ${theme.colors.textPrimary};
+  cursor: pointer;
+  &:hover {
+    color: ${theme.colors.textLinkHover};
+    text-decoration: underline;
+  }
+`;
+
+function AccountMenu({ user, credits, onSignOut }: { user: User; credits?: number | null; onSignOut: () => void }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const name = user.name || user.email || '';
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <PolicyWrap ref={ref}>
+      <UserItem type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open}>
+        {user.image && <Avatar src={user.image} alt="" referrerPolicy="no-referrer" />}
+        <UserText>
+          <Line1>{t.nav.hello(name)}</Line1>
+          <Line2>
+            {t.nav.myAccount}
+            <Icon name="chevronDown" size={14} />
+          </Line2>
+        </UserText>
+      </UserItem>
+      {open && (
+        <Popover role="menu" style={{ width: 260 }}>
+          <AccountHead>
+            {user.image && <Avatar src={user.image} alt="" referrerPolicy="no-referrer" style={{ width: 36, height: 36 }} />}
+            <div style={{ minWidth: 0 }}>
+              <strong>{user.name || name}</strong>
+              {user.email && <span>{user.email}</span>}
+            </div>
+          </AccountHead>
+          <PopoverDivider />
+          <PopoverLink href="/point" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.menuCredits}
+            {typeof credits === 'number' ? ` (${t.credits(credits)})` : ''}
+          </PopoverLink>
+          <PopoverLink href="/point#history" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.menuHistory}
+          </PopoverLink>
+          <PopoverDivider />
+          <PopoverLink href="/terms" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.terms}
+          </PopoverLink>
+          <PopoverLink href="/privacy" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.privacy}
+          </PopoverLink>
+          <PopoverLink href="/refund" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.refund}
+          </PopoverLink>
+          <PopoverDivider />
+          <MenuButton
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onSignOut();
+            }}
+          >
+            {t.nav.signOut}
+          </MenuButton>
+        </Popover>
+      )}
+    </PolicyWrap>
+  );
+}
+
 function PolicyMenu() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -269,39 +556,39 @@ function PolicyMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <Line1>안내</Line1>
+        <Line1>{t.nav.guide}</Line1>
         <Line2>
-          약관과 정책
+          {t.nav.policies}
           <Icon name="chevronDown" size={14} />
         </Line2>
       </NavItem>
       {open && (
         <Popover role="menu">
-          <PopoverTitle>약관과 정책</PopoverTitle>
+          <PopoverTitle>{t.nav.policies}</PopoverTitle>
           <PopoverLink href="/terms" role="menuitem" onClick={close}>
-            이용약관
+            {t.nav.terms}
           </PopoverLink>
           <PopoverLink href="/privacy" role="menuitem" onClick={close}>
-            개인정보처리방침
+            {t.nav.privacy}
           </PopoverLink>
           <PopoverLink href="/refund" role="menuitem" onClick={close}>
-            환불 정책
+            {t.nav.refund}
           </PopoverLink>
           <PopoverDivider />
           <BizBlock>
-            <dt>상호</dt>
+            <dt>{t.nav.biz.name}</dt>
             <dd>{COMPANY_INFO.name}</dd>
-            <dt>대표자</dt>
+            <dt>{t.nav.biz.ceo}</dt>
             <dd>{COMPANY_INFO.ceo}</dd>
-            <dt>사업자번호</dt>
+            <dt>{t.nav.biz.bizNo}</dt>
             <dd>{COMPANY_INFO.bizRegNo}</dd>
-            <dt>통신판매업</dt>
+            <dt>{t.nav.biz.mailOrder}</dt>
             <dd>{COMPANY_INFO.mailOrderNo}</dd>
-            <dt>주소</dt>
+            <dt>{t.nav.biz.address}</dt>
             <dd>{COMPANY_INFO.address}</dd>
-            <dt>전화</dt>
+            <dt>{t.nav.biz.phone}</dt>
             <dd>{COMPANY_INFO.phone}</dd>
-            <dt>이메일</dt>
+            <dt>{t.nav.biz.email}</dt>
             <dd>{COMPANY_INFO.email}</dd>
           </BizBlock>
         </Popover>
@@ -440,10 +727,11 @@ export default function Navbar({
   onSearch,
   activeCategory = null,
   initialQuery = '',
+  onJurisdiction,
 }: NavbarProps) {
   const router = useRouter();
-  const displayName = user?.name || user?.email || '';
-  const avatarUrl = user?.image || '';
+  const { t, lang, jurisdiction } = useI18n();
+  const cats = CATEGORIES.filter((c) => templatesOf(jurisdiction.country).some((x) => x.category === c.id));
   const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<CategoryId | 'all'>(
     activeCategory && activeCategory !== 'all' ? activeCategory : 'all'
@@ -466,13 +754,13 @@ export default function Navbar({
   };
   const creditsText =
     user && typeof credits !== 'number'
-      ? '확인 중'
-      : `${formatCount(typeof credits === 'number' ? credits : 0)}장 남음`;
+      ? t.nav.checking
+      : t.nav.creditsLeft(formatCount(typeof credits === 'number' ? credits : 0));
 
   return (
     <>
       <Belt>
-        <Logo type="button" onClick={() => (onHome ? onHome() : router.push('/'))} aria-label="SuperWord 홈">
+        <Logo type="button" onClick={() => (onHome ? onHome() : router.push('/'))} aria-label={t.nav.home}>
           <LogoMark />
           <Wordmark>
             <span>Super</span>Word
@@ -480,14 +768,14 @@ export default function Navbar({
         </Logo>
         <SearchForm role="search" onSubmit={submit}>
           <ScopeSelect
-            aria-label="검색 분야"
+            aria-label={t.nav.searchScope}
             value={scope}
             onChange={(e) => setScope(e.target.value as CategoryId | 'all')}
           >
-            <option value="all">전체 양식</option>
-            {CATEGORIES.map((c) => (
+            <option value="all">{t.nav.allTemplates}</option>
+            {cats.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.label}
+                {categoryLabel(c.id, lang)}
               </option>
             ))}
           </ScopeSelect>
@@ -495,40 +783,30 @@ export default function Navbar({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="양식 검색 (예: 견적서, 근로계약서)"
-            aria-label="양식 검색"
+            placeholder={t.nav.searchPlaceholder}
+            aria-label={t.nav.searchLabel}
           />
-          <SearchSubmit type="submit" aria-label="검색">
+          <SearchSubmit type="submit" aria-label={t.nav.search}>
             <Icon name="search" size={20} strokeWidth={2} />
           </SearchSubmit>
         </SearchForm>
-        <PolicyMenu />
+        <RegionMenu onChange={onJurisdiction} />
+        {/* 로그인하면 약관은 계정 메뉴 안으로 들어간다 */}
+        {!user && <PolicyMenu />}
         <NavItem
           type="button"
           onClick={user ? () => router.push('/point') : onSignIn}
-          title={user ? '이용권 페이지로 이동' : '로그인하고 이용권 구매'}
+          title={user ? t.nav.passesUser : t.nav.passesGuest}
         >
-          <Line1>이용권</Line1>
+          <Line1>{t.nav.passes}</Line1>
           <Line2>{creditsText}</Line2>
         </NavItem>
         {user ? (
-          <>
-            <UserItem type="button" onClick={() => router.push('/point')}>
-              {avatarUrl && <Avatar src={avatarUrl} alt="" referrerPolicy="no-referrer" />}
-              <UserText>
-                <Line1>{displayName}님</Line1>
-                <Line2>내 계정</Line2>
-              </UserText>
-            </UserItem>
-            <NavItem type="button" onClick={onSignOut}>
-              <Line1>계정</Line1>
-              <Line2>로그아웃</Line2>
-            </NavItem>
-          </>
+          <AccountMenu user={user} credits={credits} onSignOut={onSignOut} />
         ) : (
           <GoogleButton type="button" onClick={onSignIn}>
             <GoogleIcon size={18} />
-            Google 계정으로 로그인
+            {t.nav.signIn}
           </GoogleButton>
         )}
       </Belt>
@@ -542,9 +820,9 @@ export default function Navbar({
           }}
         >
           <Icon name="menu" size={18} strokeWidth={2} />
-          전체 양식
+          {t.nav.allTemplates}
         </MainLink>
-        {CATEGORIES.map((c) => (
+        {cats.map((c) => (
           <MainLink
             key={c.id}
             type="button"
@@ -554,10 +832,10 @@ export default function Navbar({
               go('', c.id);
             }}
           >
-            {c.label}
+            {categoryLabel(c.id, lang)}
           </MainLink>
         ))}
-        <MainNote>미리보기와 편집은 무료, 워드 파일 받을 때만 이용권 1장</MainNote>
+        <MainNote>{t.nav.note}</MainNote>
       </Main>
     </>
   );

@@ -3,6 +3,7 @@
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import GoogleIcon from '@/components/common/GoogleIcon';
+import { useI18n } from '@/i18n/I18nProvider';
 import Modal, { ModalBody } from '@/components/ui/Modal';
 
 interface AuthModalProps {
@@ -62,19 +63,18 @@ const Later = styled.button`
 `;
 
 export default function AuthModal({ open, onClose, onGoogle }: AuthModalProps) {
+  const { t } = useI18n();
   return (
-    <Modal open={open} title="로그인하고 다운로드" onClose={onClose} width={400}>
+    <Modal open={open} title={t.auth.title} onClose={onClose} width={400}>
       <ModalBody>
-        <Desc>
-          지금까지 만든 문서는 그대로 남아 있어요. 로그인한 뒤 이용권으로 바로 받을 수 있어요.
-        </Desc>
+        <Desc>{t.auth.body}</Desc>
         <GoogleButton type="button" onClick={onGoogle}>
           <GoogleIcon size={18} />
-          Google 계정으로 로그인
+          {t.nav.signIn}
         </GoogleButton>
-        <Hint>처음이면 로그인과 함께 가입돼요</Hint>
+        <Hint>{t.auth.hint}</Hint>
         <Later type="button" onClick={onClose}>
-          나중에 하기
+          {t.auth.later}
         </Later>
       </ModalBody>
     </Modal>

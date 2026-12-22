@@ -4,6 +4,7 @@
 import styled from '@emotion/styled';
 import { Fragment, type ReactNode } from 'react';
 import { theme } from '@/styles/theme';
+import { useI18n } from '@/i18n/I18nProvider';
 import Icon from '@/components/ui/Icon';
 
 const c = theme.colors;
@@ -140,8 +141,9 @@ export interface Crumb {
 }
 
 export function Breadcrumb({ items }: { items: Crumb[] }) {
+  const { t } = useI18n();
   return (
-    <Crumbs aria-label="위치">
+    <Crumbs aria-label={t.steps.crumbs}>
       <ol>
         {items.map((it, i) => (
           <Fragment key={`${it.label}-${i}`}>
@@ -227,8 +229,6 @@ const StepDot = styled.span<{ $state: 'done' | 'active' | 'todo' }>`
         : `background: ${c.white}; color: ${c.textSecondary}; box-shadow: inset 0 0 0 1px ${c.buttonBorder};`}
 `;
 
-export const STEP_LABELS = ['양식 선택', '양식 스타일', '내용 작성'] as const;
-
 export function StepTracker({
   current,
   canGo,
@@ -238,9 +238,10 @@ export function StepTracker({
   canGo: (step: 1 | 2 | 3) => boolean;
   onGo: (step: 1 | 2 | 3) => void;
 }) {
+  const { t } = useI18n();
   return (
-    <Steps aria-label="진행 단계">
-      {STEP_LABELS.map((label, i) => {
+    <Steps aria-label={t.steps.label}>
+      {t.steps.names.map((label, i) => {
         const n = (i + 1) as 1 | 2 | 3;
         const state = n === current ? 'active' : n < current ? 'done' : 'todo';
         const clickable = n !== current && canGo(n);

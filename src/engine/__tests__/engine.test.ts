@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { koreanAmount, amountInWords, isValidBizNo, formatBizNo, parseDate, formatDateKo, parseNumber, formatPhone } from '../format';
-import { TEMPLATES, getTemplate } from '../templates';
+import { templatesOf, TEMPLATES, getTemplate } from '../templates';
 import { buildDoc } from '../build';
 import { validateDoc, hasErrors } from '../validate';
 import { renderHtml } from '../render-html';
@@ -45,9 +45,11 @@ describe('totals', () => {
 });
 
 describe('카탈로그', () => {
-  it('35종, id 중복 없음', () => {
-    expect(TEMPLATES.length).toBe(35);
-    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(35);
+  it('한국 35종, 미국 15종, 일본 15종, id 중복 없음', () => {
+    expect(templatesOf('KR').length).toBe(35);
+    expect(templatesOf('US').length).toBe(15);
+    expect(templatesOf('JP').length).toBe(15);
+    expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(TEMPLATES.length);
   });
   it.each(TEMPLATES.map((t) => [t.id, t] as const))('%s: 빈 값으로도 렌더된다', async (_id, t) => {
     const doc = buildDoc(t, {});

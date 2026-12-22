@@ -8,7 +8,7 @@ import { getPool } from '@/lib/db';
 const PRICE_PER_M = { input: 0.3, output: 2.5 } as const;
 
 export interface AiUsageMeta {
-  route: 'generate' | 'extract';
+  route: 'generate' | 'extract' | 'chat';
   action: string;
   guestId?: string | null;
   userId?: string | null;

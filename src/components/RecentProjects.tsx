@@ -7,7 +7,9 @@ import Icon from '@/components/ui/Icon';
 import DocSheet from '@/components/doc/DocSheet';
 import type { ProjectSummary } from '@/lib/reports';
 import { REPORT_TYPES } from '@/types';
-import { getTemplate } from '@/engine/templates';
+import { getTemplate, tplText } from '@/engine/templates';
+import { useI18n } from '@/i18n/I18nProvider';
+import { MESSAGES, type Lang, type Messages } from '@/i18n/messages';
 import { buildDoc } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import type { StyleArg } from '@/engine/style';
@@ -15,24 +17,26 @@ import type { Values } from '@/engine/types';
 
 const c = theme.colors;
 
-export function projectLabel(reportType: string | null, title?: string | null): string {
-  return getTemplate(reportType)?.name ?? REPORT_TYPES.find((r) => r.id === reportType)?.label ?? title ?? '문서 양식';
+export function projectLabel(reportType: string | null, title?: string | null, lang: Lang = 'ko'): string {
+  const tpl = getTemplate(reportType);
+  if (tpl) return tplText(tpl, lang).name;
+  return REPORT_TYPES.find((r) => r.id === reportType)?.label ?? title ?? MESSAGES[lang].recent.fallback;
 }
 
 /** 방금, N분 전, N시간 전, 어제, N일 전, 그보다 오래되면 날짜(12.15) */
-function relativeTime(iso: string, now: number): string {
+function relativeTime(iso: string, now: number, r: Messages['recent']): string {
   const d = new Date(iso);
   const t = d.getTime();
   if (Number.isNaN(t)) return '';
   const min = Math.floor((now - t) / 60_000);
-  if (min < 1) return '방금';
-  if (min < 60) return `${min}분 전`;
+  if (min < 1) return r.now;
+  if (min < 60) return r.min(min);
   const n = new Date(now);
   const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOf(n) - startOf(d)) / 86_400_000);
-  if (days <= 0) return `${Math.floor(min / 60)}시간 전`;
-  if (days === 1) return '어제';
-  if (days < 7) return `${days}일 전`;
+  if (days <= 0) return r.hour(Math.floor(min / 60));
+  if (days === 1) return r.yesterday;
+  if (days < 7) return r.days(days);
   if (d.getFullYear() !== n.getFullYear()) return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`;
   return `${d.getMonth() + 1}.${d.getDate()}`;
 }
@@ -101,12 +105,10 @@ const Chip = styled.button<{ $active: boolean }>`
   transition: background-color ${theme.transitions.fast};
   .page {
     flex: none;
-    width: 26px;
-    height: 34px;
-    background: #fff;
-    box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.14), 0 1px 2px rgba(15, 17, 17, 0.1);
-    border-radius: 2px;
-    overflow: hidden;
+    display: block;
+    width: 24px;
+    height: 30px;
+    color: ${c.textSecondary};
     pointer-events: none;
   }
   .text {
@@ -349,6 +351,17 @@ const Empty = styled.p`
   color: ${c.textSecondary};
 `;
 
+/** 작업 바 칩용 문서 아이콘. 26px 축소판은 내용이 뭉개져서 깔끔한 문서 모양으로 대신한다 */
+function FileGlyph() {
+  return (
+    <svg className="page" viewBox="0 0 24 30" aria-hidden>
+      <path d="M2.5 1.5h13l6 6v20a1 1 0 0 1-1 1h-18a1 1 0 0 1-1-1v-25a1 1 0 0 1 1-1z" fill="#fff" stroke="#A2A6A6" />
+      <path d="M15.5 1.5v6h6" fill="#F0F2F2" stroke="#A2A6A6" strokeLinejoin="round" />
+      <path d="M6 13h12M6 17h12M6 21h8" stroke="#C3C7C7" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** 엔진 문서는 실제 내용으로 축소판을 그리고, 예전 AI 문서는 빈 페이지 모양으로 대신한다 */
 const Thumb = memo(function Thumb({ preview }: { preview: ProjectSummary['preview'] }) {
   const parts = useMemo(() => {
@@ -375,6 +388,9 @@ const Thumb = memo(function Thumb({ preview }: { preview: ProjectSummary['previe
 
 /** 작업 바 오른쪽: 최근 작업 칩 + 펼치면 축소판이 줄지어 나오는 패널. 모든 단계에서 보인다 */
 export default function RecentProjects({ projects, loading, activeSessionId, onOpen, onNewProject }: Props) {
+  const { t, lang } = useI18n();
+  const label = (p: ProjectSummary) => projectLabel(p.reportType, p.title, lang);
+  const when = (iso: string) => relativeTime(iso, now, t.recent);
   const [open, setOpen] = useState(false);
   const now = useNow();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -404,11 +420,19 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
     if (!open || !row) return;
     const update = () =>
       setEdge({ left: row.scrollLeft > 4, right: row.scrollLeft + row.clientWidth < row.scrollWidth - 4 });
+    // 세로 휠을 가로 스크롤로 바꾼다(가로로 넘칠 때만)
+    const onWheel = (e: WheelEvent) => {
+      if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      row.scrollBy({ left: e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY, behavior: 'instant' });
+    };
     const ro = new ResizeObserver(update);
     ro.observe(row);
     row.addEventListener('scroll', update, { passive: true });
+    row.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       row.removeEventListener('scroll', update);
+      row.removeEventListener('wheel', onWheel);
       ro.disconnect();
     };
   }, [open, projects.length]);
@@ -426,17 +450,15 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
 
   return (
     <>
-      <Wrap ref={wrapRef} aria-label="최근 작업">
-        {projects.length > 0 && <Label>최근 작업</Label>}
+      <Wrap ref={wrapRef} aria-label={t.recent.label}>
+        {projects.length > 0 && <Label>{t.recent.label}</Label>}
         <Chips>
           {top.map((p) => (
-            <Chip key={p.sessionId} type="button" $active={p.sessionId === activeSessionId} onClick={() => pick(p.sessionId)} title={`${projectLabel(p.reportType, p.title)} 열기`}>
-              <span className="page" aria-hidden>
-                <Thumb preview={p.preview ?? null} />
-              </span>
+            <Chip key={p.sessionId} type="button" $active={p.sessionId === activeSessionId} onClick={() => pick(p.sessionId)} title={t.catalog.open(label(p))}>
+              <FileGlyph />
               <span className="text">
-                <span className="name">{projectLabel(p.reportType, p.title)}</span>
-                <span className="date">{relativeTime(p.updatedAt, now)}</span>
+                <span className="name">{label(p)}</span>
+                <span className="date">{when(p.updatedAt)}</span>
               </span>
             </Chip>
           ))}
@@ -444,33 +466,34 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
         {projects.length > 0 && (
           <PlainBtn type="button" $on={open} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="recent-panel">
             <Icon name="history" size={14} />
-            전체 {projects.length}
+            {t.recent.all(projects.length)}
             <Icon name="chevronDown" size={14} className="chev" />
           </PlainBtn>
         )}
         <PlainBtn type="button" onClick={onNewProject}>
-          <Icon name="plus" size={14} />새 문서
+          <Icon name="plus" size={14} />
+          {t.recent.newDoc}
         </PlainBtn>
       </Wrap>
 
       {open && (
-        <Panel id="recent-panel" ref={panelRef} role="region" aria-label="최근 작업한 문서">
+        <Panel id="recent-panel" ref={panelRef} role="region" aria-label={t.recent.panel}>
           <PanelInner>
             <PanelHead>
               <h2>
-                최근 작업한 문서<span className="count">{projects.length}개, 최신순</span>
+                {t.recent.panel}<span className="count">{t.recent.count(projects.length)}</span>
               </h2>
               <PlainBtn type="button" onClick={() => setOpen(false)}>
                 <Icon name="close" size={14} />
-                닫기
+                {t.common.close}
               </PlainBtn>
             </PanelHead>
             {loading && projects.length === 0 ? (
-              <Empty>불러오는 중</Empty>
+              <Empty>{t.recent.loading}</Empty>
             ) : (
               <RowWrap>
                 {edge.left && (
-                  <Arrow type="button" $side="left" onClick={() => scrollBy(-1)} aria-label="이전 문서">
+                  <Arrow type="button" $side="left" onClick={() => scrollBy(-1)} aria-label={t.recent.prev}>
                     <Icon name="chevronLeft" size={18} />
                   </Arrow>
                 )}
@@ -482,7 +505,8 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
                       onNewProject();
                     }}
                   >
-                    <Icon name="plus" size={20} />새 문서 시작
+                    <Icon name="plus" size={20} />
+                    {t.recent.newStart}
                   </NewCard>
                   {projects.map((p) => {
                     const active = p.sessionId === activeSessionId;
@@ -492,18 +516,18 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
                           <div className="sheet">
                             <Thumb preview={p.preview ?? null} />
                           </div>
-                          {active && <span className="badge">작업 중</span>}
+                          {active && <span className="badge">{t.recent.working}</span>}
                         </div>
-                        <div className="name">{projectLabel(p.reportType, p.title)}</div>
+                        <div className="name">{label(p)}</div>
                         <div className="meta">
-                          버전 {p.versionCount}개, {relativeTime(p.updatedAt, now)}
+                          {t.recent.versions(p.versionCount, when(p.updatedAt))}
                         </div>
                       </Card>
                     );
                   })}
                 </Row>
                 {edge.right && (
-                  <Arrow type="button" $side="right" onClick={() => scrollBy(1)} aria-label="다음 문서">
+                  <Arrow type="button" $side="right" onClick={() => scrollBy(1)} aria-label={t.recent.next}>
                     <Icon name="chevronRight" size={18} />
                   </Arrow>
                 )}

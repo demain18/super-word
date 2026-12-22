@@ -8,6 +8,7 @@ import { TextInput, TextArea } from '@/components/ui/form';
 import { TextLink } from '@/components/ui/amz';
 import type { FieldDef, Issue, ItemRow, TemplateDef, Values } from '@/engine/types';
 import { withDefaults } from '@/engine/build';
+import { useI18n } from '@/i18n/I18nProvider';
 
 const c = theme.colors;
 
@@ -188,6 +189,7 @@ const ItemsFoot = styled.div`
 const isNumeric = (t: string) => t === 'money' || t === 'number';
 
 function ItemsEditor({ field, rows, onChange, onFocus }: { field: FieldDef; rows: ItemRow[]; onChange: (rows: ItemRow[]) => void; onFocus?: () => void }) {
+  const { t } = useI18n();
   const cols = field.columns ?? [];
   const shown = rows.length ? rows : [{}];
   const set = (i: number, key: string, val: string) => {
@@ -201,18 +203,18 @@ function ItemsEditor({ field, rows, onChange, onFocus }: { field: FieldDef; rows
       <Table>
         <thead>
           <tr>
-            <th aria-label="번호" />
+            <th aria-label={t.form.no} />
             {cols.map((col) => (
               <th key={col.id}>
                 {col.label}
                 {col.required && (
-                  <span style={{ color: c.price, fontWeight: 700, marginLeft: 2 }} aria-label="필수">
+                  <span style={{ color: c.price, fontWeight: 700, marginLeft: 2 }} aria-label={t.form.required}>
                     *
                   </span>
                 )}
               </th>
             ))}
-            <th aria-label="삭제" />
+            <th aria-label={t.form.remove} />
           </tr>
         </thead>
         <tbody>
@@ -228,12 +230,12 @@ function ItemsEditor({ field, rows, onChange, onFocus }: { field: FieldDef; rows
                     inputMode={isNumeric(col.type) ? 'decimal' : undefined}
                     placeholder={col.type === 'date' ? 'YYYY-MM-DD' : undefined}
                     style={{ textAlign: isNumeric(col.type) ? 'right' : 'left' }}
-                    aria-label={`${field.label} ${i + 1}행 ${col.label}`}
+                    aria-label={t.form.cell(field.label, i + 1, col.label)}
                   />
                 </td>
               ))}
               <td className="act">
-                <IconBtn type="button" onClick={() => remove(i)} aria-label={`${i + 1}행 삭제`} title="행 삭제">
+                <IconBtn type="button" onClick={() => remove(i)} aria-label={t.form.rowRemove(i + 1)} title={t.form.rowRemoveTitle}>
                   <Icon name="trash" size={14} />
                 </IconBtn>
               </td>
@@ -245,26 +247,28 @@ function ItemsEditor({ field, rows, onChange, onFocus }: { field: FieldDef; rows
         <TextLink type="button" onClick={add}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <Icon name="plus" size={14} />
-            행 추가
+            {t.form.addRow}
           </span>
         </TextLink>
-        <span style={{ color: c.textSecondary }}>{rows.filter((r) => Object.values(r).some((v) => String(v ?? '').trim())).length}행 입력됨</span>
+        <span style={{ color: c.textSecondary }}>{t.form.rowsFilled(rows.filter((r) => Object.values(r).some((v) => String(v ?? '').trim())).length)}</span>
       </ItemsFoot>
     </TableWrap>
   );
 }
 
 function FieldFormInner({ tpl, values, issues, onChange, onFocusField }: FieldFormProps) {
+  const { t } = useI18n();
   const filled = useMemo(() => withDefaults(tpl, values), [tpl, values]);
+  const defaultGroup = t.form.defaultGroup;
   const groups = useMemo(() => {
     const m = new Map<string, FieldDef[]>();
     for (const f of tpl.fields) {
-      const g = f.group ?? '내용';
+      const g = f.group ?? defaultGroup;
       if (!m.has(g)) m.set(g, []);
       m.get(g)!.push(f);
     }
     return [...m.entries()];
-  }, [tpl]);
+  }, [tpl, defaultGroup]);
   const byField = useMemo(() => {
     const m = new Map<string, Issue[]>();
     for (const i of issues) if (i.field) m.set(i.field, [...(m.get(i.field) ?? []), i]);
@@ -291,7 +295,7 @@ function FieldFormInner({ tpl, values, issues, onChange, onFocusField }: FieldFo
                   <Label htmlFor={id}>
                     {f.label}
                     {f.required && (
-                      <span className="req" aria-label="필수">
+                      <span className="req" aria-label={t.form.required}>
                         *
                       </span>
                     )}

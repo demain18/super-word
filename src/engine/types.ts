@@ -1,3 +1,5 @@
+import type { Locale } from './locale';
+import type { Country } from './regions';
 /**
  * SuperWord 문서 엔진 타입.
  *
@@ -108,6 +110,8 @@ export interface SignatureParty {
 export interface DocModel {
   templateId: string;
   title: string;
+  /** 표기 언어. 없으면 ko */
+  locale?: Locale;
   blocks: Block[];
 }
 
@@ -134,6 +138,10 @@ export interface BuildCtx {
   /** 문장 안의 {{필드}}를 Inline 목록으로 바꾼다 */
   t(text: string): Inline[];
   field(id: string): FieldDef | undefined;
+  /** 문서 언어 */
+  locale: Locale;
+  /** 상단 바에서 고른 미국 주 코드(그 밖엔 '') */
+  region: string;
 }
 
 export interface TemplateDef {
@@ -146,6 +154,12 @@ export interface TemplateDef {
   about: string[];
   /** 검증 수준. high면 관할과 법적 요건 검토가 필요한 문서 */
   risk: 'low' | 'high';
+  /** 문서 언어. 없으면 ko */
+  locale?: Locale;
+  /** 관할 국가. 없으면 KR */
+  country?: Country;
+  /** 화면 언어별 이름과 설명. 없는 언어는 기본(name, summary, about)을 쓴다 */
+  text?: Partial<Record<Locale, { name?: string; summary?: string; about?: string[] }>>;
   fields: FieldDef[];
   build(ctx: BuildCtx): Block[];
   /** 문서별 추가 검증(필수값, 형식 검증은 엔진이 공통으로 한다) */

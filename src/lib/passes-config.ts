@@ -17,6 +17,38 @@ export const PACKAGES: Record<PackageCode, PackageDef> = {
 
 export const PACKAGE_LIST: PackageDef[] = [PACKAGES.P1, PACKAGES.P5, PACKAGES.P20];
 
+/**
+ * 통화별 판매가. 화면 언어에 따라 원(ko), 달러(en), 엔(ja)으로 보여 준다.
+ * Paddle에서도 같은 금액으로 결제되려면 각 가격(pri_...)에 나라별 가격 덮어쓰기를 넣어야 한다
+ * (scripts/paddle-price-overrides.mjs). 금액은 주 단위(달러, 엔, 원)다.
+ */
+export type Currency = 'KRW' | 'USD' | 'JPY';
+
+export const PRICES: Record<Currency, Record<PackageCode, number>> = {
+  KRW: { P1: 2500, P5: 9900, P20: 27900 },
+  USD: { P1: 1.99, P5: 7.99, P20: 21.99 },
+  JPY: { P1: 300, P5: 1200, P20: 3300 },
+};
+
+/** 통화마다 결제 나라(Paddle은 청구지 나라로 통화를 고른다) */
+export const CURRENCY_COUNTRY: Record<Currency, 'KR' | 'US' | 'JP'> = { KRW: 'KR', USD: 'US', JPY: 'JP' };
+
+export const currencyOfLang = (lang: string): Currency => (lang === 'en' ? 'USD' : lang === 'ja' ? 'JPY' : 'KRW');
+
+export const priceOf = (code: PackageCode, cur: Currency): number => PRICES[cur][code];
+
+/** 1장 가격 × 장수 대비 할인율(%) */
+export function discountOf(code: PackageCode, cur: Currency): number {
+  const list = PRICES[cur].P1 * PACKAGES[code].credits;
+  return Math.round((1 - PRICES[cur][code] / list) * 100);
+}
+
+/** 장당 가격. 달러는 센트까지, 나머지는 정수 */
+export function unitPriceOf(code: PackageCode, cur: Currency): number {
+  const u = PRICES[cur][code] / PACKAGES[code].credits;
+  return cur === 'USD' ? Math.round(u * 100) / 100 : Math.round(u);
+}
+
 /** 예전 패키지 코드(구매 내역 표시용) */
 export const LEGACY_PACKAGE_LABELS: Record<string, string> = {
   P5: '다운로드 이용권 5장',

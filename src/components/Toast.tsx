@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import { useEffect, useState } from 'react';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
@@ -69,6 +70,7 @@ interface Props {
 }
 
 export default function Toast({ message, onClose }: Props) {
+  const { t } = useI18n();
   const [closing, setClosing] = useState(false);
 
   // 새 메시지 → 다시 보이기 + 자동 닫힘 타이머
@@ -92,7 +94,7 @@ export default function Toast({ message, onClose }: Props) {
           <Icon name="info" />
         </IconWrap>
         <Msg>{message}</Msg>
-        <CloseBtn type="button" onClick={() => setClosing(true)} aria-label="닫기">
+        <CloseBtn type="button" onClick={() => setClosing(true)} aria-label={t.common.close}>
           <Icon name="close" />
         </CloseBtn>
       </Box>

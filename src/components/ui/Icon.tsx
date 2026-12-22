@@ -31,6 +31,9 @@ import {
   Sparkles,
   Ticket,
   Trash2,
+  Globe,
+  Lock,
+  Undo2,
   TrendingUp,
   X,
   type LucideIcon,
@@ -67,6 +70,9 @@ const ICONS = {
   logout: LogOut,
   pencil: Pencil,
   history: History,
+  undo: Undo2,
+  globe: Globe,
+  lock: Lock,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

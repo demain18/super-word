@@ -69,7 +69,8 @@ async function confirmTransaction(transactionId: string): Promise<void> {
 }
 
 /** Paddle 오버레이 체크아웃을 열고, 결제 완료 여부를 돌려준다(닫힐 때 resolve). */
-export async function openPassCheckout(code: PackageCode, user: AppUser): Promise<boolean> {
+/** country: 표시 통화의 나라. 청구지 나라를 미리 채워 Paddle이 같은 통화로 결제하게 한다 */
+export async function openPassCheckout(code: PackageCode, user: AppUser, country?: 'KR' | 'US' | 'JP'): Promise<boolean> {
   const priceId = paddlePriceId(code);
   if (!priceId) throw new Error('이용권 가격 설정이 아직 완료되지 않았습니다.');
   const paddle = await getPaddle();
@@ -79,7 +80,7 @@ export async function openPassCheckout(code: PackageCode, user: AppUser): Promis
     pending = { resolve, reject, completed: false };
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
-      customer: { email: user.email },
+      customer: country ? { email: user.email, address: { countryCode: country } } : { email: user.email },
       // 웹훅에서 이용권을 발급할 대상 — 서버는 이 값과 priceId로만 발급한다.
       customData: { userId: user.id },
     });

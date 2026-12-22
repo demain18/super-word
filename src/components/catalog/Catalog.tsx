@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
@@ -8,7 +8,10 @@ import Icon from '@/components/ui/Icon';
 import { Breadcrumb, Divider, TextLink } from '@/components/ui/amz';
 import { TextArea } from '@/components/ui/form';
 import DocSheet from '@/components/doc/DocSheet';
-import { CATEGORIES, TEMPLATES, categoryLabel, searchTemplates } from '@/engine/templates';
+import Intro from './Intro';
+import { CATEGORIES, categoryLabel, searchTemplates, templatesOf, tplText } from '@/engine/templates';
+import { useI18n } from '@/i18n/I18nProvider';
+import type { Country } from '@/engine/regions';
 import { buildDoc } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import type { CategoryId, TemplateDef } from '@/engine/types';
@@ -24,6 +27,8 @@ interface CatalogProps {
   onOpen: (templateId: string) => void;
   onCustomGenerate: (prompt: string) => Promise<boolean>;
   busy: boolean;
+  /** 상단 바에서 고른 문서 기준 국가 */
+  country: Country;
 }
 
 /* 화면 높이를 채우고, 필터와 목록이 각자 안에서 스크롤한다 */
@@ -211,6 +216,12 @@ const ThumbPage = styled.div`
   pointer-events: none;
 `;
 
+const PageCount = styled.span`
+  flex: none;
+  color: ${c.textSecondary};
+  font-variant-numeric: tabular-nums;
+`;
+
 const Tag = styled.span`
   position: absolute;
   top: 10px;
@@ -241,6 +252,9 @@ const CardBody = styled.div`
 `;
 
 const Meta = styled.div`
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   line-height: 16px;
   color: ${c.textSecondary};
@@ -268,15 +282,13 @@ const CardTitle = styled.button`
 `;
 
 const Summary = styled.p`
-  margin: 6px 0 0;
-  min-height: 40px;
+  margin: 4px 0 0;
   font-size: 13px;
   line-height: 20px;
   color: ${c.textSecondary};
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 `;
 
 const CardAction = styled.div`
@@ -295,22 +307,104 @@ const Empty = styled.div`
 
 /* ── 썸네일 ───────────────────────────────────── */
 
-const Thumb = memo(function Thumb({ tpl }: { tpl: TemplateDef }) {
+/** 예시 값 기준 쪽 수. 카탈로그를 다시 열 때 또 세지 않게 모아 둔다 */
+const PAGE_CACHE = new Map<string, number>();
+
+const Thumb = memo(function Thumb({ tpl, onPages }: { tpl: TemplateDef; onPages: (id: string, n: number) => void }) {
   const parts = useMemo(() => renderHtmlParts(buildDoc(tpl, SAMPLE_VALUES[tpl.id] ?? {})), [tpl]);
-  return <DocSheet styles={parts.css} html={parts.html} variant="thumb" />;
+  const cached = PAGE_CACHE.has(tpl.id);
+  return (
+    <DocSheet
+      styles={parts.css}
+      html={parts.html}
+      variant="thumb"
+      onPages={
+        cached
+          ? undefined
+          : (n) => {
+              PAGE_CACHE.set(tpl.id, n);
+              onPages(tpl.id, n);
+            }
+      }
+    />
+  );
 });
 
-export default function Catalog({ query, category, onCategory, onClearQuery, onOpen, onCustomGenerate, busy }: CatalogProps) {
+/** 왼쪽 분야 목록만 쉼표 대신 가운뎃점으로 묶는다(인사·노무) */
+const dotted = (label: string) => label.replace(/, /g, '·').replace(/、/g, '・');
+
+const SCROLL_STORE = 'sw_catalog_scroll';
+
+/**
+ * 목록 칸은 자체 스크롤이라 브라우저가 위치를 기억하지 못한다.
+ * 같은 나라, 분야, 검색어로 돌아오면 마지막 위치로 되돌린다(세션 동안).
+ */
+function useListScroll(key: string) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let target = 0;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SCROLL_STORE) ?? 'null') as { key: string; top: number } | null;
+      if (saved?.key === key) target = saved.top;
+    } catch {
+      /* 저장소를 못 쓰면 맨 위 */
+    }
+    el.scrollTop = target;
+    if (!target) return;
+    // 축소판이 늦게 그려져 높이가 모자라면 몇 프레임 더 시도한다
+    let tries = 0;
+    let raf = 0;
+    const again = () => {
+      if (el.scrollTop >= target - 1 || tries++ > 30) return;
+      el.scrollTop = target;
+      raf = requestAnimationFrame(again);
+    };
+    raf = requestAnimationFrame(again);
+    return () => cancelAnimationFrame(raf);
+  }, [key]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        try {
+          sessionStorage.setItem(SCROLL_STORE, JSON.stringify({ key, top: el.scrollTop }));
+        } catch {
+          /* 무시 */
+        }
+      });
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [key]);
+  return ref;
+}
+
+export default function Catalog({ query, category, onCategory, onClearQuery, onOpen, onCustomGenerate, busy, country }: CatalogProps) {
+  const listRef = useListScroll(`${country}|${category}|${query}`);
+  const { t, lang } = useI18n();
   const [prompt, setPrompt] = useState('');
-  const results = useMemo(() => searchTemplates(query, category), [query, category]);
+  const [pages, setPages] = useState<Record<string, number>>(() => Object.fromEntries(PAGE_CACHE));
+  const handlePages = useCallback((id: string, n: number) => setPages((prev) => (prev[id] === n ? prev : { ...prev, [id]: n })), []);
+  const all = useMemo(() => templatesOf(country), [country]);
+  // 그 나라에 양식이 있는 분야만 보여 준다
+  const cats = useMemo(() => CATEGORIES.filter((cat) => all.some((t) => t.category === cat.id)), [all]);
+  const results = useMemo(() => searchTemplates(query, category, country, lang), [query, category, country, lang]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const t of searchTemplates(query, 'all')) m.set(t.category, (m.get(t.category) ?? 0) + 1);
+    for (const x of searchTemplates(query, 'all', country, lang)) m.set(x.category, (m.get(x.category) ?? 0) + 1);
     return m;
-  }, [query]);
-  const totalForQuery = useMemo(() => searchTemplates(query, 'all').length, [query]);
+  }, [query, country, lang]);
+  const totalForQuery = useMemo(() => searchTemplates(query, 'all', country, lang).length, [query, country, lang]);
 
-  const heading = category === 'all' ? '전체 양식' : categoryLabel(category);
+  const heading = category === 'all' ? t.nav.allTemplates : categoryLabel(category, lang);
 
   const submitCustom = async () => {
     if (!prompt.trim() || busy) return;
@@ -323,19 +417,21 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
       <div style={{ marginBottom: 12, flex: 'none' }}>
         <Breadcrumb
           items={[
-            { label: '전체 양식', onClick: category === 'all' && !query ? undefined : () => { onClearQuery(); onCategory('all'); } },
-            ...(category !== 'all' ? [{ label: categoryLabel(category), onClick: query ? onClearQuery : undefined }] : []),
+            { label: t.nav.allTemplates, onClick: category === 'all' && !query ? undefined : () => { onClearQuery(); onCategory('all'); } },
+            ...(category !== 'all' ? [{ label: categoryLabel(category, lang), onClick: query ? onClearQuery : undefined }] : []),
             ...(query ? [{ label: `"${query}"` }] : []),
           ]}
         />
       </div>
       <ResultBar>
         <span>
-          {results.length}개 양식
+          {t.catalog.results(results.length)}
           {query ? (
             <>
               {' '}
-              <b>&quot;{query}&quot;</b> 검색 결과
+              {t.catalog.searchPre}
+              <b>&quot;{query}&quot;</b>
+              {t.catalog.searchPost}
             </>
           ) : (
             <> {heading}</>
@@ -343,38 +439,38 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
         </span>
         {query && (
           <TextLink type="button" onClick={onClearQuery}>
-            검색어 지우기
+            {t.catalog.clearSearch}
           </TextLink>
         )}
       </ResultBar>
       <Wrap>
-        <Side aria-label="필터">
-          <SideTitle>분야</SideTitle>
+        <Side aria-label={t.catalog.filters}>
+          <SideTitle>{t.catalog.field}</SideTitle>
           <FilterList>
             <li>
               <FilterItem type="button" $active={category === 'all'} onClick={() => onCategory('all')}>
-                <span>전체 양식</span>
+                <span>{t.nav.allTemplates}</span>
                 <span>{totalForQuery}</span>
               </FilterItem>
             </li>
-            {CATEGORIES.map((cat) => (
+            {cats.map((cat) => (
               <li key={cat.id}>
                 <FilterItem type="button" $active={category === cat.id} onClick={() => onCategory(cat.id)}>
-                  <span>{cat.label}</span>
+                  <span>{dotted(categoryLabel(cat.id, lang))}</span>
                   <span>{counts.get(cat.id) ?? 0}</span>
                 </FilterItem>
               </li>
             ))}
           </FilterList>
           <Divider />
-          <SideTitle>원하는 양식이 없나요</SideTitle>
-          <SideNote>어떤 문서인지 적으면 AI가 새 양식을 만들어 줍니다. 목록에 있는 양식은 AI 없이 바로 열려요.</SideNote>
+          <SideTitle>{t.catalog.customTitle}</SideTitle>
+          <SideNote>{t.catalog.customNote}</SideNote>
           <TextArea
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="예: 동아리 회비 정산서"
-            aria-label="만들 양식 설명"
+            placeholder={t.catalog.customPlaceholder}
+            aria-label={t.catalog.customLabel}
             disabled={busy}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -386,58 +482,71 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
           <div style={{ marginTop: 8 }}>
             <Button variant="normal" size="sm" fullWidth onClick={submitCustom} disabled={!prompt.trim() || busy}>
               <Icon name="sparkle" size={14} />
-              AI로 양식 만들기
+              {t.catalog.customButton}
             </Button>
           </div>
-          <Legal aria-label="약관">
-            <a href="/terms">이용약관</a>
-            <a href="/privacy">개인정보처리방침</a>
-            <a href="/refund">환불 정책</a>
+          <Legal aria-label={t.catalog.legal}>
+            <a href="/terms">{t.nav.terms}</a>
+            <a href="/privacy">{t.nav.privacy}</a>
+            <a href="/refund">{t.nav.refund}</a>
             <span>© 2026 SuperWord</span>
           </Legal>
         </Side>
 
-        <ListArea aria-label="양식 목록">
-          <ResultsTitle>결과</ResultsTitle>
-          <ResultsSub>미리보기와 입력은 무료. 워드 파일로 받을 때만 이용권 1장이 듭니다.</ResultsSub>
+        <ListArea ref={listRef} aria-label={t.catalog.list}>
+          {category === 'all' && !query.trim() && (
+            <Intro
+              country={country}
+              count={all.length}
+              onBrowse={() => listRef.current?.querySelector('h2')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            />
+          )}
+          <ResultsTitle>{t.catalog.resultsTitle}</ResultsTitle>
+          <ResultsSub>{t.catalog.resultsSub}</ResultsSub>
           {results.length === 0 ? (
             <Empty>
-              <p>검색 결과가 없습니다. 다른 검색어를 쓰거나 왼쪽에서 AI로 만들어 보세요.</p>
+              <p>{t.catalog.empty}</p>
               <p style={{ marginTop: 8 }}>
                 <TextLink type="button" onClick={() => { onClearQuery(); onCategory('all'); }}>
-                  전체 양식 {TEMPLATES.length}개 보기
+                  {t.catalog.showAll(all.length)}
                 </TextLink>
               </p>
             </Empty>
           ) : (
             <Grid>
-              {results.map((t) => (
-                <Card key={t.id}>
-                  <ThumbButton type="button" onClick={() => onOpen(t.id)} aria-label={`${t.name} 열기`} tabIndex={-1}>
-                    <ThumbPage className="thumb-page">
-                      <Thumb tpl={t} />
-                    </ThumbPage>
-                    {t.risk === 'high' && (
-                      <Tag>
-                        <Icon name="scale" size={14} />
-                        전문가 검토 권장
-                      </Tag>
-                    )}
-                  </ThumbButton>
-                  <CardBody>
-                    <Meta>{categoryLabel(t.category)}</Meta>
-                    <CardTitle type="button" onClick={() => onOpen(t.id)}>
-                      {t.name}
-                    </CardTitle>
-                    <Summary>{t.summary}</Summary>
-                    <CardAction>
-                      <Button variant="primary" size="sm" onClick={() => onOpen(t.id)}>
-                        이 양식으로 시작
-                      </Button>
-                    </CardAction>
-                  </CardBody>
-                </Card>
-              ))}
+              {results.map((tp) => {
+                const x = tplText(tp, lang);
+                return (
+                  <Card key={tp.id}>
+                    <ThumbButton type="button" onClick={() => onOpen(tp.id)} aria-label={t.catalog.open(x.name)} tabIndex={-1}>
+                      <ThumbPage className="thumb-page">
+                        <Thumb tpl={tp} onPages={handlePages} />
+                      </ThumbPage>
+                      {tp.risk === 'high' && (
+                        <Tag>
+                          <Icon name="scale" size={14} />
+                          {t.catalog.review}
+                        </Tag>
+                      )}
+                    </ThumbButton>
+                    <CardBody>
+                      <Meta>
+                        <span>{categoryLabel(tp.category, lang)}</span>
+                        {pages[tp.id] ? <PageCount title={t.catalog.pagesTitle}>{pages[tp.id]}p</PageCount> : null}
+                      </Meta>
+                      <CardTitle type="button" onClick={() => onOpen(tp.id)}>
+                        {x.name}
+                      </CardTitle>
+                      <Summary title={x.summary}>{x.summary}</Summary>
+                      <CardAction>
+                        <Button variant="primary" size="sm" onClick={() => onOpen(tp.id)}>
+                          {t.catalog.start}
+                        </Button>
+                      </CardAction>
+                    </CardBody>
+                  </Card>
+                );
+              })}
             </Grid>
           )}
         </ListArea>

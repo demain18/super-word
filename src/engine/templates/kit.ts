@@ -1,6 +1,7 @@
 /** 템플릿 작성 도구. 블록 id는 템플릿 안에서 의미 있는 고정 키로 준다(편집기와 AI 부분 수정이 이 id로 위치를 찾는다). */
 import type { Block, BuildCtx, FieldDef, Inline, ItemColumn, KvRow } from '../types';
 import { cellText } from '../build';
+import { localePack } from '../locale';
 import { amountInWords, formatNumber, formatWon, parseNumber } from '../format';
 
 /* ── 필드 ─────────────────────────────────────── */
@@ -124,7 +125,7 @@ export const itemsTable = (
   ];
   const body: Inline[][][] = rows.map((r, i) => [
     ...(o.numbered ? [[{ text: String(i + 1) }]] : []),
-    ...cols.map((c) => [{ text: cellText(c.type, r[c.id]), field }]),
+    ...cols.map((c) => [{ text: cellText(c.type, r[c.id], localePack(ctx.locale)), field }]),
     ...(o.extra ?? []).map((e) => [{ text: e.value(r) }]),
   ]);
   const empty = Math.max(0, (def?.emptyRows ?? 3) - body.length);

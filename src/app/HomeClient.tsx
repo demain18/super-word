@@ -17,7 +17,8 @@ import LoadingOverlay from '@/components/common/LoadingOverlay';
 import DocSheet from '@/components/doc/DocSheet';
 import LegacyFrame from '@/components/doc/LegacyFrame';
 import FieldForm from '@/components/detail/FieldForm';
-import { ActionBar, AiFill, CenterCol, CreditNote, DetailGrid, PreviewColumn, Section } from '@/components/detail/DetailParts';
+import AiChat, { type ChatMsg } from '@/components/detail/AiChat';
+import { ActionBar, CenterCol, CreditNote, DetailGrid, PreviewColumn, Section } from '@/components/detail/DetailParts';
 import {
   Alert,
   Breadcrumb,
@@ -36,12 +37,16 @@ import { AppState, ReportType, StyleType, Message, VersionEntry } from '@/types'
 import type { ProjectSummary } from '@/lib/reports';
 import { authClient } from '@/lib/auth-client';
 import type { AppUser as User } from '@/lib/auth-types';
-import { getTemplate, categoryLabel } from '@/engine/templates';
+import { getTemplate, categoryLabel, tplText } from '@/engine/templates';
 import { buildDoc } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import { validateDoc } from '@/engine/validate';
 import { SAMPLE_VALUES } from '@/engine/samples';
 import type { CategoryId, ItemRow, Values } from '@/engine/types';
+import { REGION_KEY, type Jurisdiction } from '@/engine/regions';
+import { useI18n } from '@/i18n/I18nProvider';
+import type { Messages } from '@/i18n/messages';
+import { countryOf } from '@/engine/templates';
 
 const c = theme.colors;
 
@@ -110,14 +115,14 @@ const FormActions = styled.div`
   margin: -6px 0 22px;
 `;
 
-const ENGINE_STYLES: Array<{ id: StyleType | null; label: string; desc: string; head: string; line: string; serif?: boolean }> = [
-  { id: null, label: '기본', desc: '회색 선, 맑은 고딕', head: '#BFBFBF', line: '#7F7F7F' },
-  { id: 'corporate', label: '대기업', desc: '남색 표 머리', head: '#1F3864', line: '#1F3864' },
-  { id: 'global-startup', label: '스타트업', desc: '파랑 포인트', head: '#0066FF', line: '#C8CDD6' },
-  { id: 'government', label: '공공기관', desc: '바탕체, 흑백', head: '#000000', line: '#000000', serif: true },
+const ENGINE_STYLES: Array<{ id: StyleType | null; key: keyof Messages['styles']; head: string; line: string; serif?: boolean }> = [
+  { id: null, key: 'base', head: '#BFBFBF', line: '#7F7F7F' },
+  { id: 'corporate', key: 'corporate', head: '#1F3864', line: '#1F3864' },
+  { id: 'global-startup', key: 'startup', head: '#0066FF', line: '#C8CDD6' },
+  { id: 'government', key: 'government', head: '#000000', line: '#000000', serif: true },
 ];
 
-const styleName = (s: StyleType | null) => ENGINE_STYLES.find((x) => x.id === s)?.label ?? '기본';
+const styleNameOf = (t: Messages, s: StyleType | null) => t.styles[ENGINE_STYLES.find((x) => x.id === s)?.key ?? 'base'][0];
 
 const WATERMARK = 'SuperWord';
 
@@ -143,14 +148,8 @@ const snapshot = (values: Values, style: StyleType | null) => JSON.stringify({ v
 
 /* ── 예전(AI 생성) 흐름 ──────────────────────────── */
 
-const LOADING_MESSAGES = {
-  generate: ['양식 구조 설계 중', '표와 결재란 구성 중', '워드 문서 만드는 중'],
-  style: ['스타일 분석 중', '디자인 적용 중', '문서 고치는 중'],
-  'custom-feedback': ['요청 분석 중', '요청 반영 중', '양식 다시 구성 중'],
-  content: ['입력 내용 분석 중', '양식 내용 작성 중', '문서 마무리 중'],
-};
-
-type LoadingType = keyof typeof LOADING_MESSAGES;
+type LoadingType = 'generate' | 'style' | 'custom-feedback' | 'content';
+const loadingMsgs = (t: Messages, type: LoadingType): string[] => t.loading[type === 'custom-feedback' ? 'feedback' : type];
 
 interface HomeClientProps {
   initialUser: User | null;
@@ -232,8 +231,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const [showAllIssues, setShowAllIssues] = useState(false);
   const [focusField, setFocusField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [extracting, setExtracting] = useState(false);
-  const [fillMessage, setFillMessage] = useState<string | null>(null);
+  // 화면 언어와 문서 기준 국가(상단 바, 쿠키에 저장)
+  const { t, lang, jurisdiction } = useI18n();
+  const styleName = (s: StyleType | null) => styleNameOf(t, s);
+
+  // 대화식 작성: 양식별 대화와 마지막 답 직전 값(되돌리기용)
+  const [chat, setChat] = useState<{ tplId: string; msgs: ChatMsg[]; undo: Values | null }>({ tplId: '', msgs: [], undo: null });
+  const [chatBusy, setChatBusy] = useState(false);
 
   // 결제, 다운로드 결과 모달(충전 → 자동 차감 → 다운로드를 한 창에서 보여 준다)
   const [done, setDone] = useState<DoneState | null>(null);
@@ -299,14 +303,34 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   const tpl = getTemplate(engine?.templateId);
 
+  /** 미국 양식이면 상단 바에서 고른 주를 값에 넣는다 */
+  const withRegion = useCallback(
+    (templateId: string, values: Values): Values => {
+      const t = getTemplate(templateId);
+      if (!t || countryOf(t) !== 'US') return values;
+      return { ...values, [REGION_KEY]: jurisdiction.state };
+    },
+    [jurisdiction.state]
+  );
+
+  const handleJurisdiction = useCallback((j: Jurisdiction) => {
+    // 작성 중인 미국 문서는 주를 바로 바꿔 준거법 등에 반영한다
+    setEngine((prev) => {
+      if (!prev) return prev;
+      const t = getTemplate(prev.templateId);
+      if (!t || countryOf(t) !== 'US' || j.country !== 'US') return prev;
+      return { ...prev, values: { ...prev.values, [REGION_KEY]: j.state } };
+    });
+  }, []);
+
   const openTemplate = useCallback((templateId: string) => {
-    setEngine({ templateId, values: {}, style: null, sessionId: '', versions: [] });
+    setEngine({ templateId, values: withRegion(templateId, {}), style: null, sessionId: '', versions: [] });
     setState({ ...initialAppState, currentStep: 2 });
     setTouched(new Set());
     setShowAllIssues(false);
-    setFillMessage(null);
+    setChat({ tplId: templateId, msgs: [], undo: null });
     window.scrollTo({ top: 0 });
-  }, []);
+  }, [withRegion]);
 
   const issues = useMemo(() => (tpl && engine ? validateDoc(tpl, engine.values) : []), [tpl, engine]);
   const errorCount = issues.filter((i) => i.level === 'error').length;
@@ -357,18 +381,18 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || '저장하지 못했습니다');
+        if (!res.ok) throw new Error(data.error || t.detail.saveFailed);
         const entry: EngineVersion = { version: data.version, reportId: data.reportId, label: data.label, values: engine.values, style: engine.style };
         setEngine((prev) => (prev ? { ...prev, sessionId: data.sessionId, versions: [...prev.versions, entry] } : prev));
         return data.reportId as string;
       } catch (e) {
-        alert(e instanceof Error ? e.message : '저장하지 못했습니다');
+        alert(e instanceof Error ? e.message : t.detail.saveFailed);
         return null;
       } finally {
         setSaving(false);
       }
     },
-    [engine, tpl]
+    [engine, tpl, t]
   );
 
   const handleSaveVersion = async () => {
@@ -376,33 +400,75 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     await ensureSaved();
   };
 
-  const handleExtract = async (text: string): Promise<boolean> => {
-    if (!tpl || !engine) return false;
-    setExtracting(true);
+  const chatMsgs = tpl && chat.tplId === tpl.id ? chat.msgs : [];
+
+  const handleChat = async (text: string) => {
+    if (!tpl || !engine || chatBusy) return;
+    const tplId = tpl.id;
+    const before = engine.values;
+    const msgs: ChatMsg[] = [...chatMsgs, { role: 'user', text }];
+    setChat({ tplId, msgs, undo: chat.tplId === tplId ? chat.undo : null });
+    setChatBusy(true);
     try {
-      const res = await fetch('/api/engine/extract', {
+      const res = await fetch('/api/engine/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ templateId: tpl.id, text, values: engine.values }),
+        headers: { 'Content-Type': 'application/json', 'x-guest-id': getGuestId() },
+        body: JSON.stringify({
+          templateId: tplId,
+          values: before,
+          messages: msgs.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text })),
+          lang,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '칸을 채우지 못했습니다');
-      const got = (data.values ?? {}) as Values;
-      setEngine((prev) => (prev ? { ...prev, values: { ...prev.values, ...got } } : prev));
-      setTouched((prev) => {
-        const next = new Set(prev);
-        Object.keys(got).forEach((k) => next.add(k));
-        return next;
-      });
-      setFillMessage(data.message ?? null);
-      return true;
+      if (!res.ok) throw new Error(data.error || t.chat.error);
+      const patch = (data.values ?? {}) as Values;
+      const keys = Object.keys(patch);
+      if (keys.length) {
+        setEngine((prev) => (prev && prev.templateId === tplId ? { ...prev, values: { ...prev.values, ...patch } } : prev));
+        setTouched((prev) => {
+          const next = new Set(prev);
+          keys.forEach((k) => next.add(k));
+          return next;
+        });
+        const first = keys.find((k) => !k.startsWith('__'));
+        if (first) setFocusField(first);
+      }
+      setChat((prev) =>
+        prev.tplId !== tplId
+          ? prev
+          : {
+              tplId,
+              undo: keys.length ? before : prev.undo,
+              msgs: [...msgs, { role: 'assistant', text: String(data.reply ?? ''), changed: data.changed ?? [], canUndo: keys.length > 0 }],
+            }
+      );
     } catch (e) {
-      alert(e instanceof Error ? e.message : '칸을 채우지 못했어요. 다시 시도해 주세요');
-      return false;
+      setChat((prev) =>
+        prev.tplId !== tplId ? prev : { ...prev, msgs: [...msgs, { role: 'assistant', text: e instanceof Error ? e.message : t.chat.error, error: true }] }
+      );
     } finally {
-      setExtracting(false);
+      setChatBusy(false);
     }
   };
+
+  const handleChatUndo = () => {
+    if (!tpl || !chat.undo || chat.tplId !== tpl.id) return;
+    const snapshot = chat.undo;
+    setEngine((prev) => (prev ? { ...prev, values: snapshot } : prev));
+    setChat((prev) => {
+      const idx = prev.msgs.reduce((acc, m, i) => (m.canUndo && !m.undone ? i : acc), -1);
+      return { ...prev, undo: null, msgs: prev.msgs.map((m, i) => (i === idx ? { ...m, undone: true } : m)) };
+    });
+  };
+
+  const chatExamples = tpl
+    ? [
+        t.chat.examples.ask,
+        tpl.risk === 'high' ? t.chat.examples.clause : t.chat.examples.notes,
+        t.chat.examples.polish,
+      ]
+    : [];
 
   /* ── 프로젝트 열기 ─────────────────────────────── */
 
@@ -411,7 +477,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       const res = await fetch(`/api/projects?sessionId=${encodeURIComponent(sessionId)}`, {
         headers: { 'x-guest-id': getGuestId() },
       });
-      if (!res.ok) throw new Error('프로젝트를 불러오지 못했습니다');
+      if (!res.ok) throw new Error(t.detail.loadFailed);
       const data = await res.json();
       const rows = (data.versions || []) as Array<{
         id: string;
@@ -479,9 +545,9 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       });
       window.scrollTo({ top: 0 });
     } catch (e) {
-      alert(e instanceof Error ? e.message : '프로젝트를 불러오지 못했습니다');
+      alert(e instanceof Error ? e.message : t.detail.loadFailed);
     }
-  }, []);
+  }, [t]);
 
   const handleNewProject = useCallback(() => {
     setState(initialAppState);
@@ -594,14 +660,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   /* ── 예전 AI 흐름 ─────────────────────────────── */
 
   const animateLoadingMessages = useCallback((type: LoadingType) => {
-    const msgs = LOADING_MESSAGES[type];
+    const msgs = loadingMsgs(t, type);
     let i = 0;
     const interval = setInterval(() => {
       i = (i + 1) % msgs.length;
       setState((prev) => ({ ...prev, loadingMessage: msgs[i] }));
     }, 3000);
     return () => clearInterval(interval);
-  }, []);
+  }, [t]);
 
   const getVersionLabel = (type: LoadingType, body: Record<string, unknown>): string => {
     switch (type) {
@@ -622,7 +688,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   const callGenerateApi = useCallback(
     async (body: Record<string, unknown>, loadingType: LoadingType) => {
-      setState((prev) => ({ ...prev, isLoading: true, loadingMessage: LOADING_MESSAGES[loadingType][0] }));
+      setState((prev) => ({ ...prev, isLoading: true, loadingMessage: loadingMsgs(t, loadingType)[0] }));
       const cleanup = animateLoadingMessages(loadingType);
       try {
         const res = await fetch('/api/generate', {
@@ -631,7 +697,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           body: JSON.stringify({ ...body, sessionId: state.sessionId || undefined, version: state.versions.length }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || '서버 오류가 발생했습니다');
+        if (!res.ok) throw new Error(data.error || t.detail.genericError);
         const newVersion: VersionEntry = {
           version: data.version,
           reportId: data.reportId,
@@ -654,19 +720,19 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       } catch (err) {
         console.error(err);
         setState((prev) => ({ ...prev, isLoading: false, loadingMessage: '' }));
-        alert(err instanceof Error ? err.message : '오류가 났어요. 다시 시도해 주세요');
+        alert(err instanceof Error ? err.message : t.detail.genericError);
         return null;
       } finally {
         cleanup();
       }
     },
-    [state.sessionId, state.versions.length, animateLoadingMessages]
+    [state.sessionId, state.versions.length, animateLoadingMessages, t]
   );
 
   const handleCustomGenerate = async (prompt: string): Promise<boolean> => {
     if (!prompt.trim()) return false;
     setEngine(null);
-    setState({ ...initialAppState, currentStep: 2, isLoading: true, loadingMessage: LOADING_MESSAGES.generate[0] });
+    setState({ ...initialAppState, currentStep: 2, isLoading: true, loadingMessage: loadingMsgs(t, 'generate')[0] });
     window.scrollTo({ top: 0 });
     const result = await callGenerateApi({ action: 'custom-generate', prompt }, 'generate');
     if (result) {
@@ -760,7 +826,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           setPurchaseDialog({ open: true, reportId });
           return false;
         }
-        if (!res.ok) throw new Error(data.error || '다운로드에 실패했습니다');
+        if (!res.ok) throw new Error(data.error || t.detail.downloadFailed);
         triggerBlobDownload(data.signedUrl, data.filename);
         const remaining = typeof data.creditsRemaining === 'number' ? data.creditsRemaining : null;
         if (remaining !== null) setCredits(remaining);
@@ -772,12 +838,12 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       } catch (e) {
         setDone((prev) => ({
           ...(prev ?? {}),
-          download: { status: 'error', message: e instanceof Error ? e.message : '다운로드에 실패했습니다' },
+          download: { status: 'error', message: e instanceof Error ? e.message : t.detail.downloadFailed },
         }));
         return false;
       }
     },
-    [triggerBlobDownload]
+    [triggerBlobDownload, t]
   );
 
   const handleEngineDownload = async () => {
@@ -847,20 +913,21 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   const step = state.currentStep;
   const legacyVersion = state.versions[state.currentVersionIndex];
-  const legacyTitle = state.aiContent?.title || projectLabel(state.selectedReport) || 'AI 맞춤 양식';
+  const legacyTitle = state.aiContent?.title || projectLabel(state.selectedReport, null, lang) || t.detail.custom;
 
   const renderEngineDetail = () => {
     if (!tpl || !engine || !sheet) return null;
     const requiredCount = tpl.fields.filter((f) => f.required).length;
     const hasSample = !!SAMPLE_VALUES[tpl.id];
+    const tplName = tplText(tpl, lang).name;
     return (
       <>
         <SubHeader>
           <Breadcrumb
             items={[
-              { label: '전체 양식', onClick: () => goCatalog('', 'all') },
-              { label: categoryLabel(tpl.category), onClick: () => goCatalog('', tpl.category) },
-              { label: tpl.name },
+              { label: t.nav.allTemplates, onClick: () => goCatalog('', 'all') },
+              { label: categoryLabel(tpl.category, lang), onClick: () => goCatalog('', tpl.category) },
+              { label: tplName },
             ]}
           />
         </SubHeader>
@@ -868,11 +935,11 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           <PreviewColumn
             status={
               <>
-                <span>미리보기, 입력하면 바로 반영</span>
-                <span>{activeVersion ? `버전 ${activeVersion.version} 저장됨` : engine.versions.length ? '저장 안 된 변경 있음' : '저장 전'}</span>
+                <span>{t.detail.previewLive}</span>
+                <span>{activeVersion ? t.detail.savedVersion(activeVersion.version) : engine.versions.length ? t.detail.unsaved : t.detail.notSaved}</span>
               </>
             }
-            versions={engine.versions.map((v) => ({ key: String(v.version), label: `v${v.version}`, title: `버전 ${v.version} 불러오기` }))}
+            versions={engine.versions.map((v) => ({ key: String(v.version), label: `v${v.version}`, title: t.detail.loadVersion(v.version) }))}
             activeKey={activeVersion ? String(activeVersion.version) : null}
             onSelectVersion={(key) => {
               const v = engine.versions.find((x) => String(x.version) === key);
@@ -884,16 +951,16 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           </PreviewColumn>
 
           <CenterCol>
-            <ProductTitle>{tpl.name}</ProductTitle>
+            <ProductTitle>{tplName}</ProductTitle>
             <Byline>
               <TextLink type="button" onClick={() => goCatalog('', tpl.category)}>
-                {categoryLabel(tpl.category)} 양식 더 보기
+                {t.detail.more(categoryLabel(tpl.category, lang))}
               </TextLink>
             </Byline>
             {tpl.risk === 'high' && (
               <Meta style={{ marginBottom: 10 }}>
                 <Icon name="scale" size={14} />
-                법적 효력이 있는 문서라 서명 전에 전문가 검토를 권합니다
+                {t.detail.legal}
               </Meta>
             )}
             <Divider />
@@ -901,29 +968,29 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             {step === 2 ? (
               <>
                 <Section>
-                  <OptionLabel name="스타일" value={styleName(engine.style)} />
+                  <OptionLabel name={t.detail.style} value={styleName(engine.style)} />
                   <Toggles>
                     {ENGINE_STYLES.map((s) => (
-                      <ToggleButton key={s.label} type="button" $selected={engine.style === s.id} aria-pressed={engine.style === s.id} onClick={() => setEngineStyle(s.id)}>
+                      <ToggleButton key={s.key} type="button" $selected={engine.style === s.id} aria-pressed={engine.style === s.id} onClick={() => setEngineStyle(s.id)}>
                         <Swatch head={s.head} line={s.line} serif={s.serif} />
                         <span>
-                          <strong>{s.label}</strong>
-                          <small>{s.desc}</small>
+                          <strong>{t.styles[s.key][0]}</strong>
+                          <small>{t.styles[s.key][1]}</small>
                         </span>
                       </ToggleButton>
                     ))}
                   </Toggles>
-                  <Meta>왼쪽 미리보기에 바로 적용됩니다. 나중에 다시 바꿔도 돼요.</Meta>
+                  <Meta>{t.detail.styleNote}</Meta>
                 </Section>
                 <Divider />
                 <Section>
-                  <SectionTitle>이 양식은</SectionTitle>
+                  <SectionTitle>{t.detail.about}</SectionTitle>
                   <BulletList>
-                    {tpl.about.map((a) => (
+                    {tplText(tpl, lang).about.map((a) => (
                       <li key={a}>{a}</li>
                     ))}
                     <li>
-                      입력 칸 {tpl.fields.length}개, 그중 필수 {requiredCount}개
+                      {t.detail.fieldCount(tpl.fields.length, requiredCount)}
                     </li>
                   </BulletList>
                 </Section>
@@ -931,19 +998,26 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             ) : (
               <>
                 <Byline style={{ marginTop: -4 }}>
-                  <span style={{ color: c.textSecondary }}>스타일: </span>
+                  <span style={{ color: c.textSecondary }}>{t.detail.styleColon}</span>
                   <strong>{styleName(engine.style)}</strong>{' '}
                   <TextLink type="button" onClick={() => handleStepNavigate(2)}>
-                    바꾸기
+                    {t.detail.change}
                   </TextLink>
                 </Byline>
                 <Section>
-                  <AiFill busy={extracting} onSubmit={handleExtract} lastMessage={fillMessage} />
+                  <AiChat
+                    messages={chatMsgs}
+                    busy={chatBusy}
+                    onSend={handleChat}
+                    onUndo={handleChatUndo}
+                    onReset={() => setChat({ tplId: tpl.id, msgs: [], undo: null })}
+                    examples={chatExamples}
+                  />
                 </Section>
                 {showAllIssues && errorCount > 0 && (
                   <Section>
-                    <Alert tone="error" title={`필수 칸 ${errorCount}개 남음`}>
-                      빨간 표시가 있는 칸만 채우면 바로 받을 수 있어요.
+                    <Alert tone="error" title={t.detail.requiredLeft(errorCount)}>
+                      {t.detail.requiredHint}
                     </Alert>
                   </Section>
                 )}
@@ -952,22 +1026,22 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                     <TextLink
                       type="button"
                       onClick={() => {
-                        setEngine((prev) => (prev ? { ...prev, values: { ...SAMPLE_VALUES[tpl.id] } } : prev));
+                        setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, { ...SAMPLE_VALUES[tpl.id] }) } : prev));
                         setTouched(new Set(Object.keys(SAMPLE_VALUES[tpl.id])));
                       }}
                     >
-                      예시로 채워 보기
+                      {t.detail.sample}
                     </TextLink>
                   )}
                   <TextLink
                     type="button"
                     onClick={() => {
-                      setEngine((prev) => (prev ? { ...prev, values: {} } : prev));
+                      setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, {}) } : prev));
                       setTouched(new Set());
                       setShowAllIssues(false);
                     }}
                   >
-                    모두 지우기
+                    {t.detail.clear}
                   </TextLink>
                 </FormActions>
                 <FieldForm tpl={tpl} values={engine.values} issues={visibleIssues} onChange={setValue} onFocusField={setFocusField} />
@@ -975,25 +1049,25 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             )}
             {step === 2 ? (
               <ActionBar
-                title={`${tpl.name}, 스타일 ${styleName(engine.style)}`}
-                status="스타일을 골랐다면 내용 작성으로"
-                note="칸에 맞춰 입력하거나 메모를 붙여 넣어 AI로 채워요"
-                actions={[{ label: '내용 작성으로', onClick: () => handleStepNavigate(3), tone: 'primary' }]}
+                title={t.detail.titleStyle(tplName, styleName(engine.style))}
+                status={t.detail.styleDone}
+                note={t.detail.styleDoneNote}
+                actions={[{ label: t.detail.toWrite, onClick: () => handleStepNavigate(3), tone: 'primary' }]}
               />
             ) : (
               <ActionBar
-                title={`${tpl.name}, 스타일 ${styleName(engine.style)}${activeVersion ? `, 버전 ${activeVersion.version} 저장됨` : ''}`}
-                status={errorCount > 0 ? `필수 칸 ${errorCount}개 남음` : '받을 준비 완료'}
+                title={`${t.detail.titleStyle(tplName, styleName(engine.style))}${activeVersion ? t.detail.titleSaved(activeVersion.version) : ''}`}
+                status={errorCount > 0 ? t.detail.requiredLeft(errorCount) : t.detail.ready}
                 tone={errorCount > 0 ? 'warning' : 'success'}
                 note={
                   <>
-                    {warningCount > 0 && <>확인할 점 {warningCount}개, </>}
+                    {warningCount > 0 && <>{t.detail.checks(warningCount)}</>}
                     <CreditNote loggedIn={!!user} credits={credits} />
                   </>
                 }
                 actions={[
-                  { label: saving ? '저장 중' : activeVersion ? '저장됨' : '버전 저장', onClick: handleSaveVersion, disabled: saving || !!activeVersion, icon: 'save', tone: 'normal' },
-                  { label: '워드로 받기', onClick: handleEngineDownload, disabled: saving, icon: 'download' },
+                  { label: saving ? t.detail.saving : activeVersion ? t.detail.saved : t.detail.save, onClick: handleSaveVersion, disabled: saving || !!activeVersion, icon: 'save', tone: 'normal' },
+                  { label: t.detail.download, onClick: handleEngineDownload, disabled: saving, icon: 'download' },
                 ]}
               />
             )}
@@ -1007,14 +1081,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   const renderLegacyDetail = () => (
     <>
       <SubHeader>
-        <Breadcrumb items={[{ label: '전체 양식', onClick: () => goCatalog('', 'all') }, { label: 'AI 맞춤 양식' }, { label: legacyTitle }]} />
+        <Breadcrumb items={[{ label: t.nav.allTemplates, onClick: () => goCatalog('', 'all') }, { label: t.detail.custom }, { label: legacyTitle }]} />
       </SubHeader>
       <DetailGrid>
         <PreviewColumn
           status={
             <>
-              <span>미리보기</span>
-              <span>{legacyVersion ? `버전 ${legacyVersion.version} ${legacyVersion.label}` : '만드는 중'}</span>
+              <span>{t.detail.preview}</span>
+              <span>{legacyVersion ? `${t.detail.version(legacyVersion.version)} ${legacyVersion.label}` : t.detail.making}</span>
             </>
           }
           versions={state.versions.map((v, i) => ({ key: String(i), label: `v${v.version}`, title: v.label }))}
@@ -1030,7 +1104,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         <CenterCol>
           <ProductTitle>{legacyTitle}</ProductTitle>
           <Byline>
-            <span style={{ color: c.textSecondary }}>AI가 만든 맞춤 양식. 고칠 때마다 AI를 거칩니다.</span>
+            <span style={{ color: c.textSecondary }}>{t.detail.customByline}</span>
           </Byline>
           <Divider />
           {step === 2 ? (
@@ -1053,13 +1127,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           )}
           <ActionBar
             title={legacyTitle}
-            status={legacyVersion ? (step === 2 ? '스타일을 골랐다면 내용 작성으로' : '받을 준비 완료') : '만드는 중'}
+            status={legacyVersion ? (step === 2 ? t.detail.styleDone : t.detail.ready) : t.detail.making}
             tone={legacyVersion ? (step === 2 ? 'neutral' : 'success') : 'warning'}
             note={<CreditNote loggedIn={!!user} credits={credits} />}
             actions={[
               step === 2
-                ? { label: '내용 작성으로', onClick: () => handleStepNavigate(3), disabled: !legacyVersion || state.isLoading, tone: 'primary' }
-                : { label: '워드로 받기', onClick: handleLegacyDownload, disabled: !legacyVersion || state.isLoading, icon: 'download' },
+                ? { label: t.detail.toWrite, onClick: () => handleStepNavigate(3), disabled: !legacyVersion || state.isLoading, tone: 'primary' }
+                : { label: t.detail.download, onClick: handleLegacyDownload, disabled: !legacyVersion || state.isLoading, icon: 'download' },
             ]}
           />
         </CenterCol>
@@ -1078,6 +1152,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         onHome={() => goCatalog('', 'all')}
         activeCategory={step === 1 ? category : tpl ? tpl.category : null}
         initialQuery={query}
+        onJurisdiction={handleJurisdiction}
         key={`nav-${query}-${category}`}
       />
       <WorkBar
@@ -1102,6 +1177,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             onOpen={openTemplate}
             onCustomGenerate={handleCustomGenerate}
             busy={state.isLoading}
+            country={jurisdiction.country}
           />
         ) : engine ? (
           renderEngineDetail()

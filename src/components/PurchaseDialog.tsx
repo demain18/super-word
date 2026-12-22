@@ -5,8 +5,9 @@ import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import Card from '@/components/common/Card';
+import { useI18n } from '@/i18n/I18nProvider';
 import Modal, { ModalBody, ModalFooter } from '@/components/ui/Modal';
-import { PACKAGE_LIST, PACKAGES, type PackageCode } from '@/lib/passes-config';
+import { CURRENCY_COUNTRY, PACKAGE_LIST, PACKAGES, currencyOfLang, priceOf, unitPriceOf, type PackageCode } from '@/lib/passes-config';
 import type { AppUser as User } from '@/lib/auth-types';
 import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 
@@ -84,11 +85,10 @@ const ErrorMsg = styled.div`
   line-height: 18px;
 `;
 
-function fmt(n: number) {
-  return n.toLocaleString('ko-KR');
-}
 
 export default function PurchaseDialog({ open, user, reportId, creditsBefore, onClose, onPurchased }: Props) {
+  const { t, lang } = useI18n();
+  const cur = currencyOfLang(lang);
   const [busy, setBusy] = useState<PackageCode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PackageCode>('P5');
@@ -100,16 +100,16 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
     setError(null);
     setBusy(code);
     try {
-      const completed = await openPassCheckout(code, user);
+      const completed = await openPassCheckout(code, user, CURRENCY_COUNTRY[cur]);
       if (!completed) return;
       const total = await waitForCredits(creditsBefore);
       if (total === null) {
-        setError('결제는 완료됐어요. 이용권 반영이 지연되고 있으니 잠시 후 이용권 페이지에서 확인해 주세요.');
+        setError(t.purchase.delayed);
         return;
       }
       onPurchased(total, PACKAGES[code].credits);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : '결제 요청에 실패했습니다.';
+      const msg = e instanceof Error ? e.message : t.purchase.failed;
       setError(msg);
     } finally {
       setBusy(null);
@@ -119,13 +119,13 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
   const pkg = PACKAGES[selected];
 
   return (
-    <Modal open={open} title="다운로드 이용권 구매" onClose={onClose} width={480}>
+    <Modal open={open} title={t.purchase.title} onClose={onClose} width={480}>
       <ModalBody>
         <Lead>
-          이용권이 부족해요. 묶음을 고르면 결제창이 열려요.
-          {reportId && ' 결제가 끝나면 1장을 바로 써서 파일을 받습니다.'}
+          {t.purchase.short}
+          {reportId && t.purchase.thenDownload}
         </Lead>
-        <Options role="radiogroup" aria-label="이용권 묶음">
+        <Options role="radiogroup" aria-label={t.purchase.packs}>
           {PACKAGE_LIST.map((p) => (
             <Card
               key={p.code}
@@ -136,12 +136,12 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
               <OptionRow>
                 <div>
                   <OptionName>
-                    {p.credits}장
-                    {p.code === 'P20' && <Note>장당 최저가</Note>}
+                    {t.credits(p.credits)}
+                    {p.code === 'P20' && <Note>{t.purchase.best}</Note>}
                   </OptionName>
-                  <OptionMeta>장당 {fmt(Math.round(p.amount / p.credits))}원, 유효기간 1년</OptionMeta>
+                  <OptionMeta>{t.purchase.per(t.price(unitPriceOf(p.code, cur)))}</OptionMeta>
                 </div>
-                <Price>{fmt(p.amount)}원</Price>
+                <Price>{t.price(priceOf(p.code, cur))}</Price>
               </OptionRow>
             </Card>
           ))}
@@ -153,14 +153,14 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
           onClick={() => handlePurchase(selected)}
           disabled={busy !== null}
         >
-          {busy ? '결제창 여는 중' : `${fmt(pkg.amount)}원 결제하기`}
+          {busy ? t.purchase.opening : t.purchase.pay(t.price(priceOf(pkg.code, cur)))}
         </Button>
         {error && <ErrorMsg role="alert">{error}</ErrorMsg>}
       </ModalBody>
       <ModalFooter>
-        <span>사용하지 않은 이용권은 30일 안에 환불돼요</span>
+        <span>{t.purchase.refundNote}</span>
         <Button variant="link" size="sm" onClick={onClose}>
-          닫기
+          {t.common.close}
         </Button>
       </ModalFooter>
     </Modal>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import { useEffect } from 'react';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
@@ -103,6 +104,7 @@ interface ModalProps {
 }
 
 export default function Modal({ open, title, onClose, width = 420, children }: ModalProps) {
+  const { t } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -125,7 +127,7 @@ export default function Modal({ open, title, onClose, width = 420, children }: M
       >
         <Header>
           <Title>{title}</Title>
-          <Close type="button" onClick={onClose} aria-label="닫기">
+          <Close type="button" onClick={onClose} aria-label={t.common.close}>
             <Icon name="close" />
           </Close>
         </Header>

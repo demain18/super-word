@@ -4,6 +4,7 @@ import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
+import { useI18n } from '@/i18n/I18nProvider';
 import Icon from '@/components/ui/Icon';
 import Modal, { ModalBody, ModalFooter } from '@/components/ui/Modal';
 
@@ -97,18 +98,20 @@ interface Props {
 }
 
 export default function DoneModal({ state, onClose, onRedownload, extraAction }: Props) {
+  const { t } = useI18n();
   if (!state) return null;
+  const d = t.done;
   const { charged, download } = state;
   const title =
     download?.status === 'done'
-      ? '워드 파일을 받았어요'
+      ? d.got
       : download?.status === 'busy'
         ? charged
-          ? '충전 완료, 파일 받는 중'
-          : '워드 파일 준비 중'
+          ? d.chargedDownloading
+          : d.preparing
         : download?.status === 'error'
-          ? '파일을 받지 못했어요'
-          : '이용권 충전 완료';
+          ? d.failed
+          : d.charged;
   const busy = download?.status === 'busy';
 
   return (
@@ -121,10 +124,11 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
                 <Icon name="check" size={20} strokeWidth={2.5} />
               </span>
               <div>
-                <strong>이용권 {charged.added}장 충전</strong>
+                <strong>{d.added(charged.added)}</strong>
                 <p>
-                  보유 이용권 <b>{charged.total}장</b>
-                  {download ? '. 이어서 1장을 써서 파일을 받습니다.' : ', 구매일부터 1년 사용'}
+                  {d.have}
+                  <b>{t.credits(charged.total)}</b>
+                  {download ? d.thenDownload : d.validYear}
                 </p>
               </div>
             </Step>
@@ -135,8 +139,8 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
                 <span className="spinner" />
               </span>
               <div>
-                <strong>워드 파일 만드는 중</strong>
-                <p>잠시만 기다려 주세요</p>
+                <strong>{d.making}</strong>
+                <p>{d.wait}</p>
               </div>
             </Step>
           )}
@@ -146,11 +150,12 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
                 <Icon name="download" size={18} strokeWidth={2.25} />
               </span>
               <div>
-                <strong>{download.consumed ? '이용권 1장 사용' : '이미 받은 버전, 차감 없음'}</strong>
+                <strong>{download.consumed ? d.used : d.notCharged}</strong>
                 <p>
                   {download.remaining !== null && (
                     <>
-                      남은 이용권 <b>{download.remaining}장</b>
+                      {d.remaining}
+                      <b>{t.credits(download.remaining)}</b>
                       <br />
                     </>
                   )}
@@ -165,22 +170,22 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
                 <Icon name="alert" size={18} strokeWidth={2.25} />
               </span>
               <div>
-                <strong>다운로드 실패</strong>
+                <strong>{d.downloadFailed}</strong>
                 <p>{download.message}</p>
               </div>
             </Step>
           )}
         </Steps>
         {download?.status === 'done' && (
-          <Hint>다운로드 폴더에 저장됐어요. 같은 버전은 이용권 페이지의 다운로드 기록에서 언제든 무료로 다시 받을 수 있습니다.</Hint>
+          <Hint>{d.hint}</Hint>
         )}
       </ModalBody>
       <ModalFooter>
-        <span>{busy ? '창을 닫지 말고 기다려 주세요' : ''}</span>
+        <span>{busy ? d.dontClose : ''}</span>
         <div style={{ display: 'flex', gap: 8 }}>
           {download?.status === 'done' && onRedownload && (
             <Button variant="normal" onClick={() => onRedownload(download.url, download.filename)}>
-              다시 받기
+              {d.again}
             </Button>
           )}
           {!download && extraAction && (
@@ -189,7 +194,7 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
             </Button>
           )}
           <Button variant="primary" onClick={onClose} disabled={busy}>
-            확인
+            {t.common.ok}
           </Button>
         </div>
       </ModalFooter>

@@ -7,11 +7,14 @@ import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Icon from '@/components/ui/Icon';
 import DoneModal, { type DoneState } from '@/components/DoneModal';
+import { useI18n } from '@/i18n/I18nProvider';
+import type { Messages } from '@/i18n/messages';
 import Navbar from '@/components/layout/Navbar';
 import Button from '@/components/common/Button';
+import { Breadcrumb } from '@/components/ui/amz';
 import { COMPANY_INFO } from '@/lib/company-info';
 import { authClient } from '@/lib/auth-client';
-import { LEGACY_PACKAGE_LABELS, PACKAGE_LIST, PACKAGES, isPackageCode, type PackageCode } from '@/lib/passes-config';
+import { CURRENCY_COUNTRY, LEGACY_PACKAGE_LABELS, PACKAGE_LIST, PACKAGES, PRICES, currencyOfLang, discountOf, isPackageCode, priceOf, unitPriceOf, type PackageCode } from '@/lib/passes-config';
 import type { AppUser as User } from '@/lib/auth-types';
 import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 import type { PassRow, DownloadHistoryRow } from '@/lib/passes';
@@ -26,49 +29,56 @@ interface Props {
 const c = theme.colors;
 
 const Page = styled.main`
-  max-width: 1200px;
+  max-width: 1500px;
   margin: 0 auto;
-  padding: 28px 18px 56px;
+  padding: 12px 24px 56px;
 `;
 
+/* 상품 상세 3단: 이미지, 가운데 정보, 오른쪽 바이박스 */
 const Head = styled.div`
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  margin: 8px 0 16px;
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    line-height: 36px;
+    font-weight: 400;
+  }
+  p {
+    margin: 2px 0 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: ${c.textSecondary};
+  }
 `;
 
-const PageTitle = styled.h1`
-  margin: 0;
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 700;
-  color: ${c.textPrimary};
-`;
-
-const Lead = styled.p`
-  margin: 4px 0 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: ${c.textSecondary};
-`;
-
-const BalanceBox = styled.div`
+const Balances = styled.div`
   display: flex;
-  align-items: center;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
+/* 기프트카드 잔액 상자처럼 */
+const Balance = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   padding: 10px 16px;
   border: 1px solid ${c.borderGray};
   border-radius: 8px;
-  background: ${c.white};
   font-size: 14px;
-  color: ${c.textSecondary};
   strong {
-    font-size: 24px;
-    line-height: 30px;
-    color: ${c.textPrimary};
+    font-size: 20px;
+    color: ${c.success};
+    font-variant-numeric: tabular-nums;
+  }
+  .sub {
+    font-size: 12px;
+    color: ${c.textSecondary};
     font-variant-numeric: tabular-nums;
   }
 `;
@@ -82,93 +92,199 @@ const Plans = styled.div`
   }
 `;
 
-const Plan = styled.div<{ $featured: boolean }>`
-  position: relative;
+/* 상품 검색 결과 카드: 회색 이미지 칸, 제목, 할인율과 가격, 정가, 노란 버튼 */
+const Card = styled.div`
   display: flex;
   flex-direction: column;
-  padding: 24px 24px 20px;
+  border: 1px solid ${c.borderGray};
+  border-radius: 8px;
+  overflow: hidden;
   background: ${c.white};
-  border: 1px solid ${({ $featured }) => ($featured ? c.accent : c.borderGray)};
-  box-shadow: ${({ $featured }) => ($featured ? `inset 0 0 0 1px ${c.accent}` : 'none')};
-  border-radius: 12px;
-`;
-
-const PlanTag = styled.span`
-  position: absolute;
-  top: -11px;
-  left: 20px;
-  height: 22px;
-  padding: 0 10px;
-  border-radius: 100px;
-  background: ${c.accent};
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 22px;
-`;
-
-const PlanCount = styled.div`
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
-  color: ${c.textPrimary};
-`;
-
-const PlanPrice = styled.div`
-  margin-top: 8px;
-  font-size: 32px;
-  line-height: 40px;
-  font-weight: 700;
-  color: ${c.textPrimary};
-  font-variant-numeric: tabular-nums;
-  span {
-    margin-left: 2px;
-    font-size: 16px;
-    font-weight: 400;
+  .img {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 220px;
+    background: #F7F8F8;
   }
-`;
-
-const PlanUnit = styled.div`
-  margin-top: 2px;
-  font-size: 14px;
-  line-height: 20px;
-  color: ${c.textSecondary};
-  font-variant-numeric: tabular-nums;
-  b {
-    color: ${c.success};
-    font-weight: 700;
-  }
-`;
-
-const PlanList = styled.ul`
-  margin: 16px 0 20px;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  line-height: 20px;
-  color: ${c.textPrimary};
-  li {
+  .body {
     display: flex;
-    gap: 6px;
-    align-items: center;
+    flex-direction: column;
+    flex: 1;
+    padding: 12px 16px 16px;
+  }
+  .name {
+    font-size: 16px;
+    line-height: 24px;
+    color: ${c.textPrimary};
+  }
+  .per {
+    font-size: 14px;
+    line-height: 20px;
+    color: ${c.textPrimary};
+    font-variant-numeric: tabular-nums;
+  }
+  ul {
+    margin: 10px 0 16px;
+    padding-left: 18px;
+    font-size: 14px;
+    line-height: 20px;
   }
   li + li {
-    margin-top: 4px;
+    margin-top: 2px;
   }
-  svg {
-    color: ${c.success};
-    flex: none;
+  .buy {
+    margin-top: auto;
+  }
+  .buy > button {
+    width: 100%;
   }
 `;
 
-const PlanAction = styled.div`
-  margin-top: auto;
-  > button {
-    width: 100%;
-    min-height: 44px;
-    font-size: 15px;
+/* 베스트셀러 배지 모양(오른쪽이 접힌 주황 띠) */
+const Badge = styled.span`
+  position: absolute;
+  top: 12px;
+  left: 0;
+  height: 24px;
+  padding: 0 14px 0 10px;
+  background: #C45500;
+  color: #fff;
+  font-size: 12px;
+  line-height: 24px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%);
+`;
+
+const PriceRow = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+  .deal {
+    font-size: 22px;
+    line-height: 36px;
+    font-weight: 700;
+    color: #CC0C39;
+  }
+  .price {
+    font-size: 34px;
+    line-height: 40px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: ${c.textPrimary};
+  }
+  /* 화폐 기호와 센트: 위첨자로 두되 본 숫자의 절반 이상 크기로 */
+  .price small {
+    position: relative;
+    top: -0.55em;
+    margin: 0 2px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  /* 원은 숫자 뒤 기준선에 */
+  .price small.unit {
+    top: 0;
+    font-size: 22px;
   }
 `;
+
+const ListPrice = styled.div`
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: ${c.textSecondary};
+  font-variant-numeric: tabular-nums;
+  s {
+    margin-left: 4px;
+  }
+`;
+
+const Secure = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: ${c.textSecondary};
+`;
+
+/* 겹쳐 쌓인 A4 용지: 장수가 많을수록 뒤에 깔린 장이 늘어난다 */
+const Stack = styled.div`
+  position: relative;
+  height: 156px;
+  aspect-ratio: 210 / 297;
+  .sheet {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.1), 0 2px 6px rgba(15, 17, 17, 0.08);
+  }
+  .top {
+    display: flex;
+    flex-direction: column;
+    gap: 7%;
+    padding: 16% 12%;
+  }
+  .top span {
+    height: 3px;
+    border-radius: 1px;
+    background: #E3E6E6;
+  }
+  .top .head {
+    height: 6px;
+    width: 46%;
+    margin: 0 auto 6%;
+    background: #C8CDD0;
+  }
+  .count {
+    position: absolute;
+    right: -28px;
+    bottom: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px 4px 4px;
+    background: #fff;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px rgba(15, 17, 17, 0.12), 0 4px 12px rgba(15, 17, 17, 0.12);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .count i {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: #185ABD;
+    color: #fff;
+    font-style: normal;
+    font-size: 12px;
+  }
+`;
+
+function Sheets({ n }: { n: number }) {
+  const back = Math.min(3, n - 1);
+  return (
+    <Stack aria-hidden>
+      {Array.from({ length: back }, (_, k) => back - k).map((i) => (
+        <div key={i} className="sheet" style={{ transform: `translate(${i * 8}px, ${-i * 8}px)` }} />
+      ))}
+      <div className="sheet top">
+        <span className="head" />
+        {[92, 80, 86, 70, 88, 60, 84, 76, 90, 66].map((w, i) => (
+          <span key={i} style={{ width: `${w}%` }} />
+        ))}
+      </div>
+      <div className="count">
+        <i>W</i>× {n}
+      </div>
+    </Stack>
+  );
+}
 
 const ErrorMsg = styled.div`
   margin-top: 16px;
@@ -185,6 +301,8 @@ const Lower = styled.div`
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 32px;
   margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid ${c.borderGray};
   @media (max-width: ${theme.breakpoints.tablet}) {
     grid-template-columns: 1fr;
   }
@@ -192,10 +310,8 @@ const Lower = styled.div`
 
 const SectionTitle = styled.h2`
   margin: 0 0 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid ${c.borderGray};
-  font-size: 18px;
-  line-height: 26px;
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 700;
 `;
 
@@ -203,6 +319,8 @@ const PassList = styled.ul`
   list-style: none;
   margin: 0;
   padding: 0;
+  border: 1px solid ${c.borderGray};
+  border-radius: 8px;
 `;
 
 const PassItem = styled.li`
@@ -210,7 +328,7 @@ const PassItem = styled.li`
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
+  padding: 12px 16px;
   border-bottom: 1px solid ${c.divider};
   font-size: 14px;
   &:last-of-type {
@@ -235,19 +353,26 @@ const PassCount = styled.div`
   }
 `;
 
+/* 주문 내역처럼: 회색 머리줄이 있는 테두리 상자 */
 const Table = styled.table`
   width: 100%;
-  border-collapse: collapse;
+  border: 1px solid ${c.borderGray};
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   th,
   td {
-    padding: 10px 8px;
+    padding: 10px 14px;
     border-bottom: 1px solid ${c.divider};
     text-align: left;
     vertical-align: middle;
   }
   th {
+    background: #F0F2F2;
+    border-bottom-color: ${c.borderGray};
     font-weight: 400;
     color: ${c.textSecondary};
     font-size: 12px;
@@ -258,7 +383,9 @@ const Table = styled.table`
 `;
 
 const Empty = styled.div`
-  padding: 20px 0;
+  padding: 20px 16px;
+  border: 1px solid ${c.borderGray};
+  border-radius: 8px;
   color: ${c.textSecondary};
   font-size: 14px;
 `;
@@ -307,9 +434,9 @@ function fmtNum(n: number): string {
   return n.toLocaleString('ko-KR');
 }
 
-function packageLabel(code: string): string {
-  if (code === 'LEGACY') return '레거시 이용권';
-  if (isPackageCode(code)) return PACKAGES[code].label;
+function packageLabel(code: string, t: Messages): string {
+  if (code === 'LEGACY') return t.point.legacy;
+  if (isPackageCode(code)) return t.point.packLabel(PACKAGES[code].credits);
   return LEGACY_PACKAGE_LABELS[code] ?? code;
 }
 
@@ -326,12 +453,24 @@ export default function PointClient({
   initialHistory,
 }: Props) {
   const router = useRouter();
+  const { t, lang } = useI18n();
   const [totalCredits, setTotalCredits] = useState(initialTotalCredits);
   const [passes, setPasses] = useState<PassRow[]>(initialPasses);
   const [history, setHistory] = useState<DownloadHistoryRow[]>(initialHistory);
   const [busy, setBusy] = useState<PackageCode | null>(null);
   const [done, setDone] = useState<DoneState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [chat, setChat] = useState<{ freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/engine/chat/quota', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => alive && d && setChat(d))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [totalCredits]);
 
   const handleSignOut = useCallback(async () => {
     await authClient.signOut();
@@ -358,17 +497,17 @@ export default function PointClient({
     setBusy(code);
     const pkg = PACKAGES[code];
     try {
-      const completed = await openPassCheckout(pkg.code, user);
+      const completed = await openPassCheckout(pkg.code, user, CURRENCY_COUNTRY[cur]);
       if (!completed) return;
       const total = await waitForCredits(totalCredits);
       if (total === null) {
-        setError('결제는 완료됐어요. 이용권 반영이 지연되고 있으니 잠시 후 새로고침해 주세요.');
+        setError(t.point.delayed);
       } else {
         setDone({ charged: { added: pkg.credits, total } });
       }
       await refresh();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : '결제 요청에 실패했습니다.';
+      const msg = e instanceof Error ? e.message : t.purchase.failed;
       setError(msg);
     } finally {
       setBusy(null);
@@ -387,7 +526,7 @@ export default function PointClient({
       a.click();
       document.body.removeChild(a);
     } catch (e) {
-      alert(e instanceof Error ? e.message : '재다운로드에 실패했습니다.');
+      alert(e instanceof Error ? e.message : t.point.redownloadFailed);
     }
   };
 
@@ -395,82 +534,119 @@ export default function PointClient({
     .filter((p) => p.status === 'active' && p.creditsRemaining > 0 && new Date(p.expiresAt).getTime() > Date.now())
     .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
 
-  const baseUnit = PACKAGES.P1.amount;
-  const PLAN_POINTS: Record<PackageCode, string[]> = {
-    P1: ['워드 파일 1번 받기', '급할 때 한 장만'],
-    P5: ['워드 파일 5번 받기', '자주 쓰는 양식 몇 개'],
-    P20: ['워드 파일 20번 받기', '팀에서 함께 쓰기 좋음'],
+  const cur = currencyOfLang(lang);
+  /** 아마존 가격 표기: 원은 뒤에 작게, 달러는 앞 기호와 센트를 위첨자로, 엔은 앞 기호 */
+  const money = (n: number) => {
+    if (cur === 'KRW')
+      return (
+        <>
+          {fmtNum(n)}
+          <small className="unit">원</small>
+        </>
+      );
+    if (cur === 'USD') {
+      const [d, c] = n.toFixed(2).split('.');
+      return (
+        <>
+          <small>$</small>
+          {Number(d).toLocaleString('en-US')}
+          <small>{c}</small>
+        </>
+      );
+    }
+    return (
+      <>
+        <small>¥</small>
+        {n.toLocaleString('ja-JP')}
+      </>
+    );
   };
 
   return (
     <>
       <Navbar user={user} onSignOut={handleSignOut} credits={totalCredits} />
       <Page>
+        <Breadcrumb items={[{ label: 'SuperWord', onClick: () => router.push('/') }, { label: t.point.title }]} />
         <Head>
           <div>
-            <PageTitle>이용권</PageTitle>
-            <Lead>미리보기와 편집은 무료. 워드 파일로 받을 때 1장씩 씁니다. 같은 버전은 다시 받아도 무료예요.</Lead>
+            <h1>{t.point.title}</h1>
+            <p>{t.point.lead}</p>
           </div>
-          <BalanceBox>
-            보유 이용권
-            <strong>{fmtNum(totalCredits)}장</strong>
-          </BalanceBox>
+          <Balances>
+            <Balance>
+              {t.point.balance}
+              <strong>{t.credits(totalCredits)}</strong>
+            </Balance>
+            {chat && (
+              <Balance title={t.point.chatHint(chat.freePerDay)}>
+                {t.point.chatLabel}
+                <strong>{t.point.chatLeft(chat.freeLeft + chat.bonusLeft)}</strong>
+                <span className="sub">
+                  {t.point.chatBreakdown(chat.freeLeft, chat.freePerDay, chat.bonusLeft)}
+                </span>
+              </Balance>
+            )}
+          </Balances>
         </Head>
 
-        <Plans role="list" aria-label="이용권 묶음">
-          {PACKAGE_LIST.map((pkg) => {
-            const unit = Math.round(pkg.amount / pkg.credits);
-            const save = Math.round((1 - unit / baseUnit) * 100);
-            const featured = pkg.code === 'P20';
+        <Plans role="list" aria-label={t.purchase.packs}>
+          {PACKAGE_LIST.map((p) => {
+            const list = Math.round(PRICES[cur].P1 * p.credits * 100) / 100;
+            const save = discountOf(p.code, cur);
             return (
-              <Plan key={pkg.code} role="listitem" $featured={featured}>
-                {featured && <PlanTag>장당 최저가</PlanTag>}
-                <PlanCount>{pkg.credits}장</PlanCount>
-                <PlanPrice>
-                  {fmtNum(pkg.amount)}
-                  <span>원</span>
-                </PlanPrice>
-                <PlanUnit>
-                  장당 {fmtNum(unit)}원{save > 0 && <>, <b>{save}% 절약</b></>}
-                </PlanUnit>
-                <PlanList>
-                  {PLAN_POINTS[pkg.code].map((t) => (
-                    <li key={t}>
-                      <Icon name="check" size={16} strokeWidth={2.25} />
-                      {t}
-                    </li>
-                  ))}
-                  <li>
-                    <Icon name="check" size={16} strokeWidth={2.25} />
-                    구매일부터 1년 사용
-                  </li>
-                </PlanList>
-                <PlanAction>
-                  <Button variant={featured ? 'buy' : 'primary'} size="lg" onClick={() => handlePurchase(pkg.code)} disabled={busy !== null}>
-                    {busy === pkg.code ? '결제창 여는 중' : `${pkg.credits}장 구매`}
-                  </Button>
-                </PlanAction>
-              </Plan>
+              <Card key={p.code} role="listitem">
+                <div className="img">
+                  {p.code === 'P20' && <Badge>{t.purchase.best}</Badge>}
+                  <Sheets n={p.credits} />
+                </div>
+                <div className="body">
+                  <div className="name">{t.point.packLabel(p.credits)}</div>
+                  <PriceRow>
+                    {save > 0 && <span className="deal">-{save}%</span>}
+                    <span className="price">{money(priceOf(p.code, cur))}</span>
+                  </PriceRow>
+                  <ListPrice style={save > 0 ? undefined : { visibility: 'hidden' }} aria-hidden={save > 0 ? undefined : true}>
+                    {t.point.listPrice}:<s>{t.price(list)}</s>
+                  </ListPrice>
+                  <div className="per">{t.point.per(t.price(unitPriceOf(p.code, cur)))}</div>
+                  <ul>
+                    {t.point.plans[p.code].map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                    <li>{t.point.aiBonus(p.credits * 30)}</li>
+                    <li>{t.point.year}</li>
+                  </ul>
+                  <div className="buy">
+                    <Button variant="primary" size="lg" onClick={() => handlePurchase(p.code)} disabled={busy !== null}>
+                      {busy === p.code ? t.purchase.opening : t.point.buy(p.credits)}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
             );
           })}
         </Plans>
+        <Secure>
+          <Icon name="lock" size={14} />
+          {t.point.secureLine}
+        </Secure>
         {error && <ErrorMsg role="alert">{error}</ErrorMsg>}
 
         <Lower>
           <section>
-            <SectionTitle>보유 중인 이용권</SectionTitle>
+            <SectionTitle>{t.point.active}</SectionTitle>
             {activePasses.length === 0 ? (
-              <Empty>아직 이용권이 없습니다</Empty>
+              <Empty>{t.point.none}</Empty>
             ) : (
               <PassList>
                 {activePasses.map((p) => (
                   <PassItem key={p.id}>
                     <div>
-                      <PassName>{packageLabel(p.packageCode)}</PassName>
-                      <PassMetaText>{formatDate(p.expiresAt)}까지</PassMetaText>
+                      <PassName>{packageLabel(p.packageCode, t)}</PassName>
+                      <PassMetaText>{t.point.until(formatDate(p.expiresAt))}</PassMetaText>
                     </div>
                     <PassCount>
-                      <b>{p.creditsRemaining}</b> / {p.creditsTotal}장
+                      <b>{p.creditsRemaining}</b> / {t.credits(p.creditsTotal)}
                     </PassCount>
                   </PassItem>
                 ))}
@@ -478,21 +654,21 @@ export default function PointClient({
             )}
           </section>
 
-          <section>
-            <SectionTitle>다운로드 기록</SectionTitle>
+          <section id="history">
+            <SectionTitle>{t.point.history}</SectionTitle>
             {history.length === 0 ? (
               <Empty>
-                아직 받은 문서가 없습니다. <Link href="/">문서 만들러 가기</Link>
+                {t.point.noHistory} <Link href="/">{t.done.goMake}</Link>
               </Empty>
             ) : (
               <Table>
                 <thead>
                   <tr>
-                    <th>일시</th>
-                    <th>문서</th>
-                    <th>버전</th>
-                    <th>사용</th>
-                    <th style={{ textAlign: 'right' }} aria-label="다시 받기" />
+                    <th>{t.point.when}</th>
+                    <th>{t.point.doc}</th>
+                    <th>{t.point.version}</th>
+                    <th>{t.point.used}</th>
+                    <th style={{ textAlign: 'right' }} aria-label={t.done.again} />
                   </tr>
                 </thead>
                 <tbody>
@@ -503,10 +679,10 @@ export default function PointClient({
                         <td>{formatDateTime(row.created_at)}</td>
                         <td>{r?.title || r?.label || r?.filename || '-'}</td>
                         <td>{r?.version ? `v${r.version}` : '-'}</td>
-                        <td>{row.credits_used}장</td>
+                        <td>{t.credits(row.credits_used)}</td>
                         <td style={{ textAlign: 'right' }}>
                           <Button variant="link" size="sm" onClick={() => r?.id && handleRedownload(r.id)} disabled={!r?.id}>
-                            다시 받기
+                            {t.done.again}
                           </Button>
                         </td>
                       </tr>
@@ -520,18 +696,18 @@ export default function PointClient({
 
         <Notice>
           <ul>
-            <li>이용권은 구매일부터 1년 동안 쓸 수 있고, 기간이 지나면 사라집니다.</li>
-            <li>쓰지 않은 이용권은 구매일부터 30일 안에 이메일({COMPANY_INFO.email})로 환불을 신청할 수 있어요.</li>
-            <li>결제는 Paddle이 판매 대행사로 처리하며, 표시 가격에 부가세가 포함돼 있습니다.</li>
+            {t.point.notice.map((line) => (
+              <li key={line}>{line.replace('{email}', COMPANY_INFO.email)}</li>
+            ))}
           </ul>
           <NoticeLinks>
-            <Link href="/terms">이용약관</Link>
-            <Link href="/privacy">개인정보처리방침</Link>
-            <Link href="/refund">환불 정책</Link>
+            <Link href="/terms">{t.nav.terms}</Link>
+            <Link href="/privacy">{t.nav.privacy}</Link>
+            <Link href="/refund">{t.nav.refund}</Link>
           </NoticeLinks>
         </Notice>
       </Page>
-      <DoneModal state={done} onClose={() => setDone(null)} extraAction={{ label: '문서 만들러 가기', onClick: () => router.push('/') }} />
+      <DoneModal state={done} onClose={() => setDone(null)} extraAction={{ label: t.done.goMake, onClick: () => router.push('/') }} />
     </>
   );
 }

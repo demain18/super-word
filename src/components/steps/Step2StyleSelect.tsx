@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import { useState } from 'react';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
@@ -66,6 +67,8 @@ export default function Step2StyleSelect({
   onDownload,
   isLoading,
 }: Step2Props) {
+  const { t } = useI18n();
+  const L = t.legacy;
   const [customFeedback, setCustomFeedback] = useState('');
 
   const handleCustomSubmit = () => {
@@ -79,12 +82,10 @@ export default function Step2StyleSelect({
     <Container>
       <div>
         <BackLink onClick={onBack} disabled={isLoading}>
-          양식 선택
+          {L.back1}
         </BackLink>
-        <PanelTitle>양식 스타일</PanelTitle>
-        <PanelSubtitle>
-          스타일을 누르면 양식에 바로 반영돼요. 같은 스타일을 다시 누르면 더 강하게 적용돼요.
-        </PanelSubtitle>
+        <PanelTitle>{L.styleTitle}</PanelTitle>
+        <PanelSubtitle>{L.styleSub}</PanelSubtitle>
       </div>
 
       <List>
@@ -94,19 +95,19 @@ export default function Step2StyleSelect({
             onClick={isLoading ? undefined : () => onStyleSelect(style.id)}
             hoverable={!isLoading}
           >
-            <CardTitle>{style.label}</CardTitle>
-            <CardDesc>{style.description}</CardDesc>
+            <CardTitle>{L.styleOptions[style.id]?.[0] ?? style.label}</CardTitle>
+            <CardDesc>{L.styleOptions[style.id]?.[1] ?? style.description}</CardDesc>
           </Card>
         ))}
       </List>
 
       <Section>
-        <FieldLabel htmlFor="style-input">스타일 직접 지정</FieldLabel>
-        <FieldHint>색, 글꼴, 분위기를 설명하세요. 예: 노랑과 주황 톤, 둥근 글꼴</FieldHint>
+        <FieldLabel htmlFor="style-input">{L.customStyle}</FieldLabel>
+        <FieldHint>{L.customStyleHint}</FieldHint>
         <Row>
           <TextInput
             id="style-input"
-            placeholder="원하는 스타일"
+            placeholder={L.customStylePh}
             value={customFeedback}
             onChange={(e) => setCustomFeedback(e.target.value)}
             onKeyDown={(e) => {
@@ -122,18 +123,18 @@ export default function Step2StyleSelect({
             onClick={handleCustomSubmit}
             disabled={!customFeedback.trim() || isLoading}
           >
-            적용
+            {L.apply}
           </Button>
         </Row>
       </Section>
 
       <ActionArea>
         <Button variant="primary" fullWidth size="lg" onClick={onNext} disabled={isLoading}>
-          내용 작성으로 이동
+          {L.toWrite}
         </Button>
         <Button variant="normal" fullWidth onClick={onDownload} disabled={isLoading}>
           <Icon name="download" size={14} />
-          현재 양식 다운로드
+          {L.downloadNow}
         </Button>
       </ActionArea>
     </Container>

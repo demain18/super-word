@@ -3,22 +3,27 @@ import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 import EmotionRegistry from './EmotionRegistry';
 import DevAnnotation from '@/components/dev/DevAnnotation';
+import { I18nProvider } from '@/i18n/I18nProvider';
+import { MESSAGES } from '@/i18n/messages';
+import { getPrefs } from '@/i18n/server';
 
-export const metadata: Metadata = {
-  title: '슈퍼워드 | SuperWord - AI 문서 양식 자동 생성',
-  description:
-    '직장인을 위한 AI 문서 양식 자동 생성 서비스. 외근, 출장, 회의록, 업무보고, 실적부터 견적서와 용역 계약서까지 몇 번의 클릭으로 완성하세요.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { lang } = await getPrefs();
+  return { title: MESSAGES[lang].meta.title, description: MESSAGES[lang].meta.description };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const prefs = await getPrefs();
   return (
-    <html lang="ko">
+    <html lang={prefs.lang}>
       <body>
-        <EmotionRegistry>{children}</EmotionRegistry>
+        <I18nProvider initial={prefs}>
+          <EmotionRegistry>{children}</EmotionRegistry>
+        </I18nProvider>
         <DevAnnotation />
         <Analytics />
       </body>

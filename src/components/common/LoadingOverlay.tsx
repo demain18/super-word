@@ -1,5 +1,6 @@
 'use client';
 
+import { useI18n } from '@/i18n/I18nProvider';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
 import { theme } from '@/styles/theme';
@@ -70,9 +71,9 @@ const MeterFill = styled.div`
   animation: ${fill} 15s ease-out forwards;
 `;
 
-export default function LoadingOverlay({
-  message = '문서를 만들고 있어요',
-}: LoadingOverlayProps) {
+export default function LoadingOverlay({ message }: LoadingOverlayProps) {
+  const { t } = useI18n();
+  message = message || t.loading.default;
   return (
     <Overlay role="status" aria-live="polite">
       <Box>

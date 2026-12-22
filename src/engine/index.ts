@@ -5,4 +5,7 @@ export { buildDoc, displayValue, withDefaults } from './build';
 export { validateDoc, hasErrors } from './validate';
 export { renderHtml, renderHtmlParts } from './render-html';
 export { resolveStyle } from './style';
-export { TEMPLATES, CATEGORIES, getTemplate, categoryLabel, searchTemplates } from './templates';
+export { TEMPLATES, CATEGORIES, getTemplate, categoryLabel, searchTemplates, countryOf, templatesOf } from './templates';
+export * from './locale';
+export * from './custom';
+export * from './regions';

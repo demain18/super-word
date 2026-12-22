@@ -15,9 +15,11 @@ interface DocSheetProps {
   /** full: 회색 바탕 위 A4, 폭에 맞춰 축소 / thumb: 바탕 없이 폭에 맞춘 축소판 */
   variant?: 'full' | 'thumb';
   className?: string;
+  /** 쪽 수를 알려 준다(썸네일도 보이지 않는 곳에서 쪽을 나눠 세어 본다) */
+  onPages?: (n: number) => void;
 }
 
-const THUMB_CSS = `.sw-root{padding:0!important;background:transparent!important;display:block!important}.page{box-shadow:none!important}`;
+const THUMB_CSS = `.sw-root{padding:0!important;background:transparent!important;display:block!important}.page{box-shadow:none!important}.sw-measure{position:absolute!important;left:-99999px;top:0;visibility:hidden;pointer-events:none}.sw-measure .page.paged{height:297mm;overflow:hidden}.sw-measure .page.paged.grow{height:auto}`;
 const FULL_CSS = `.sw-root{padding:24px 24px 64px!important;background:#E3E6E6!important;min-height:100%;flex-direction:column;align-items:center;gap:24px}.page{box-shadow:0 0 0 1px rgba(15,17,17,.10),0 4px 12px rgba(15,17,17,.12)!important}.page.paged{height:297mm;overflow:hidden;background-image:none!important}.page.paged.grow{height:auto}.page .pn{position:absolute;left:0;right:0;bottom:10mm;text-align:center;font-size:8pt;line-height:1;color:#9AA0A6;letter-spacing:.04em}`;
 
 /* ── 쪽 나누기 ─────────────────────────────────────
@@ -73,9 +75,9 @@ function splitOverflow(el: HTMLElement, page: HTMLElement): HTMLElement | null {
 
 const isHeading = (el: Element | null) => !!el && /^H[1-6]$/.test(el.tagName);
 
-function paginate(root: HTMLElement) {
+function paginate(root: HTMLElement): number {
   const src = root.querySelector(':scope > .page') as HTMLElement | null;
-  if (!src) return;
+  if (!src) return 0;
   const queue = Array.from(src.children) as HTMLElement[];
   const proto = src.cloneNode(false) as HTMLElement;
   src.remove();
@@ -124,13 +126,14 @@ function paginate(root: HTMLElement) {
       p.appendChild(pn);
     });
   }
+  return pages.length;
 }
 
 /**
  * 엔진 문서를 그림자 DOM에 그린다. iframe과 달리 입력할 때마다 다시 불러오지 않아
  * 깜박임이 없고 스크롤 위치가 그대로다. 페이지 스타일이 앱으로 새지 않는다.
  */
-export default function DocSheet({ styles, html, variant = 'full', className }: DocSheetProps) {
+export default function DocSheet({ styles, html, variant = 'full', className, onPages }: DocSheetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLStyleElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +163,19 @@ export default function DocSheet({ styles, html, variant = 'full', className }: 
     const root = rootRef.current;
     if (!root) return;
     root.innerHTML = html;
-    if (variant === 'full') paginate(root);
+    if (variant === 'full') {
+      const n = paginate(root);
+      onPages?.(n);
+    } else if (onPages) {
+      // 썸네일은 첫 쪽만 보이니 화면 밖 사본으로 쪽을 나눠 세기만 한다
+      const measure = document.createElement('div');
+      measure.className = 'sw-root sw-measure';
+      measure.innerHTML = html;
+      root.parentNode?.appendChild(measure);
+      const n = paginate(measure);
+      measure.remove();
+      onPages(n);
+    }
   }, [html, styles, variant]);
 
   // 폭에 맞춰 축소(확대는 하지 않음)

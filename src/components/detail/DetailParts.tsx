@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import Icon from '@/components/ui/Icon';
-import { TextArea } from '@/components/ui/form';
+import { useI18n } from '@/i18n/I18nProvider';
 
 const c = theme.colors;
 
@@ -122,6 +122,15 @@ const ViewerBar = styled.div`
   background: ${c.backgroundLight};
   font-size: 12px;
   color: ${c.textSecondary};
+  white-space: nowrap;
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  > span:last-of-type {
+    flex: none;
+  }
 `;
 
 const ViewerBody = styled.div`
@@ -152,10 +161,11 @@ export function PreviewColumn({
   onSelectVersion?: (key: string) => void;
   overlay?: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <LeftCol>
       {versions.length > 0 && (
-        <AltStrip aria-label="저장된 버전">
+        <AltStrip aria-label={t.detail.versionsLabel}>
           {versions.map((v) => (
             <li key={v.key}>
               <AltItem
@@ -289,6 +299,7 @@ export function ActionBar({
   note?: ReactNode;
   actions: BarAction[];
 }) {
+  const { t } = useI18n();
   // 앱 틀(Shell)이 이 높이만큼 줄어들어 고정 줄이 내용을 가리지 않는다
   useEffect(() => {
     const root = document.documentElement;
@@ -300,7 +311,7 @@ export function ActionBar({
 
   return (
     <>
-      <Bar role="region" aria-label="문서 받기">
+      <Bar role="region" aria-label={t.detail.downloadRegion}>
         <BarInner>
           <BarInfo>
             {title && <BarTitle>{title}</BarTitle>}
@@ -327,60 +338,14 @@ export function ActionBar({
 
 /** 이용권 안내 한 줄 */
 export function CreditNote({ loggedIn, credits }: { loggedIn: boolean; credits: number | null }) {
+  const { t } = useI18n();
   return loggedIn ? (
     <>
-      받을 때 이용권 1장, 보유 <b>{credits ?? '…'}장</b>
+      {t.detail.costPre}
+      <b>{credits === null ? '…' : t.credits(credits)}</b>
     </>
   ) : (
-    <>받을 때 Google 로그인과 이용권 1장 필요</>
-  );
-}
-
-/* ── AI로 한 번에 채우기 ─────────────────────────── */
-
-const FillBox = styled.div`
-  padding: 14px 18px;
-  background: ${c.backgroundLight};
-  border: 1px solid ${c.borderGray};
-  border-radius: 8px;
-`;
-
-export function AiFill({ busy, onSubmit, lastMessage }: { busy: boolean; onSubmit: (text: string) => Promise<boolean>; lastMessage?: string | null }) {
-  const [text, setText] = useState('');
-  const submit = async () => {
-    if (!text.trim() || busy) return;
-    if (await onSubmit(text.trim())) setText('');
-  };
-  return (
-    <FillBox>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
-        <Icon name="sparkle" size={14} />
-        말로 한 번에 채우기
-      </div>
-      <div style={{ fontSize: 12, lineHeight: '16px', color: c.textSecondary, marginBottom: 8 }}>
-        메모나 메일을 붙여 넣으면 AI가 알맞은 칸에 나눠 넣습니다. 금액 계산과 형식은 엔진 담당.
-      </div>
-      <TextArea
-        rows={3}
-        value={text}
-        disabled={busy}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="예: 한빛디자인에 홈페이지 디자인 10페이지 페이지당 18만원, 퍼블리싱 10페이지 12만원으로 오늘 날짜 견적"
-        aria-label="채울 내용"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void submit();
-          }
-        }}
-      />
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 }}>
-        <span style={{ fontSize: 12, color: c.textSecondary }}>{busy ? '칸 채우는 중' : lastMessage ?? 'Ctrl + Enter로 보내기'}</span>
-        <Button variant="normal" size="sm" onClick={submit} disabled={!text.trim() || busy}>
-          칸 채우기
-        </Button>
-      </div>
-    </FillBox>
+    <>{t.detail.costGuest}</>
   );
 }
 

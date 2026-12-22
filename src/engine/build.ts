@@ -1,8 +1,10 @@
 import type { BuildCtx, DocModel, FieldDef, Inline, ItemRow, TemplateDef, Values } from './types';
-import { formatBizNo, formatDateKo, formatNumber, formatPhone, formatWon, parseNumber } from './format';
+import { formatBizNo, formatNumber, formatPhone, parseNumber } from './format';
+import { localePack, type LocalePack } from './locale';
+import { applyCustom } from './custom';
 
 /** 필드 하나의 표시용 문자열(형식화 포함). 비어 있으면 '' */
-export function displayValue(field: FieldDef | undefined, raw: unknown): string {
+export function displayValue(field: FieldDef | undefined, raw: unknown, L: LocalePack = localePack('ko')): string {
   if (raw === undefined || raw === null) return '';
   if (Array.isArray(raw)) return '';
   const s = String(raw).trim();
@@ -10,14 +12,15 @@ export function displayValue(field: FieldDef | undefined, raw: unknown): string 
   if (!field) return s;
   switch (field.type) {
     case 'date':
-      return formatDateKo(s);
+      return L.formatDate(s);
     case 'money': {
       const n = parseNumber(s);
-      return Number.isFinite(n) ? formatWon(n) : s;
+      return Number.isFinite(n) ? L.formatMoney(n) : s;
     }
     case 'number': {
       const n = parseNumber(s);
-      return Number.isFinite(n) ? formatNumber(n) : s;
+      if (!Number.isFinite(n)) return s;
+      return L.id === 'ko' ? formatNumber(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
     }
     case 'bizno':
       return formatBizNo(s);
@@ -41,7 +44,8 @@ export function withDefaults(tpl: TemplateDef, values: Values): Values {
 
 export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
   const byId = new Map(tpl.fields.map((f) => [f.id, f]));
-  const s = (id: string) => displayValue(byId.get(id), values[id]);
+  const L = localePack(tpl.locale);
+  const s = (id: string) => displayValue(byId.get(id), values[id], L);
   const v = (id: string, fallback?: string): Inline => {
     const text = s(id);
     if (text) return { text, field: id };
@@ -79,6 +83,8 @@ export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
     items,
     t,
     field: (id) => byId.get(id),
+    locale: L.id,
+    region: typeof values.__region === 'string' ? values.__region : '',
   };
 }
 
@@ -86,7 +92,7 @@ export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
 export function buildDoc(tpl: TemplateDef, values: Values): DocModel {
   const filled = withDefaults(tpl, values);
   const ctx = makeCtx(tpl, filled);
-  return { templateId: tpl.id, title: tpl.name, blocks: tpl.build(ctx) };
+  return { templateId: tpl.id, title: tpl.name, locale: tpl.locale ?? 'ko', blocks: applyCustom(tpl.build(ctx), filled) };
 }
 
 /* ── 템플릿 작성 도우미 ───────────────────────── */
@@ -95,17 +101,19 @@ export function buildDoc(tpl: TemplateDef, values: Values): DocModel {
 export const txt = (text: string, bold = false): Inline => ({ text, bold: bold || undefined });
 
 /** 반복 행 값을 열 형식대로 표시 문자열로 */
-export function cellText(type: string, raw: string | undefined): string {
+export function cellText(type: string, raw: string | undefined, L: LocalePack = localePack('ko')): string {
   const s = String(raw ?? '').trim();
   if (!s) return '';
   if (type === 'money') {
     const n = parseNumber(s);
-    return Number.isFinite(n) ? formatNumber(n) : s;
+    if (!Number.isFinite(n)) return s;
+    return L.id === 'ko' ? formatNumber(n) : L.formatMoney(n);
   }
   if (type === 'number') {
     const n = parseNumber(s);
-    return Number.isFinite(n) ? formatNumber(n) : s;
+    if (!Number.isFinite(n)) return s;
+    return L.id === 'ko' ? formatNumber(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
   }
-  if (type === 'date') return formatDateKo(s);
+  if (type === 'date') return L.formatDate(s);
   return s;
 }

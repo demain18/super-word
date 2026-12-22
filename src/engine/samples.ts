@@ -1,5 +1,9 @@
 import type { Values } from './types';
 import { WORK_SAMPLES } from './templates/work';
+import { US_SAMPLES } from './templates/us';
+import { US2_SAMPLES } from './templates/us2';
+import { JP_SAMPLES } from './templates/jp';
+import { JP2_SAMPLES } from './templates/jp2';
 import { REPORT_SAMPLES } from './templates/report';
 import { BIZ_SAMPLES } from './templates/biz';
 import { OPS_SAMPLES } from './templates/ops';
@@ -11,6 +15,10 @@ import { TRADE_SAMPLES } from './templates/trade';
  * 사업자번호는 체크섬만 맞춘 예시 번호.
  */
 export const SAMPLE_VALUES: Record<string, Values> = {
+  ...US_SAMPLES,
+  ...US2_SAMPLES,
+  ...JP_SAMPLES,
+  ...JP2_SAMPLES,
   ...WORK_SAMPLES,
   ...REPORT_SAMPLES,
   ...BIZ_SAMPLES,

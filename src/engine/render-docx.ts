@@ -18,6 +18,7 @@ import {
 } from 'docx';
 import type { Align, Block, DocModel, Inline, KvRow } from './types';
 import { resolveStyle, type DocStyle, type StyleArg } from './style';
+import { fontFor, localePack, type LocalePack } from './locale';
 import { circledNum } from './render-html';
 
 /** 문서 모델 → DOCX. 미리보기(render-html)와 같은 모델에서 나오므로 내용이 일치한다. */
@@ -110,7 +111,7 @@ function kvTable(rows: KvRow[], cols: 1 | 2, s: DocStyle): Table {
   return new Table({ width: { size: CONTENT_TWIP, type: WidthType.DXA }, columnWidths: gridOf(widths), layout: TableLayoutType.FIXED, rows: trs });
 }
 
-function block(b: Block, s: DocStyle, keepNext = false): (Paragraph | Table)[] {
+function block(b: Block, s: DocStyle, keepNext = false, L: LocalePack = localePack('ko')): (Paragraph | Table)[] {
   switch (b.type) {
     case 'title':
       return [
@@ -221,7 +222,7 @@ function block(b: Block, s: DocStyle, keepNext = false): (Paragraph | Table)[] {
       const head = new TableRow({
         children: [
           new TableCell({
-            children: [para([{ text: '결\n재' }], s, { align: 'center', bold: true })],
+            children: [para([{ text: L.approvalSide }], s, { align: 'center', bold: true })],
             rowSpan: 2,
             borders: borders(s),
             verticalAlign: VerticalAlign.CENTER,
@@ -260,7 +261,7 @@ function block(b: Block, s: DocStyle, keepNext = false): (Paragraph | Table)[] {
             children: [
               para([{ text: p.title }], s, { bold: true, after: 80 }),
               ...p.lines.map((l) => para([{ text: `${l.label}  ` }, ...l.value], s, { after: 40 })),
-              para([{ text: '서명  ' }, { text: '(인)', placeholder: true }], s),
+              para([{ text: `${L.signLabel}  ` }, ...(L.seal ? [{ text: L.seal, placeholder: true }] : [{ text: '______________________' }])], s),
             ],
           })
       );
@@ -279,11 +280,13 @@ function block(b: Block, s: DocStyle, keepNext = false): (Paragraph | Table)[] {
 }
 
 export function renderDocx(doc: DocModel, opts: DocxOptions = {}): Document {
-  const s = resolveStyle(opts.style);
+  const L = localePack(doc.locale);
+  const base = resolveStyle(opts.style);
+  const s = { ...base, font: fontFor(base.font, L) };
   // 표 바로 앞 문단(조항 머리말 등)은 표와 같은 쪽에 붙인다
   const children = doc.blocks.flatMap((b, i) => {
     const next = doc.blocks[i + 1]?.type;
-    return block(b, s, next === 'table' || next === 'kv' || next === 'callout');
+    return block(b, s, next === 'table' || next === 'kv' || next === 'callout', L);
   });
   return new Document({
     creator: 'SuperWord',
