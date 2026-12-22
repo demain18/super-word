@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
@@ -55,6 +55,13 @@ export default function TemplateRequest({ country }: { country: Country }) {
     setOpen(false);
     setState((s) => (s === 'busy' ? s : 'idle'));
   }, []);
+
+  // 보내고 나면 고맙다는 말을 잠깐 보여 주고 알아서 닫는다. 그 사이 다시 쓰기 시작하면 닫지 않는다
+  useEffect(() => {
+    if (state !== 'done') return;
+    const id = setTimeout(close, 1200);
+    return () => clearTimeout(id);
+  }, [state, close]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

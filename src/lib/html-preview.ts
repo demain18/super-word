@@ -1,5 +1,6 @@
 import { ReportType, StyleType, CustomStyleSpec } from '@/types';
 import { AIDocumentContent } from './docx-builder';
+import { DOC_FONTS, docLang, type DocLang } from './ai-doc-lang';
 
 type StyleArg = StyleType | CustomStyleSpec | null;
 
@@ -418,12 +419,22 @@ export function generateTemplatePreviewHtml(
   return wrapPage(buildSectionsHtml(template.title, template.sections, s), s);
 }
 
+/** 한국어 글꼴 자리를 문서 언어의 글꼴로 바꾼다 */
+function previewFont(font: string, lang: DocLang): string {
+  if (lang === 'ko') return font;
+  return font
+    .replace("'Malgun Gothic', '맑은 고딕'", lang === 'ja' ? "'Yu Gothic', 'Hiragino Sans', Meiryo" : `${DOC_FONTS.en.sans}, Arial`)
+    .replace("'Batang', '바탕'", lang === 'ja' ? "'Yu Mincho', 'Hiragino Mincho ProN'" : `'${DOC_FONTS.en.serif}'`);
+}
+
 export function generateAIPreviewHtml(
   reportType: ReportType | null,
   aiContent: AIDocumentContent,
   styleType?: StyleArg
 ): string {
-  const s = getStyle(styleType);
+  const lang = docLang(aiContent.lang);
+  const base = getStyle(styleType);
+  const s = { ...base, font: previewFont(base.font, lang) };
   const sections: TemplateSection[] = [];
 
   // 커스텀 양식(reportType null)·회의록은 결재란을 넣지 않는다.
@@ -443,7 +454,7 @@ export function generateAIPreviewHtml(
     sections.push(ts);
   }
 
-  return wrapPage(buildSectionsHtml(aiContent.title, sections, s), s);
+  return wrapPage(buildSectionsHtml(aiContent.title, sections, s), s, lang);
 }
 
 function buildSectionsHtml(title: string, sections: TemplateSection[], s: StyleSettings): string {
@@ -475,9 +486,9 @@ function buildSectionsHtml(title: string, sections: TemplateSection[], s: StyleS
   return html;
 }
 
-function wrapPage(content: string, s: StyleSettings): string {
+function wrapPage(content: string, s: StyleSettings, lang: DocLang = 'ko'): string {
   return `<!DOCTYPE html>
-<html lang="ko">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <style>

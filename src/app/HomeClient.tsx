@@ -9,6 +9,7 @@ import Step2StyleSelect from '@/components/steps/Step2StyleSelect';
 import Step3ContentFill from '@/components/steps/Step3ContentFill';
 import PurchaseDialog from '@/components/PurchaseDialog';
 import AuthModal from '@/components/AuthModal';
+import { versionLabel } from '@/lib/ai-doc-lang';
 import DoneModal, { type DoneState } from '@/components/DoneModal';
 import Toast from '@/components/Toast';
 import StylePicker from '@/components/StylePicker';
@@ -1319,10 +1320,10 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           status={
             <>
               <span>{t.detail.preview}</span>
-              <span>{legacyVersion ? `${t.detail.version(legacyVersion.version)} ${legacyVersion.label}` : t.detail.making}</span>
+              <span>{legacyVersion ? `${t.detail.version(legacyVersion.version)} ${versionLabel(legacyVersion.label, lang)}` : t.detail.making}</span>
             </>
           }
-          versions={state.versions.map((v, i) => ({ key: String(i), label: `v${v.version}`, title: v.label }))}
+          versions={state.versions.map((v, i) => ({ key: String(i), label: `v${v.version}`, title: versionLabel(v.label, lang) }))}
           activeKey={String(state.currentVersionIndex)}
           onSelectVersion={(key) => {
             if (step === 3) return;

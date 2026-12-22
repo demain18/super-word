@@ -12,6 +12,7 @@ import { ReportType, StyleType, REPORT_TYPES, CustomStyleSpec } from '@/types';
 type StyleArg = StyleType | CustomStyleSpec | undefined;
 import { randomUUID } from 'crypto';
 import { saveReport } from '@/lib/reports';
+import { docLang, GEN_TEXT } from '@/lib/ai-doc-lang';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
@@ -98,6 +99,8 @@ export async function POST(req: NextRequest) {
       if (quota.bonus) usageAction = `bonus:${action}`;
     }
 
+    const lang = docLang(body.lang);
+    const text = GEN_TEXT[lang];
     const sid = sessionId || randomUUID();
     const nextVersion = (currentVersion || 0) + 1;
     const filename = `report_v${nextVersion}.docx`;
@@ -260,21 +263,22 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'EMPTY_PROMPT' }, { status: 400 });
         }
         const model = jsonModel();
-        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildCustomFormPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildCustomFormPrompt(userPrompt, lang));
         const ai = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
         if (!ai?.sections) {
           return NextResponse.json({
             sessionId: sid,
-            message: '양식 생성에 실패했습니다. 다시 시도해주세요.',
+            message: text.generateFailed,
             error: 'parse_error',
           });
         }
+        ai.lang = lang;
         const doc = buildDocumentFromAI(null, ai);
         const buffer = await Packer.toBuffer(doc);
         const previewHtml = generateAIPreviewHtml(null, ai);
         const reportId = await persist(buffer, {
           label: '맞춤 양식',
-          title: ai.title || reportLabel,
+          title: ai.title || text.untitled,
           previewHtml,
           aiContent: ai,
         });
@@ -283,7 +287,7 @@ export async function POST(req: NextRequest) {
           reportId,
           previewHtml,
           aiContent: ai,
-          message: ai.message || '맞춤 양식을 생성했습니다.',
+          message: ai.message || text.generated,
           version: nextVersion,
         });
       }
@@ -300,7 +304,7 @@ export async function POST(req: NextRequest) {
         const reportId = await persist(buffer, {
           label: labelForAction('style', currentStyle),
           style: currentStyle,
-          title: ai.title || reportLabel,
+          title: ai.title || text.untitled,
           previewHtml,
           aiContent: ai,
         });
@@ -309,7 +313,7 @@ export async function POST(req: NextRequest) {
           reportId,
           previewHtml,
           aiContent: ai,
-          message: '스타일을 적용했습니다.',
+          message: text.styled,
           version: nextVersion,
         });
       }
@@ -323,23 +327,24 @@ export async function POST(req: NextRequest) {
         }
         const model = jsonModel();
         const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, 
-          buildCustomEditPrompt(JSON.stringify(ai), instruction)
+          buildCustomEditPrompt(JSON.stringify(ai), instruction, docLang(ai.lang), lang)
         );
         const edited = parseAIResponse<AIDocumentContent & { message?: string }>(result.response.text());
         if (!edited?.sections) {
           return NextResponse.json({
             sessionId: sid,
-            message: '수정에 실패했습니다. 다시 시도해주세요.',
+            message: text.editFailed,
             error: 'parse_error',
           });
         }
+        edited.lang = docLang(edited.lang ?? ai.lang);
         const doc = buildDocumentFromAI(null, edited, currentStyle);
         const buffer = await Packer.toBuffer(doc);
         const previewHtml = generateAIPreviewHtml(null, edited, currentStyle);
         const reportId = await persist(buffer, {
           label: labelForAction('content'),
           style: currentStyle,
-          title: edited.title || reportLabel,
+          title: edited.title || text.untitled,
           previewHtml,
           aiContent: edited,
         });
@@ -348,7 +353,7 @@ export async function POST(req: NextRequest) {
           reportId,
           previewHtml,
           aiContent: edited,
-          message: edited.message || '양식을 수정했습니다.',
+          message: edited.message || text.edited,
           version: nextVersion,
         });
       }
@@ -361,12 +366,12 @@ export async function POST(req: NextRequest) {
         }
         const ai = body.aiContent as AIDocumentContent | undefined;
         const model = jsonModel();
-        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildStyleFromPrompt(userPrompt));
+        const result = await generateTracked(model, { route: 'generate', action: usageAction, guestId, userId }, buildStyleFromPrompt(userPrompt, docLang(ai?.lang), lang));
         const spec = parseAIResponse<CustomStyleSpec & { message?: string }>(result.response.text());
         if (!spec?.font) {
           return NextResponse.json({
             sessionId: sid,
-            message: '스타일 적용에 실패했습니다. 다시 시도해주세요.',
+            message: text.styleFailed,
             error: 'parse_error',
           });
         }
@@ -388,7 +393,7 @@ export async function POST(req: NextRequest) {
           previewHtml,
           styleSpec: spec,
           aiContent: ai ?? undefined,
-          message: spec.message || '스타일을 적용했습니다.',
+          message: spec.message || text.styled,
           version: nextVersion,
         });
       }

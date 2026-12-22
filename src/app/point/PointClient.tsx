@@ -548,6 +548,22 @@ export default function PointClient({
   const purchases = [...passes].sort((a, b) => new Date(b.purchasedAt).getTime() - new Date(a.purchasedAt).getTime());
 
   const cur = currencyOfLang(lang);
+  /**
+   * 결제 금액은 화면 언어의 통화로 보여 준다(그 상품의 해당 통화 판매가).
+   * 실제 청구는 원화라 원화 금액을 작게 함께 적는다. 판매가와 다르게 결제된 건은 원화만 보여 준다.
+   */
+  const paidLabel = (p: PassRow) => {
+    if (p.amountPaid <= 0) return '-';
+    const krw = `₩${fmtNum(p.amountPaid)}`;
+    if (cur === 'KRW') return t.price(p.amountPaid);
+    if (!isPackageCode(p.packageCode) || p.amountPaid !== PRICES.KRW[p.packageCode]) return krw;
+    return (
+      <>
+        {t.price(priceOf(p.packageCode, cur))}
+        <PassMetaText>{t.point.charged(krw)}</PassMetaText>
+      </>
+    );
+  };
   /** 아마존 가격 표기: 원은 뒤에 작게, 달러는 앞 기호와 센트를 위첨자로, 엔은 앞 기호 */
   const money = (n: number) => {
     if (cur === 'KRW')
@@ -687,7 +703,7 @@ export default function PointClient({
                     <tr key={p.id}>
                       <td>{formatDateTime(p.purchasedAt)}</td>
                       <td>{packageLabel(p.packageCode, t)}</td>
-                      <td>{p.amountPaid > 0 ? `₩${fmtNum(p.amountPaid)}` : '-'}</td>
+                      <td>{paidLabel(p)}</td>
                       <td>
                         {p.creditsRemaining} / {t.credits(p.creditsTotal)}
                       </td>

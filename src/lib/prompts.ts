@@ -1,5 +1,14 @@
 import { ReportType, StyleType } from '@/types';
-import { PERSONA, STYLE_PROMPTS } from './persona';
+import { FORM_PERSONA, PERSONA, STYLE_PROMPTS } from './persona';
+import type { DocLang } from './ai-doc-lang';
+
+const LANG_NAME: Record<DocLang, string> = { ko: '한국어', en: '영어', ja: '일본어' };
+const COUNTRY_NAME: Record<DocLang, string> = { ko: '한국', en: '미국', ja: '일본' };
+const STYLE_FONTS: Record<DocLang, string> = {
+  ko: "둥근/귀여운 느낌이면 '나눔스퀘어라운드'·'나눔손글씨', 격식이면 '맑은 고딕'·'바탕'",
+  en: "둥근/귀여운 느낌이면 'Century Gothic'이나 'Comic Sans MS', 격식이면 'Calibri'나 'Times New Roman'",
+  ja: "둥근/귀여운 느낌이면 'BIZ UDPGothic'이나 'HGMaruGothicMPRO', 격식이면 'Yu Gothic'이나 'Yu Mincho'",
+};
 
 const REPORT_LABELS: Record<ReportType, string> = {
   'field-work': '외근 보고서',
@@ -84,8 +93,8 @@ ${currentStyle ? `현재 적용된 스타일: ${STYLE_PROMPTS[currentStyle]}` : 
 - message 필드에 어떤 수정을 적용했는지 안내`;
 }
 
-export function buildStyleFromPrompt(userPrompt: string): string {
-  return `너는 한국어 문서 디자이너다. 사용자의 스타일 요청을 문서 서식 사양(JSON)으로 변환한다.
+export function buildStyleFromPrompt(userPrompt: string, docLang: DocLang = 'ko', replyLang: DocLang = 'ko'): string {
+  return `너는 ${LANG_NAME[docLang]} 문서 디자이너다. 사용자의 스타일 요청을 문서 서식 사양(JSON)으로 변환한다.
 
 사용자 요청:
 ${userPrompt}
@@ -93,7 +102,7 @@ ${userPrompt}
 요청의 분위기·대상·색감·폰트 느낌을 반영해 아래 JSON으로만 응답하라. JSON 외의 다른 텍스트는 포함하지 마라.
 
 {
-  "font": "문서에 쓸 폰트 이름. 둥근/귀여운 느낌이면 '나눔스퀘어라운드'·'나눔손글씨', 격식이면 '맑은 고딕'·'바탕'",
+  "font": "문서에 쓸 폰트 이름 하나. ${STYLE_FONTS[docLang]}",
   "titlePt": 제목 크기(pt, 18~32),
   "headingPt": 소제목 크기(pt, 13~20),
   "bodyPt": 본문 크기(pt, 10~13),
@@ -102,7 +111,7 @@ ${userPrompt}
   "accentColor": "#RRGGBB",
   "borderColor": "#RRGGBB",
   "headerBgColor": "#RRGGBB",
-  "message": "어떤 스타일을 적용했는지 한 줄 설명"
+  "message": "어떤 스타일을 적용했는지 한 줄 설명(${LANG_NAME[replyLang]}로)"
 }
 
 규칙:
@@ -111,8 +120,8 @@ ${userPrompt}
 - 둥근/유치원/팜플렛 느낌이면 폰트도 그에 맞게 선택`;
 }
 
-export function buildCustomFormPrompt(userPrompt: string): string {
-  return `${PERSONA}
+export function buildCustomFormPrompt(userPrompt: string, lang: DocLang = 'ko'): string {
+  return `${FORM_PERSONA[lang]}
 
 ---
 
@@ -121,7 +130,7 @@ export function buildCustomFormPrompt(userPrompt: string): string {
 사용자 요청:
 ${userPrompt}
 
-요청에 맞는 한국 비즈니스 문서 양식의 구조를 설계해주세요. 아직 빈 양식이므로 실제 값 대신 [플레이스홀더]로 채웁니다.
+요청에 맞는 ${COUNTRY_NAME[lang]} 비즈니스 문서 양식의 구조를 설계해주세요. 아직 빈 양식이므로 실제 값 대신 [플레이스홀더]로 채웁니다.
 
 반드시 아래 JSON 형식으로만 응답하세요. JSON 외의 다른 텍스트는 포함하지 마세요.
 
@@ -141,11 +150,12 @@ ${userPrompt}
 - info에는 작성일자·작성자 등 머리 정보 항목을 [플레이스홀더]로 구성
 - 본문 내용은 모두 [플레이스홀더] 형태로(실제 값 넣지 말 것)
 - 표가 어울리는 섹션은 table, 서술이 어울리면 paragraphs 사용
-- 한국 기업 문서 문화에 맞게 자연스럽게 구성`;
+- ${COUNTRY_NAME[lang]} 기업 문서 문화에 맞게 자연스럽게 구성
+- title, info, sections, message의 모든 글자와 [플레이스홀더] 안의 글자까지 ${LANG_NAME[lang]}로만 쓴다(위 JSON 예시의 한국어는 설명일 뿐이다)`;
 }
 
-export function buildCustomEditPrompt(currentContentJson: string, instruction: string): string {
-  return `${PERSONA}
+export function buildCustomEditPrompt(currentContentJson: string, instruction: string, docLang: DocLang = 'ko', replyLang: DocLang = 'ko'): string {
+  return `${FORM_PERSONA[docLang]}
 
 ---
 
@@ -161,6 +171,7 @@ ${instruction}
 반드시 아래 JSON 형식으로만 응답하세요. JSON 외의 다른 텍스트는 포함하지 마세요.
 
 {
+  "lang": "${docLang}",
   "title": "문서 제목",
   "info": [["항목명", "값"]],
   "sections": [
@@ -174,7 +185,9 @@ ${instruction}
 - 사용자가 정보를 제공하면 해당 [플레이스홀더]를 실제 값으로 채움
 - 사용자가 구조 변경을 요청하면 섹션/표를 조정
 - 제공되지 않은 항목은 기존 [플레이스홀더] 유지
-- message에 무엇을 했는지 간단히 안내`;
+- 문서 내용은 지금 문서의 언어(${LANG_NAME[docLang]})로 쓴다. 사용자가 다른 언어로 바꿔 달라고 하면 그 언어로 문서 전체를 바꾼다
+- message에 무엇을 했는지 ${LANG_NAME[replyLang]}로 간단히 안내
+- "lang"에 완성된 문서의 언어를 "ko", "en", "ja" 중 하나로 적는다`;
 }
 
 export function buildContentFillPrompt(

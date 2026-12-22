@@ -18,6 +18,7 @@ import {
   ShadingType,
 } from 'docx';
 import { ReportType, StyleType, CustomStyleSpec } from '@/types';
+import { fontFor, type DocLang } from './ai-doc-lang';
 
 type StyleArg = StyleType | CustomStyleSpec | null;
 
@@ -739,7 +740,8 @@ export function buildDocumentFromAI(
   aiContent: AIDocumentContent,
   styleType?: StyleArg,
 ): Document {
-  const style = getStyle(styleType);
+  const base = getStyle(styleType);
+  const style = { ...base, font: fontFor(base.font, aiContent.lang) };
   const children: (Paragraph | Table)[] = [];
 
   // Title
@@ -863,6 +865,8 @@ export function buildDocumentFromAI(
 }
 
 export interface AIDocumentContent {
+  /** 문서 언어. 없으면 예전에 만든 한국어 문서 */
+  lang?: DocLang;
   title: string;
   info: string[][];
   sections: AISection[];
