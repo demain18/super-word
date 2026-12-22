@@ -31,18 +31,10 @@ const pop = keyframes`
   100% { transform: scale(1); }
 `;
 const draw = keyframes`to { stroke-dashoffset: 0; }`;
-/** 차감: 이전 수에 줄이 그어지고, 새 수가 올라오고, -1이 떠오른다 */
-const strike = keyframes`to { transform: scaleX(1); }`;
 const rise = keyframes`
   from { transform: translateY(6px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 `;
-const floatOut = keyframes`
-  0% { transform: translateY(4px); opacity: 0; }
-  25% { transform: translateY(0); opacity: 1; }
-  100% { transform: translateY(-14px); opacity: 0; }
-`;
-
 const Check = styled.svg`
   path {
     stroke-dasharray: 24;
@@ -57,7 +49,7 @@ const Check = styled.svg`
   }
 `;
 
-/** 결제 완료: 초록 원이 튀어나오고, 체크가 그려지면서 고리가 한 번 퍼진다 */
+/** 결제나 다운로드 완료: 초록 원이 튀어나오고, 체크가 그려지면서 고리가 한 번 퍼진다 */
 const ring = keyframes`
   from { transform: scale(1); opacity: 0.55; }
   to { transform: scale(1.75); opacity: 0; }
@@ -68,6 +60,7 @@ const Paid = styled.div`
   align-items: center;
   padding: 16px 0 12px;
   text-align: center;
+  overflow-wrap: anywhere;
   .big {
     position: relative;
     width: 72px;
@@ -123,67 +116,6 @@ const Paid = styled.div`
     }
     .big path {
       stroke-dashoffset: 0;
-    }
-  }
-`;
-
-/** 이용권 n장 → n-1장 */
-const Tally = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: 15px;
-  line-height: 22px;
-  font-variant-numeric: tabular-nums;
-  .before {
-    position: relative;
-    color: ${c.textSecondary};
-    &::after {
-      content: '';
-      position: absolute;
-      left: -2px;
-      right: -2px;
-      top: 50%;
-      height: 1.5px;
-      background: ${c.textSecondary};
-      transform: scaleX(0);
-      transform-origin: left;
-      animation: ${strike} 260ms 520ms ease-out forwards;
-    }
-  }
-  .arrow {
-    color: ${c.textSecondary};
-    display: flex;
-  }
-  .after {
-    position: relative;
-    font-weight: 700;
-    color: ${c.textPrimary};
-    opacity: 0;
-    animation: ${rise} 280ms 760ms ease-out forwards;
-  }
-  .minus {
-    position: absolute;
-    right: -26px;
-    top: -6px;
-    font-size: 13px;
-    font-weight: 700;
-    color: ${c.error};
-    opacity: 0;
-    animation: ${floatOut} 1100ms 760ms ease-out forwards;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .before::after {
-      animation: none;
-      transform: scaleX(1);
-    }
-    .after {
-      animation: none;
-      opacity: 1;
-    }
-    .minus {
-      display: none;
     }
   }
 `;
@@ -259,6 +191,16 @@ const Hint = styled.p`
   color: ${c.textSecondary};
 `;
 
+function BigCheck() {
+  return (
+      <span className="big">
+        <svg width={42} height={42} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </span>
+  );
+}
+
 interface Props {
   state: DoneState | null;
   onClose: () => void;
@@ -290,17 +232,26 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
       <ModalBody>
         {charged && (
           <Paid role="status">
-            <span className="big">
-              <svg width={42} height={42} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-            </span>
+            <BigCheck />
             <strong>{d.added(charged.added)}</strong>
             <p>
               {d.have}
               <b>{t.credits(charged.total)}</b>
               {download ? d.thenDownload : d.validYear}
             </p>
+          </Paid>
+        )}
+        {!charged && download?.status === 'done' && (
+          <Paid role="status">
+            <BigCheck />
+            <strong>{download.consumed ? d.used : d.notCharged}</strong>
+            {download.remaining !== null && (
+              <p>
+                {d.remaining}
+                <b>{t.credits(download.remaining)}</b>
+              </p>
+            )}
+            <p>{download.filename}</p>
           </Paid>
         )}
         <Steps>
@@ -315,7 +266,7 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
               </div>
             </Step>
           )}
-          {download?.status === 'done' && (
+          {charged && download?.status === 'done' && (
             <Step $tone="done" aria-live="polite">
               <span className="mark pop">
                 <Check width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -324,24 +275,11 @@ export default function DoneModal({ state, onClose, onRedownload, extraAction }:
               </span>
               <div>
                 <strong>{download.consumed ? d.used : d.notCharged}</strong>
-                {download.consumed && download.remaining !== null ? (
-                  <Tally aria-label={`${d.remaining}${t.credits(download.remaining)}`}>
-                    <span className="before">{t.credits(download.remaining + 1)}</span>
-                    <span className="arrow">
-                      <Icon name="chevronRight" size={14} />
-                    </span>
-                    <span className="after">
-                      {t.credits(download.remaining)}
-                      <span className="minus">-1</span>
-                    </span>
-                  </Tally>
-                ) : (
-                  download.remaining !== null && (
-                    <p>
-                      {d.remaining}
-                      <b>{t.credits(download.remaining)}</b>
-                    </p>
-                  )
+                {download.remaining !== null && (
+                  <p>
+                    {d.remaining}
+                    <b>{t.credits(download.remaining)}</b>
+                  </p>
                 )}
                 <p>{download.filename}</p>
               </div>
