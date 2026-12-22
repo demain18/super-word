@@ -736,6 +736,13 @@ export default function Navbar({
   const [scope, setScope] = useState<CategoryId | 'all'>(
     activeCategory && activeCategory !== 'all' ? activeCategory : 'all'
   );
+  // 밖에서 검색어나 분야가 바뀌면(검색 지우기, 분야 클릭) 입력칸도 따라간다
+  const [seen, setSeen] = useState({ q: initialQuery, c: activeCategory });
+  if (seen.q !== initialQuery || seen.c !== activeCategory) {
+    setSeen({ q: initialQuery, c: activeCategory });
+    if (seen.q !== initialQuery) setQuery(initialQuery);
+    if (seen.c !== activeCategory) setScope(activeCategory && activeCategory !== 'all' ? activeCategory : 'all');
+  }
 
   const go = (q: string, cat: CategoryId | 'all') => {
     if (onSearch) onSearch(q, cat);
@@ -770,7 +777,11 @@ export default function Navbar({
           <ScopeSelect
             aria-label={t.nav.searchScope}
             value={scope}
-            onChange={(e) => setScope(e.target.value as CategoryId | 'all')}
+            onChange={(e) => {
+              const cat = e.target.value as CategoryId | 'all';
+              setScope(cat);
+              if (onSearch) onSearch(query, cat);
+            }}
           >
             <option value="all">{t.nav.allTemplates}</option>
             {cats.map((c) => (
@@ -782,7 +793,11 @@ export default function Navbar({
           <SearchInput
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // 홈에서는 치는 대로 바로 찾는다. 다른 페이지는 엔터로 홈에 넘어간다
+              if (onSearch) onSearch(e.target.value, scope);
+            }}
             placeholder={t.nav.searchPlaceholder}
             aria-label={t.nav.searchLabel}
           />

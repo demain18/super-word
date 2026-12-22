@@ -11,7 +11,7 @@ import DocSheet from '@/components/doc/DocSheet';
 import Intro from './Intro';
 import { CATEGORIES, categoryLabel, searchTemplates, templatesOf, tplText } from '@/engine/templates';
 import { useI18n } from '@/i18n/I18nProvider';
-import type { Country } from '@/engine/regions';
+import { COUNTRIES, countryName, type Country } from '@/engine/regions';
 import { buildDoc } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import type { CategoryId, TemplateDef } from '@/engine/types';
@@ -25,6 +25,8 @@ interface CatalogProps {
   onCategory: (cat: CategoryId | 'all') => void;
   onClearQuery: () => void;
   onOpen: (templateId: string) => void;
+  /** 다른 나라 양식: 나라를 바꾸고 연다 */
+  onOpenForeign: (templateId: string) => void;
   onCustomGenerate: (prompt: string) => Promise<boolean>;
   busy: boolean;
   /** 상단 바에서 고른 문서 기준 국가 */
@@ -360,6 +362,83 @@ const CardAction = styled.div`
   }
 `;
 
+/* 다른 나라 양식: 카드 대신 가벼운 줄 목록 */
+const Foreign = styled.section`
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid ${c.borderGray};
+  h3 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 700;
+    color: ${c.textPrimary};
+  }
+  > p {
+    margin: 4px 0 12px;
+    font-size: 14px;
+    line-height: 20px;
+    color: ${c.textSecondary};
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid ${c.borderGray};
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  li + li {
+    border-top: 1px solid ${c.borderGray};
+  }
+`;
+
+const ForeignRow = styled.button`
+  width: 100%;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  background: ${c.white};
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out;
+  &:hover {
+    background: #F7FAFA;
+  }
+  &:focus-visible {
+    outline: 2px solid ${c.accent};
+    outline-offset: -2px;
+  }
+  .country {
+    font-size: 13px;
+    line-height: 18px;
+    color: ${c.textSecondary};
+  }
+  .name {
+    display: block;
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 700;
+    color: ${c.textPrimary};
+  }
+  .sum {
+    display: block;
+    font-size: 13px;
+    line-height: 18px;
+    color: ${c.textSecondary};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .go {
+    font-size: 13px;
+    color: ${c.textLink};
+    white-space: nowrap;
+  }
+`;
+
 const Empty = styled.div`
   padding: 40px 0;
   text-align: center;
@@ -448,7 +527,8 @@ function useListScroll(key: string) {
   return ref;
 }
 
-export default function Catalog({ query, category, onCategory, onClearQuery, onOpen, onCustomGenerate, busy, country }: CatalogProps) {
+export default function Catalog({ query: rawQuery, category, onCategory, onClearQuery, onOpen, onOpenForeign, onCustomGenerate, busy, country }: CatalogProps) {
+  const query = rawQuery.trim();
   const listRef = useListScroll(`${country}|${category}|${query}`);
   const { t, lang } = useI18n();
   const [prompt, setPrompt] = useState('');
@@ -458,6 +538,11 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
   // 그 나라에 양식이 있는 분야만 보여 준다
   const cats = useMemo(() => CATEGORIES.filter((cat) => all.some((t) => t.category === cat.id)), [all]);
   const results = useMemo(() => searchTemplates(query, category, country, lang), [query, category, country, lang]);
+  // 결과가 적으면 다른 나라 양식도 보여 준다(재직증명서를 미국에서 찾는 경우 등)
+  const foreign = useMemo(() => {
+    if (!query || results.length >= 4) return [];
+    return COUNTRIES.filter((x) => x.ready && x.id !== country).flatMap((x) => searchTemplates(query, 'all', x.id, lang).map((tp) => ({ tp, country: x.id })));
+  }, [query, results.length, country, lang]);
   // 전체 양식에서는 분야별로 묶어 보여 준다(분야 순서는 사이드바와 같다)
   const grouped = useMemo(() => {
     if (category !== 'all') return null;
@@ -592,7 +677,7 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
         </Side>
 
         <ListArea ref={listRef} aria-label={t.catalog.list}>
-          {category === 'all' && !query.trim() && (
+          {category === 'all' && !query && (
             <Intro
               country={country}
               count={all.length}
@@ -631,6 +716,29 @@ export default function Catalog({ query, category, onCategory, onClearQuery, onO
             ) : (
               <Grid>{results.map(renderCard)}</Grid>
             )
+          )}
+          {foreign.length > 0 && (
+            <Foreign aria-labelledby="foreign-h">
+              <h3 id="foreign-h">{t.catalog.foreignTitle}</h3>
+              <p>{t.catalog.foreignNote}</p>
+              <ul>
+                {foreign.slice(0, 8).map(({ tp, country: cc }) => {
+                  const x = tplText(tp, lang);
+                  return (
+                    <li key={tp.id}>
+                      <ForeignRow type="button" onClick={() => onOpenForeign(tp.id)}>
+                        <span className="country">{countryName(cc, lang)}</span>
+                        <span>
+                          <span className="name">{x.name}</span>
+                          <span className="sum">{x.summary}</span>
+                        </span>
+                        <span className="go">{t.catalog.foreignGo(countryName(cc, lang))}</span>
+                      </ForeignRow>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Foreign>
           )}
         </ListArea>
       </Wrap>

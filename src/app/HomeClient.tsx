@@ -11,6 +11,7 @@ import PurchaseDialog from '@/components/PurchaseDialog';
 import AuthModal from '@/components/AuthModal';
 import DoneModal, { type DoneState } from '@/components/DoneModal';
 import Toast from '@/components/Toast';
+import StylePicker from '@/components/StylePicker';
 import RecentProjects, { projectLabel } from '@/components/RecentProjects';
 import WorkBar from '@/components/layout/WorkBar';
 import LoadingOverlay from '@/components/common/LoadingOverlay';
@@ -28,9 +29,7 @@ import {
   ProductTitle,
   SectionTitle,
   StepTracker,
-  Swatch,
   TextLink,
-  ToggleButton,
 } from '@/components/ui/amz';
 import Icon from '@/components/ui/Icon';
 import { AppState, ReportType, StyleType, Message, VersionEntry } from '@/types';
@@ -107,13 +106,6 @@ const Meta = styled.div`
   display: flex;
   align-items: center;
   gap: 4px;
-`;
-
-const Toggles = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 4px 0 10px;
 `;
 
 const FormActions = styled.div`
@@ -248,7 +240,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     setFocusField(id);
   }, []);
   // 화면 언어와 문서 기준 국가(상단 바, 쿠키에 저장)
-  const { t, lang, jurisdiction } = useI18n();
+  const { t, lang, jurisdiction, setJurisdiction } = useI18n();
   const styleName = (s: StyleType | null) => styleNameOf(t, s);
 
   // 대화식 작성: 양식별 대화와 마지막 답 직전 값(되돌리기용)
@@ -278,11 +270,12 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     (q: string, cat: CategoryId | 'all') => {
       setQuery(q);
       setCategory(cat);
-      setState((prev) => ({ ...prev, currentStep: 1, lockedVersionIndex: null, messages: [] }));
+      setState((prev) => (prev.currentStep === 1 ? prev : { ...prev, currentStep: 1, lockedVersionIndex: null, messages: [] }));
       window.scrollTo({ top: 0 });
     },
     []
   );
+
 
   const refreshCredits = useCallback(async () => {
     try {
@@ -393,6 +386,20 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     window.scrollTo({ top: 0 });
   }, [withRegion]);
 
+  /** 다른 나라 양식을 고르면 그 나라로 바꾸고 바로 연다 */
+  const openForeign = useCallback(
+    (templateId: string) => {
+      const t = getTemplate(templateId);
+      if (!t) return;
+      const j = { country: countryOf(t), state: jurisdiction.state };
+      setJurisdiction(j);
+      handleJurisdiction(j);
+      setQuery('');
+      openTemplate(templateId);
+    },
+    [jurisdiction.state, setJurisdiction, handleJurisdiction, openTemplate]
+  );
+
   const issues = useMemo(() => (tpl && engine ? validateDoc(tpl, engine.values) : []), [tpl, engine]);
   const errorCount = issues.filter((i) => i.level === 'error').length;
   const warningCount = issues.filter((i) => i.level === 'warning').length;
@@ -401,6 +408,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     [issues, showAllIssues, touched]
   );
 
+  // 스타일 카드용: 지금 문서 한 벌을 4가지 스타일로 그린다
+  const styleDoc = useMemo(() => (tpl && engine ? buildDoc(tpl, engine.values) : null), [tpl, engine]);
   const sheet = useMemo(() => {
     if (!tpl || !engine) return null;
     const parts = renderHtmlParts(buildDoc(tpl, engine.values), { style: engine.style, watermark: WATERMARK });
@@ -1154,8 +1163,12 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           <CenterCol>
             <ProductTitle>{tplName}</ProductTitle>
             <Byline>
-              <TextLink type="button" onClick={() => goCatalog('', tpl.category)}>
-                {t.detail.more(categoryLabel(tpl.category, lang))}
+              {/* 이전 단계로: 내용 작성 → 스타일, 스타일 → 양식 선택 */}
+              <TextLink type="button" onClick={() => (step === 3 ? handleStepNavigate(2) : goCatalog(query, category))}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <Icon name="chevronLeft" size={14} />
+                  {step === 3 ? t.detail.backStyle : t.detail.backCatalog}
+                </span>
               </TextLink>
             </Byline>
             {tpl.risk === 'high' && (
@@ -1170,17 +1183,16 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
               <>
                 <Section>
                   <OptionLabel name={t.detail.style} value={styleName(engine.style)} />
-                  <Toggles>
-                    {ENGINE_STYLES.map((s) => (
-                      <ToggleButton key={s.key} type="button" $selected={engine.style === s.id} aria-pressed={engine.style === s.id} onClick={() => setEngineStyle(s.id)}>
-                        <Swatch head={s.head} line={s.line} serif={s.serif} />
-                        <span>
-                          <strong>{t.styles[s.key][0]}</strong>
-                          <small>{t.styles[s.key][1]}</small>
-                        </span>
-                      </ToggleButton>
-                    ))}
-                  </Toggles>
+                  <StylePicker
+                    choices={ENGINE_STYLES.map((s) => ({
+                      key: s.key,
+                      label: t.styles[s.key][0],
+                      desc: t.styles[s.key][1],
+                      selected: engine.style === s.id,
+                      onSelect: () => setEngineStyle(s.id),
+                      sheet: renderHtmlParts(styleDoc!, { style: s.id }),
+                    }))}
+                  />
                   <Meta>{t.detail.styleNote}</Meta>
                 </Section>
                 <Divider />
@@ -1358,7 +1370,6 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         activeCategory={step === 1 ? category : tpl ? tpl.category : null}
         initialQuery={query}
         onJurisdiction={handleJurisdiction}
-        key={`nav-${query}-${category}`}
       />
       <WorkBar
         left={<StepTracker current={step} canGo={(n) => n === 1 || hasDoc} onGo={handleStepNavigate} />}
@@ -1380,6 +1391,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             onCategory={(cat) => goCatalog(query, cat)}
             onClearQuery={() => goCatalog('', category)}
             onOpen={openTemplate}
+            onOpenForeign={openForeign}
             onCustomGenerate={handleCustomGenerate}
             busy={state.isLoading}
             country={jurisdiction.country}
