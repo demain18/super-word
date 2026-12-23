@@ -2,8 +2,11 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-/** A4 너비(210mm)를 CSS px로 */
-export const A4_PX = (210 / 25.4) * 96;
+/** 용지 크기와 위아래 여백(mm). 엔진이 .page에 data-paper로 적어 준다(A4 또는 레터) */
+const paperOf = (el: Element | null | undefined): [number, number, number] => {
+  const [w, h, my] = (el?.getAttribute('data-paper') ?? '').split('x').map(Number);
+  return w && h ? [w, h, my || 25.4] : [210, 297, 25.4];
+};
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -26,26 +29,27 @@ interface DocSheetProps {
   styles: string;
   /** renderHtmlParts의 html (.page 하나) */
   html: string;
-  /** full: 회색 바탕 위 A4, 폭에 맞춰 축소 / thumb: 바탕 없이 폭에 맞춘 축소판 */
+  /** full: 회색 바탕 위 용지, 폭에 맞춰 축소 / thumb: 바탕 없이 폭에 맞춘 축소판 */
   variant?: 'full' | 'thumb';
   className?: string;
   /** 쪽 수를 알려 준다(썸네일도 보이지 않는 곳에서 쪽을 나눠 세어 본다) */
   onPages?: (n: number) => void;
 }
 
-const THUMB_CSS = `.sw-root{padding:0!important;background:transparent!important;display:block!important}.page{box-shadow:none!important}.sw-measure{position:absolute!important;left:-99999px;top:0;visibility:hidden;pointer-events:none}.sw-measure .page.paged{height:297mm;overflow:hidden}.sw-measure .page.paged.grow{height:auto}`;
-const FULL_CSS = `.sw-root{padding:24px 24px 64px!important;background:#E3E6E6!important;min-height:100%;flex-direction:column;align-items:center;gap:24px}.page{box-shadow:0 0 0 1px rgba(15,17,17,.10),0 4px 12px rgba(15,17,17,.12)!important}.page.paged{height:297mm;overflow:hidden;background-image:none!important}.page.paged.grow{height:auto}.page .pn{position:absolute;left:0;right:0;bottom:10mm;text-align:center;font-size:8pt;line-height:1;color:#9AA0A6;letter-spacing:.04em}`;
+// 축소판은 쪽을 나누지 않으므로 표지 아래를 비워 본문이 비치지 않게 한다
+const THUMB_CSS = `.cover{margin-bottom:60mm}.sw-root{padding:0!important;background:transparent!important;display:block!important}.page{box-shadow:none!important}.sw-measure{position:absolute!important;left:-99999px;top:0;visibility:hidden;pointer-events:none}.sw-measure .page.paged{height:var(--ph,297mm);overflow:hidden}.sw-measure .page.paged.grow{height:auto}`;
+const FULL_CSS = `.sw-root{padding:24px 24px 64px!important;background:#E3E6E6!important;min-height:100%;flex-direction:column;align-items:center;gap:24px}.page{box-shadow:0 0 0 1px rgba(15,17,17,.10),0 4px 12px rgba(15,17,17,.12)!important}.page.paged{height:var(--ph,297mm);overflow:hidden;background-image:none!important}.page.paged.grow{height:auto}.page .pn{position:absolute;left:0;right:0;bottom:10mm;text-align:center;font-size:8pt;line-height:1;color:#9AA0A6;letter-spacing:.04em}`;
 
 /* ── 쪽 나누기 ─────────────────────────────────────
- * 한 장짜리 .page를 A4 높이(297mm)마다 여러 장으로 나눈다. 블록 단위로 옮기고,
+ * 한 장짜리 .page를 용지 높이마다 여러 장으로 나눈다. 블록 단위로 옮기고,
  * 쪽을 넘는 표는 행 단위로, 목록은 항목 단위로 쪼갠다(표 머리는 다음 쪽에 다시 붙인다).
  * 측정은 쪽 높이에 대한 비율로 해서 화면 축소(zoom)와 상관없이 맞는다. DOCX의 실제 쪽 나눔과
- * 줄 단위까지 같지는 않지만, 같은 여백(위아래 25.4mm) 기준이라 거의 같은 자리에서 나뉜다. */
-const PAD_RATIO = 25.4 / 297;
+ * 줄 단위까지 같지는 않지만, 같은 여백 기준이라 거의 같은 자리에서 나뉜다. */
 
 function bottomLimit(page: HTMLElement) {
   const r = page.getBoundingClientRect();
-  return r.bottom - r.height * PAD_RATIO;
+  const [, h, my] = paperOf(page);
+  return r.bottom - r.height * (my / h);
 }
 
 function fits(page: HTMLElement, el: Element) {
@@ -220,6 +224,7 @@ function paginate(root: HTMLElement): number {
   if (!src) return 0;
   const queue = Array.from(src.children) as HTMLElement[];
   const proto = src.cloneNode(false) as HTMLElement;
+  proto.style.setProperty('--ph', `${paperOf(src)[1]}mm`);
   src.remove();
   const pages: HTMLElement[] = [];
   const newPage = () => {
@@ -239,6 +244,10 @@ function paginate(root: HTMLElement): number {
       page.appendChild(el);
       page.classList.add('front');
       if (queue.length) page = newPage();
+      continue;
+    }
+    if (el.matches('.pb')) {
+      if (page.children.length) page = newPage();
       continue;
     }
     page.appendChild(el);
@@ -364,14 +373,14 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
     const fit = () => {
       const pad = variant === 'thumb' ? 0 : 48;
       const avail = host.clientWidth - pad;
-      const z = Math.min(1, Math.max(0.1, avail / A4_PX));
+      const z = Math.min(1, Math.max(0.1, avail / ((paperOf(root.querySelector('.page'))[0] / 25.4) * 96)));
       root.style.zoom = String(z);
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(host);
     return () => ro.disconnect();
-  }, [variant]);
+  }, [variant, html]);
 
   return <div ref={hostRef} className={className} />;
 }

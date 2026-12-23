@@ -179,6 +179,7 @@ export const employmentContract: TemplateDef = {
         formGroup('사업주', [
           [['사업체명', val(ctx, 'employer', '사업체명')], ['대표자', val(ctx, 'employerCeo', '대표자')]],
           [['소재지', val(ctx, 'employerAddr', '소재지')]],
+          ...(ctx.has('employerBizNo') ? [[['사업자등록번호', val(ctx, 'employerBizNo')] as [string, Inline[]]]] : []),
         ]),
         formGroup('근로자', [
           [['성명', val(ctx, 'employee', '성명')], ['생년월일', val(ctx, 'employeeBirth', '생년월일')]],

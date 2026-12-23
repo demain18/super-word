@@ -107,8 +107,11 @@ export const clauses = (ctx: BuildCtx, prefix: string, list: Array<[string, stri
     return [head, para(ctx, `${prefix}-${n}-b`, body)];
   });
 
-/** 표 안 날짜는 칸이 좁아 2026.12.22로 쓴다(한국어 문서) */
-const dateCell = (ctx: BuildCtx, type: string, raw?: string) => (type === 'date' && ctx.locale === 'ko' ? parseDate(raw ?? '')?.replace(/-/g, '.') : undefined);
+/** 표 안 날짜는 칸이 좁아 짧게 쓴다(2026.12.22, 12/22/2026, 2026/12/22) */
+const dateCell = (ctx: BuildCtx, type: string, raw?: string) => {
+  const iso = type === 'date' ? parseDate(raw ?? '') : null;
+  return iso ? localePack(ctx.locale).cellDate(iso) : undefined;
+};
 
 /** 반복 행 표. 빈 행은 emptyRows만큼 채워 양식 모양을 유지한다 */
 export const itemsTable = (
@@ -132,15 +135,18 @@ export const itemsTable = (
     ...cols.map((c) => [{ text: dateCell(ctx, c.type, r[c.id]) ?? cellText(c.type, r[c.id], localePack(ctx.locale)), field }]),
     ...(o.extra ?? []).map((e) => [{ text: e.value(r) }]),
   ]);
+  // 아무것도 안 넣은 빈 양식에는 합계 0을 찍지 않는다
+  const foot = rows.length ? o.foot : o.foot?.map((f) => ({ ...f, value: [{ text: '' }] }));
   const empty = Math.max(0, (def?.emptyRows ?? 3) - body.length);
   for (let i = 0; i < empty; i++) body.push(head.map(() => [{ text: '' }]));
-  return { id, type: 'table', head, widths, align: [...align], rows: body, foot: o.foot, fill: o.fill, join: o.join, merge: o.merge, cap: o.cap };
+  return { id, type: 'table', head, widths, align: [...align], rows: body, foot, fill: o.fill, join: o.join, merge: o.merge, cap: o.cap };
 };
 
 export const approval = (roles: string[] = ['담당', '팀장', '대표']): Block => ({ id: 'approval', type: 'approval', roles });
 
 export const callout = (id: string, label: string, value: Inline[]): Block => ({ id, type: 'callout', label, value });
 
+/** 필드가 ''인 줄은 손으로 쓰는 빈 칸이다 */
 export const signature = (
   ctx: BuildCtx,
   dateField: string | null,
@@ -150,7 +156,7 @@ export const signature = (
   id: 'signature',
   type: 'signature',
   date: dateField ? [ctx.v(dateField)] : undefined,
-  parties: parties.map((p) => ({ title: p.title, self: p.self, lines: p.lines.map(([label, f]) => ({ label, value: [ctx.v(f, label)] })) })),
+  parties: parties.map((p) => ({ title: p.title, self: p.self, lines: p.lines.map(([label, f]) => ({ label, value: f ? [ctx.v(f, label || undefined)] : [{ text: '' }] })) })),
   to,
 });
 
@@ -276,6 +282,18 @@ export const chapter = (id: string, text: string): Block => ({ id, type: 'headin
 /** 절 제목. level 2 */
 export const section = (id: string, text: string): Block => ({ id, type: 'heading', text, level: 2 });
 
+/** 조항 제목. level 3 */
+export const clause = (id: string, text: string): Block => ({ id, type: 'heading', text, level: 3 });
+
+/** 이름과 주소처럼 줄로 이어지는 칸. 다 비어 있으면 자리 표시를 모두 두어 손으로 쓸 높이를 남긴다 */
+export const stack = (ctx: BuildCtx, name: string, ...rest: string[]): Inline[] => {
+  const blank = ![name, ...rest].some((f) => ctx.has(f));
+  return [{ ...ctx.v(name), bold: true }, ...rest.filter((f) => blank || ctx.has(f)).flatMap((f): Inline[] => [{ text: '\n' }, ctx.v(f)])];
+};
+
+/** 여기서 새 쪽 */
+export const pageBreak = (id: string): Block => ({ id, type: 'break' });
+
 /** ※ 같은 작은 안내 문구 */
 export const note = (ctx: BuildCtx, id: string, text: string): Block => ({ id, type: 'paragraph', runs: ctx.t(text), note: true });
 
@@ -349,7 +367,7 @@ export const table = (
   id: string,
   head: string[],
   rows: Array<Array<string | Inline[]>>,
-  o: { widths?: number[]; align?: Array<'left' | 'center' | 'right'>; foot?: KvRow[]; merge?: number; cap?: string; join?: boolean } = {}
+  o: { widths?: number[]; align?: Array<'left' | 'center' | 'right'>; foot?: KvRow[]; merge?: number; cap?: string; join?: boolean; top?: boolean } = {}
 ): Block => ({
   id,
   type: 'table',
@@ -361,6 +379,7 @@ export const table = (
   merge: o.merge,
   cap: o.cap,
   join: o.join,
+  top: o.top,
 });
 
 /* ── 값 도우미(모든 분야 공용) ──────────────────── */

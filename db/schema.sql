@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS downloads (
   created_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (user_id, report_id)
 );
+-- 법적 고지 동의 기록: 동의한 시각과 그때의 고지 버전(src/lib/legal.ts)
+ALTER TABLE downloads ADD COLUMN IF NOT EXISTS consented_at timestamptz;
+ALTER TABLE downloads ADD COLUMN IF NOT EXISTS consent_version text;
 CREATE INDEX IF NOT EXISTS downloads_user_idx ON downloads (user_id, created_at DESC);
 
 -- 발급된 이용권 1건 = 1행

@@ -3,10 +3,11 @@ import { buildDoc } from '../build';
 import { compose, rowSpans } from '../compose';
 import { ganttGrid, orgGrid } from '../diagram';
 import { fitDoc, headRoom, linesIn, spreadOf } from '../fit';
+import { localePack } from '../locale';
 import { renderHtml } from '../render-html';
 import { renderDocxBuffer } from '../render-docx';
 import { SAMPLE_VALUES } from '../samples';
-import { fxStyle, isDark, lookOf, resolveStyle, skinOf } from '../style';
+import { docStyle, isDark, lookOf, resolveStyle, skinOf } from '../style';
 import { TEMPLATES, getTemplate } from '../templates';
 import type { DocModel, Values } from '../types';
 
@@ -34,17 +35,23 @@ describe('A4 한 장 채우기', () => {
     const items = Array.from({ length: 30 }, (_, i) => item(i));
     expect(rowsOf(fitDoc(quote({ items }), resolveStyle(null)).doc)).toBe(30);
   });
-  it('영문, 일본어 양식은 새 모양을 쓰지 않는다', () => {
-    const doc = buildDoc(TEMPLATES.find((x) => x.country === 'US' && !x.retired)!, {});
-    expect(fitDoc(doc, resolveStyle(null)).doc).toBe(doc);
+  it('쪽을 정해 둔 문서는 쪽마다 따로 채운다', () => {
+    const doc = buildDoc(getTemplate('us-employee-warning')!, {});
+    const at = doc.blocks.findIndex((b) => b.type === 'break');
+    expect(at).toBeGreaterThan(0);
+    const { doc: out, single } = fitDoc(doc, docStyle(null, localePack('en')));
+    expect(single).toBe(false);
+    const tall = (bs: DocModel['blocks']) => bs.reduce((a, b) => a + (b.type === 'form' ? b.groups.flatMap((g) => g.rows.flat()).reduce((x, c) => x + (c.tall ?? 0), 0) : 0), 0);
+    expect(tall(out.blocks.slice(0, at))).toBeGreaterThan(tall(doc.blocks.slice(0, at)));
+    expect(tall(out.blocks.slice(at))).toBeGreaterThan(tall(doc.blocks.slice(at)));
   });
 });
 
 describe('문서 다시 짜기', () => {
-  const kr = TEMPLATES.filter((x) => (x.country ?? 'KR') === 'KR' && !x.retired);
-  it.each(kr.map((x) => [x.id]))('%s: 결재란, 정보표, 숫자 칸이 새 모양으로 바뀌고 표 폭이 맞는다', (id) => {
+  const live = TEMPLATES.filter((x) => !x.retired);
+  it.each(live.map((x) => [x.id]))('%s: 결재란, 정보표, 숫자 칸이 새 모양으로 바뀌고 표 폭이 맞는다', (id) => {
     for (const v of [{}, SAMPLE_VALUES[id] ?? {}]) {
-      const { doc } = fitDoc(buildDoc(getTemplate(id)!, v as Values), resolveStyle(null));
+      const { doc } = fitDoc(buildDoc(getTemplate(id)!, v as Values), docStyle(null, localePack(getTemplate(id)!.locale)));
       expect(doc.blocks.filter((b) => ['kv', 'summary', 'stats', 'approval'].includes(b.type)).map((b) => b.id)).toEqual([]);
       const ids = doc.blocks.map((b) => b.id);
       expect(new Set(ids).size).toBe(ids.length);
@@ -99,22 +106,27 @@ describe('견적서, 재직증명서 서식 모양', () => {
 });
 
 describe('스타일 네 가지', () => {
-  const fx = (n: (typeof STYLES)[number]) => fxStyle(resolveStyle(n), true);
+  const fx = (n: (typeof STYLES)[number]) => docStyle(n, localePack('ko'));
   const [classic, corp, startup, gov] = STYLES.map(fx);
 
   it('표 모양이 서로 다르다', () => {
     const sig = [classic, corp, startup, gov].map((s) => {
       const k = skinOf(s);
-      return JSON.stringify([k.head, k.label, k.outer, k.fit, lookOf(s, 'form').titleRule, lookOf(s, 'form').grid]);
+      return JSON.stringify([k.head, k.label, k.outer, k.fit, lookOf(s).titleRule, lookOf(s).grid]);
     });
     expect(new Set(sig).size).toBe(4);
   });
   it('클래식은 색과 제목 밑줄이 없고 네 변이 닫힌 표, 공공기관은 바탕에 양옆이 트인 표', () => {
     expect([classic.titleColor, classic.headingColor].every(isDark)).toBe(true);
-    expect(lookOf(classic, 'form')).toMatchObject({ titleRule: 'none', grid: 'full' });
+    expect(lookOf(classic)).toMatchObject({ titleRule: 'none', grid: 'full' });
     expect(skinOf(classic).label.bold).toBeFalsy();
     expect(gov.font).toBe('바탕');
     expect(gov.look).toMatchObject({ titleRule: 'double', grid: 'sides' });
+  });
+  it.each(STYLES)('%s: 나라가 달라도 글꼴과 제목 자간 말고는 같다', (n) => {
+    const bare = (id: 'ko' | 'en' | 'ja') => ({ ...docStyle(n, localePack(id)), font: '', titleGap: 0 });
+    expect(bare('en')).toEqual(bare('ko'));
+    expect(bare('ja')).toEqual(bare('ko'));
   });
   it('대기업은 표 머리가 짙은 색에 흰 글자, 스타트업은 바탕을 칠하지 않는다', () => {
     const head = skinOf(corp).head;

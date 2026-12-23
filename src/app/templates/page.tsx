@@ -59,7 +59,7 @@ export default async function TemplatesPage() {
           );
         })}
       </main>
-      <SiteFooter />
+      <SiteFooter lang={lang} />
     </>
   );
 }

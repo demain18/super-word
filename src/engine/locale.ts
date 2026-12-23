@@ -37,6 +37,19 @@ export interface LocalePack {
   signLabel: string;
   /** 도장 자리. 없으면 서명줄만 */
   seal: string | null;
+  /** 서명란에서 도장을 찍을 이름 칸, 그런 칸이 없을 때 넣는 칸 이름 */
+  signName: RegExp;
+  signAdd: string;
+  /** 당사자를 표로 묶지 않고 서명 밑줄로 나란히 쓴다 */
+  signRules: boolean;
+  /** 목차 제목 */
+  toc: string;
+  /** 표 안의 짧은 날짜. iso는 YYYY-MM-DD */
+  cellDate: (iso: string) => string;
+  /** 가운데 제목의 자간(em) */
+  titleGap: number;
+  /** 용지(mm). 좌우 여백 mx는 본문 폭이 언제나 166mm가 되게 정한다. my는 위아래 여백 */
+  paper: { w: number; h: number; mx: number; my: number };
   fonts: { sans: string; serif: string };
   /** HTML 폰트 대체 목록 */
   fontFallback: string;
@@ -85,6 +98,10 @@ const dateWith = (fmt: (y: number, m: number, d: number) => string) => (input: s
   return fmt(y, m, d);
 };
 
+const A4 = { w: 210, h: 297, mx: 22, my: 25.4 };
+/** 레터는 A4보다 짧아 위아래 여백을 0.75인치로 쓴다(미국 서식에 흔한 값) */
+const LETTER = { w: 215.9, h: 279.4, mx: 24.95, my: 19.05 };
+
 /* ── 묶음 ──────────────────────────────────────── */
 
 const ko: LocalePack = {
@@ -96,6 +113,13 @@ const ko: LocalePack = {
   approvalSide: '결\n재',
   signLabel: '서명',
   seal: '(인)',
+  signName: /^(대표자|대표|성명|이름|상호\(성명\)|담당자|확인자|위임인|발신인|확인인|서약자|작성자|서약인|각서인|채권자|채무자|연대보증인|보증인|임대인|임차인|수령인|영수인|신고인|신청인|대리인)$/,
+  signAdd: '성명',
+  signRules: false,
+  toc: '목    차',
+  cellDate: (iso) => iso.replace(/-/g, '.'),
+  titleGap: 0.2,
+  paper: A4,
   fonts: { sans: '맑은 고딕', serif: '바탕' },
   fontFallback: "'Malgun Gothic','맑은 고딕',sans-serif",
   wordBreak: 'keep-all',
@@ -126,6 +150,13 @@ const en: LocalePack = {
   approvalSide: 'Approval',
   signLabel: 'Signature',
   seal: null,
+  signName: /^(name|signature)/i,
+  signAdd: 'Name',
+  signRules: true,
+  toc: 'Contents',
+  cellDate: (iso) => `${iso.slice(5, 7)}/${iso.slice(8)}/${iso.slice(0, 4)}`,
+  titleGap: 0.03,
+  paper: LETTER,
   fonts: { sans: 'Calibri', serif: 'Times New Roman' },
   fontFallback: "Calibri,Arial,'Helvetica Neue',sans-serif",
   wordBreak: 'normal',
@@ -156,6 +187,13 @@ const ja: LocalePack = {
   approvalSide: '決\n裁',
   signLabel: '署名',
   seal: '印',
+  signName: /^(名称|商号|代表者|代表者氏名|氏名|署名|担当者|ご担当者|受領者|委任者|受任者|借主|貸主|連帯保証人|身元保証人|労働者|使用者)$/,
+  signAdd: '氏名',
+  signRules: false,
+  toc: '目    次',
+  cellDate: (iso) => iso.replace(/-/g, '/'),
+  titleGap: 0.2,
+  paper: A4,
   fonts: { sans: 'Yu Gothic', serif: 'Yu Mincho' },
   fontFallback: "'Yu Gothic','Hiragino Sans','Meiryo',sans-serif",
   wordBreak: 'normal',

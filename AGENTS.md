@@ -5,6 +5,16 @@ This version has breaking changes — APIs, conventions, and file structure may 
 <!-- END:nextjs-agent-rules -->
 
 <!-- BEGIN:supabase-db-rules -->
+
+# 양식 추가 규칙 (반드시 준수)
+
+양식을 새로 더하거나 `retired`를 풀 때마다 아래 순서를 지킨다. 기준과 배경은 `docs/TEMPLATES.md`.
+
+1. **먼저 묻는다.** 만들기 전에 어떤 양식을 왜 넣는지(수요 근거, 현지 유료 양식 사례)를 보여주고 사용자에게 승인받는다.
+2. **품질 검사를 통과시킨다.** `npm run quality`의 오류가 0이어야 하고, `npm run check:word -- <양식 id>`로 네 스타일의 예시와 빈 양식을 워드로 뽑아 쪽을 눈으로 확인한다. 검사를 통과시키려고 검사 기준을 낮추지 않는다. 기준이 틀렸다면 사용자에게 먼저 말한다.
+3. **결과를 보여주고 다시 묻는다.** 검사 결과, 확인하지 못한 법 기준, SEO 보고를 알리고 카탈로그에 올려도 되는지 승인받는다.
+4. **승인받은 뒤에만 승인 장부에 적는다.** `src/engine/templates/approvals.json`에 없는 양식은 `npm test`가 실패한다. 사용자가 승인하기 전에는 이 파일을 절대 고치지 않는다. 셸 명령으로 우회해서 고치지도 않는다.
+
 # Supabase DB 작업 규칙 (반드시 준수)
 
 이 프로젝트는 실서비스 유저 데이터가 든 Supabase 프로젝트에 연결돼 있다. DB 작업은 아래 규칙을 반드시 따른다.

@@ -763,6 +763,7 @@ export default function PointClient({
           </ul>
           <NoticeLinks>
             <Link href="/terms">{t.nav.terms}</Link>
+            <Link href="/legal-notice">{t.nav.legalNotice}</Link>
             <Link href="/privacy">{t.nav.privacy}</Link>
             <Link href="/refund">{t.nav.refund}</Link>
           </NoticeLinks>

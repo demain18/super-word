@@ -5,7 +5,7 @@
 import type { Block, Inline, Issue, TemplateDef, Values } from '../types';
 import { daysBetween, parseNumber } from '../format';
 import { usState } from '../regions';
-import { F, bullets, callout, kvRows, note, para, section, signature as kitSignature, splitLines, title } from './kit';
+import { F, bullets, callout, clause, kvRows, note, para, section, signature, splitLines, stack, table, title } from './kit';
 import { governingState, regionOf, usd } from './us';
 
 type Ctx = Parameters<TemplateDef['build']>[0];
@@ -16,13 +16,6 @@ const num = (s: unknown) => {
 };
 const val = (ctx: Ctx, id: string, label?: string): Inline[] => [ctx.v(id, label)];
 const opt = (ctx: Ctx, field: string, blocks: () => Block[]): Block[] => (ctx.has(field) ? blocks() : []);
-
-/** 서명란. 필드가 ''인 줄은 손으로 쓰는 빈 칸 */
-function signature(ctx: Ctx, dateField: string | null, parties: Array<{ title: string; lines: Array<[string, string]>; self?: boolean }>): Block {
-  const b = kitSignature(ctx, dateField, parties);
-  if (b.type !== 'signature') return b;
-  return { ...b, parties: b.parties.map((p, i) => ({ ...p, lines: p.lines.map((l, j) => (parties[i].lines[j][1] ? l : { ...l, value: [{ text: '' }] })) })) };
-}
 
 /** 공증 확인문(일반형). 주마다 문구가 조금 다르다 */
 const notaryBlocks = (ctx: Ctx, who: string): Block[] => [
@@ -122,9 +115,7 @@ export const usBillOfSale: TemplateDef = {
       : [...(ctx.values.kind === 'equipment' ? [['Serial number', val(ctx, 'serial')] as [string, Inline[]]] : [])];
     const transfer = String(ctx.values.transfer ?? 'sale');
     const party = (who: 'seller' | 'buyer'): Inline[] => [
-      ctx.v(who),
-      ...(ctx.has(`${who}Addr`) ? [{ text: `\n${ctx.s(`${who}Addr`)}`, field: `${who}Addr` }] : []),
-      ...(ctx.has(`${who}Phone`) ? [{ text: `\n${ctx.s(`${who}Phone`)}`, field: `${who}Phone` }] : []),
+      ...stack(ctx, who, `${who}Addr`, `${who}Phone`),
       ...(ctx.has(`${who}Id`) ? [{ text: `\nDL ${ctx.s(`${who}Id`)}`, field: `${who}Id` }] : []),
     ];
     const intro =
@@ -135,11 +126,11 @@ export const usBillOfSale: TemplateDef = {
           : 'For the sum stated below, the Seller sells and transfers to the Buyer all rights, title and interest in the property described in this bill of sale.';
     const tax = String(ctx.values.taxPayer ?? 'buyer');
     let n = 0;
-    const h = (id: string, t: string) => section(id, `${++n}. ${t}`);
+    const h = (id: string, t: string) => clause(id, `${++n}. ${t}`);
     return [
       title(transfer === 'gift' ? 'BILL OF SALE (GIFT)' : 'BILL OF SALE'),
       para(ctx, 'intro', intro),
-      kvRows('parties', [['Seller', party('seller')], ['Buyer', party('buyer')]]),
+      table('parties', ['Seller', 'Buyer'], [[party('seller'), party('buyer')]], { widths: [50, 50], top: true }),
       h('prop-h', 'Property'),
       ...(prop.length ? [kvRows('prop', prop)] : []),
       para(ctx, 'desc', '{{description|Description}}'),
@@ -174,7 +165,7 @@ export const usBillOfSale: TemplateDef = {
         ? [h('odo-h', 'Odometer disclosure'), para(ctx, 'odo', 'The Seller certifies that, to the best of the Seller\'s knowledge, the odometer reading stated above reflects the actual mileage of the vehicle unless marked here: [ ] exceeds mechanical limits  [ ] not the actual mileage.')]
         : []),
       { id: 'law', type: 'paragraph', runs: [{ text: 'This bill of sale is governed by the laws of the State of ' }, stateName(ctx), { text: '.' }] },
-      signature(ctx, 'date', [
+      signature(ctx, null, [
         { title: 'SELLER', lines: [['Name', 'seller'], ['Date', '']] },
         { title: 'BUYER', lines: [['Name', 'buyer'], ['Date', '']] },
       ]),
@@ -290,7 +281,7 @@ export const usResignation: TemplateDef = {
         : []),
       para(ctx, 'close', full ? 'I wish you and the company continued success.' : 'Thank you.'),
       para(ctx, 'sincerely', 'Sincerely,'),
-      signature(ctx, null, [{ title: 'EMPLOYEE', lines: [['Name', 'name']] }]),
+      { ...signature(ctx, null, [{ title: '', lines: [['', 'name'], ['', 'position']] }]), gaps: [0, 1] } as Block,
       ...opt(ctx, 'cc', () => [para(ctx, 'cc', 'cc: {{cc}}')]),
     ];
   },
@@ -388,7 +379,7 @@ export const usPowerOfAttorney: TemplateDef = {
     const hot = splitLines(ctx.s('hotPowers')).map((k) => HOT_POWERS.find(([id]) => id === k.toLowerCase())?.[1] ?? k);
     const gifts = splitLines(ctx.s('hotPowers')).some((k) => k.toLowerCase() === 'gifts');
     let n = 0;
-    const h = (id: string, t: string) => section(id, `${++n}. ${t}`);
+    const h = (id: string, t: string) => clause(id, `${++n}. ${t}`);
     const keys = splitLines(ctx.s('powers'));
     const label = (k: string) => POWERS.find(([id]) => id === k.toLowerCase())?.[1] ?? k;
     return [
@@ -427,11 +418,11 @@ export const usPowerOfAttorney: TemplateDef = {
       ...(ctx.values.guardian === 'no' ? [] : [h('guard-h', 'Nomination of guardian'), para(ctx, 'guard', 'If a court must appoint a conservator or guardian of my estate or person, I nominate my agent named above to serve.')]),
       ...(ctx.values.revokePrior === 'no' ? [] : [h('revoke-h', 'Prior powers of attorney'), para(ctx, 'revoke', 'I revoke all earlier general powers of attorney I have signed, except health care powers of attorney.')]),
       { id: 'law', type: 'paragraph', runs: [{ text: 'This power of attorney is governed by the laws of the State of ' }, stateName(ctx), { text: '.' }] },
-      signature(ctx, 'date', [
-        { title: 'PRINCIPAL', lines: [['Name', 'principal']] },
-        { title: 'WITNESS 1', lines: [['Name', ''], ['Address', '']] },
-        { title: 'WITNESS 2', lines: [['Name', ''], ['Address', '']] },
-      ]),
+      signature(ctx, null, [{ title: 'PRINCIPAL', lines: [['Name', 'principal'], ['Date', 'date']] }]),
+      { ...signature(ctx, null, [
+        { title: 'WITNESS 1', lines: [['Name', ''], ['Address', ''], ['Date', '']] },
+        { title: 'WITNESS 2', lines: [['Name', ''], ['Address', ''], ['Date', '']] },
+      ]), id: 'witness-sign' },
       ...notaryBlocks(ctx, 'the Principal'),
       section('agent-h', 'Agent\'s acknowledgment'),
       para(ctx, 'agent-ack', 'By accepting this appointment, I agree to act in good faith, within the scope of authority granted, and in the principal\'s best interest, and to keep the principal\'s property separate from my own.'),

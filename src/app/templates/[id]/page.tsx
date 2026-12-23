@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import SiteFooter from '@/components/layout/SiteFooter';
 import { categoryLabel, getTemplate } from '@/engine/templates';
 import { buildDoc } from '@/engine/build';
+import { localePack } from '@/engine/locale';
 import { renderHtmlParts } from '@/engine/render-html';
 import { SAMPLE_VALUES } from '@/engine/samples';
 import type { FieldDef } from '@/engine/types';
@@ -46,6 +47,9 @@ export default async function TemplatePage({ params }: Props) {
   const x = seoInfo(tpl);
   const { L } = x;
   const sheet = renderHtmlParts(buildDoc(tpl, SAMPLE_VALUES[tpl.id] ?? {}));
+  // 폭 380px에 한 쪽만 보이게 한다. 미국 레터는 A4보다 짧다
+  const { w, h } = localePack(tpl.locale).paper;
+  const sheetHeight = Math.ceil((380 * h) / w);
   const groups = new Map<string, FieldDef[]>();
   for (const f of tpl.fields) groups.set(f.group ?? '', [...(groups.get(f.group ?? '') ?? []), f]);
   const start = `/?form=${tpl.id}&step=style`;
@@ -110,7 +114,7 @@ export default async function TemplatePage({ params }: Props) {
             ))}
           </div>
           <figure className={css.preview}>
-            <div className={css.sheet}>
+            <div className={css.sheet} style={{ height: sheetHeight }}>
               <Preview styles={sheet.css} html={sheet.html} />
             </div>
             <figcaption>{L.preview(x.name)}</figcaption>
@@ -130,7 +134,7 @@ export default async function TemplatePage({ params }: Props) {
           </>
         )}
       </main>
-      <SiteFooter />
+      <SiteFooter lang={x.lang} />
     </div>
   );
 }

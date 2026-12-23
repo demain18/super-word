@@ -1921,7 +1921,7 @@ export const KR2_SAMPLES: Record<string, Values> = {
     effect: '입사 첫날부터 개발 환경을 갖춰 업무 적응 기간을 줄입니다', attachments: '견적서 2부',
   },
   'official-letter': {
-    company: '새벽솔루션', ceo: '박서준', addr: '서울특별시 마포구 월드컵로 12, 5층', tel: '0212345678', email: 'office@saebyeok.co.kr',
+    company: '새벽솔루션', ceo: '박서준', addr: '서울특별시 마포구 월드컵로 12, 5층', tel: '0212345678', fax: '0212345679', email: 'office@saebyeok.co.kr',
     to: '한빛디자인 대표이사', attn: '경영지원팀장', subject: '2027년 유지보수 단가 조정 안내',
     related: '귀사와 당사 간 홈페이지 유지보수 계약(2026. 1. 2.)',
     body: '귀사의 무궁한 발전을 기원합니다.\n인건비와 서버 비용 상승에 따라 2027년 1월부터 월 유지보수 단가를 300,000원에서 330,000원으로 조정하고자 합니다.\n조정 내용에 대한 귀사의 의견을 요청합니다.', replyBy: '2027-01-09',

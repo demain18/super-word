@@ -549,7 +549,7 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
           <PanelInner>
             <PanelHead>
               <h2>
-                {t.recent.panel}<span className="count">{t.recent.count(countLabel(projects.length))}</span>
+                {t.recent.panel}<span className="count">{t.recent.count(countLabel(projects.length))}</span><span className="count">{t.recent.keep}</span>
               </h2>
               <PlainBtn type="button" onClick={() => setOpen(false)}>
                 <Icon name="close" size={14} />

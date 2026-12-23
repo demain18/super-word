@@ -26,14 +26,14 @@ import {
   WidthType,
   convertMillimetersToTwip,
 } from 'docx';
-import type { Align, Block, DocBrand, DocLayout, DocModel, FormCell, FormGroup, FormRow, GridCell, Inline, KvRow } from './types';
-import { refined, rowSpans, signGroups, signLines } from './compose';
-import { fxStyle, lookOf, resolveStyle, skinOf, type DocStyle, type Look, type Skin, type StyleArg, type Tone } from './style';
-import { fontFor, localePack, type LocalePack } from './locale';
-import { circledNum, dark } from './render-html';
+import type { Align, Block, DocBrand, DocLayout, DocModel, FormCell, FormGroup, FormRow, GridCell, GridRow, Inline } from './types';
+import { rowSpans } from './compose';
+import { docStyle, lookOf, skinOf, type DocStyle, type Look, type Skin, type StyleArg, type Tone } from './style';
+import { localePack, type LocalePack } from './locale';
+import { circledNum } from './render-html';
 import {
-  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
-  coverMm, fitDoc, formWidths, linesIn, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, spreadOf, titleOf, titlePtOf,
+  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
+  coverMm, fitDoc, formWidths, linesIn, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
 } from './fit';
 
 /** 문서 모델 → DOCX. 미리보기(render-html)와 같은 모델에서 나오므로 내용이 일치한다. */
@@ -45,17 +45,11 @@ export interface DocxOptions {
 const half = (pt: number) => Math.round(pt * 2);
 
 /** 렌더 중 스타일: 색, 크기에 배치 변주(look)까지 */
-type RS = DocStyle & { k: Look; /** 표의 선과 칸 이름 모양 */ sk: Skin; /** 새 표 모양을 쓰는 문서 */ fx: boolean };
+type RS = DocStyle & { k: Look; /** 표의 선과 칸 이름 모양 */ sk: Skin };
 
-/** 본문 폭(A4 210mm - 좌우 여백 22mm×2)을 twip으로. 표 열 폭을 이 값의 비율로 고정한다 */
-const CONTENT_TWIP = convertMillimetersToTwip(210 - 44);
+/** 본문 폭을 twip으로. 표 열 폭을 이 값의 비율로 고정한다 */
+const CONTENT_TWIP = convertMillimetersToTwip(PAGE_MM.w);
 const twipOf = (pct: number) => Math.round((CONTENT_TWIP * pct) / 100);
-/** 비율 목록 → 열 폭(twip). Word와 LibreOffice 모두 tblGrid를 따라야 비율이 지켜진다 */
-const gridOf = (pcts: number[]) => {
-  const total = pcts.reduce((a, x) => a + x, 0) || 1;
-  return pcts.map((p) => twipOf((p / total) * 100));
-};
-
 const ALIGN: Record<Align, (typeof AlignmentType)[keyof typeof AlignmentType]> = {
   left: AlignmentType.LEFT,
   center: AlignmentType.CENTER,
@@ -82,49 +76,12 @@ function runs(list: Inline[], s: RS, extra: { bold?: boolean; size?: number; col
   return out;
 }
 
-function para(list: Inline[], s: RS, opts: { align?: Align; bold?: boolean; size?: number; after?: number; color?: string; keepNext?: boolean } = {}) {
-  return new Paragraph({
-    keepNext: opts.keepNext,
-    alignment: opts.align ? ALIGN[opts.align] : undefined,
-    spacing: { after: opts.after ?? 0, line: 300 },
-    children: runs(list, s, { bold: opts.bold, size: opts.size, color: opts.color }),
-  });
-}
-
-function borders(s: RS, full = false) {
-  const b = { style: BorderStyle.SINGLE, size: 4, color: s.borderColor };
-  if (s.k.grid === 'open' && !full) return { top: b, bottom: b, left: NONE, right: NONE };
-  return { top: b, bottom: b, left: b, right: b };
-}
-
-const cellPad = (s: RS) =>
-  s.k.density === 'compact' ? { top: 50, bottom: 50, left: 100, right: 100 } : s.k.density === 'airy' ? { top: 120, bottom: 120, left: 160, right: 160 } : { top: 80, bottom: 80, left: 120, right: 120 };
-
-/** 표 머리 칸 색: 회색 칠, 진한 색 칠, 선만 */
-const headFill = (s: RS) => (s.k.tableHead === 'dark' ? (dark(s.headingColor) ? '333333' : s.headingColor) : s.k.tableHead === 'line' ? null : s.headerBgColor);
-const headText = (s: RS) => (s.k.tableHead === 'dark' ? 'FFFFFF' : s.k.tableHead === 'line' ? s.headingColor : undefined);
-
-function cell(children: Paragraph[], s: RS, opts: { header?: boolean; widthPct?: number; span?: number; plainHeader?: boolean; full?: boolean } = {}) {
-  // plainHeader: 정보표 라벨처럼 표 머리 변주를 받지 않는 회색 칸
-  const fill = opts.header ? (opts.plainHeader ? s.headerBgColor : headFill(s)) : null;
-  return new TableCell({
-    children,
-    borders: borders(s, opts.full),
-    columnSpan: opts.span,
-    verticalAlign: VerticalAlign.CENTER,
-    shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
-    width: opts.widthPct ? { size: twipOf(opts.widthPct), type: WidthType.DXA } : undefined,
-    margins: cellPad(s),
-  });
-}
-
 /** 블록 뒤에 띄우는 빈 문단들. 문서 끝에 오면 자리를 차지하지 않게 바꾼다 */
 const GAPS = new WeakSet<object>();
 const asGap = (p: Paragraph): Paragraph => {
   GAPS.add(p);
   return p;
 };
-const spacer = (after = 160) => asGap(new Paragraph({ spacing: { after }, children: [] }));
 
 /** data URL → 바이트와 크기(png는 머리에서 읽고, jpeg는 3:1로 가정) */
 function imageOf(dataUrl: string | undefined): { data: Buffer; type: 'png' | 'jpg'; w: number; h: number } | null {
@@ -144,27 +101,6 @@ function imageRun(img: NonNullable<ReturnType<typeof imageOf>>, maxWmm: number, 
 
 const NONE = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
 const NO_BORDERS = { top: NONE, bottom: NONE, left: NONE, right: NONE };
-
-function kvTable(rows: KvRow[], cols: 1 | 2, s: RS): Table {
-  const per = cols === 2 ? 2 : 1;
-  const widths = per === 2 ? [16, 34, 16, 34] : [24, 76];
-  const trs: TableRow[] = [];
-  for (let i = 0; i < rows.length; i += per) {
-    const chunk = rows.slice(i, i + per);
-    const cells: TableCell[] = [];
-    chunk.forEach((r, j) => {
-      cells.push(cell([para([{ text: r.label }], s, { align: s.k.labelAlign, bold: s.k.tableHead !== 'line' })], s, { header: s.k.tableHead !== 'line', plainHeader: true, widthPct: widths[j * 2] }));
-      cells.push(cell([para(r.value, s)], s, { widthPct: widths[j * 2 + 1] }));
-    });
-    while (cells.length < per * 2) {
-      cells.push(cell([para([{ text: '' }], s)], s, { header: cells.length % 2 === 0 }));
-    }
-    trs.push(new TableRow({ children: cells }));
-  }
-  return new Table({ width: { size: CONTENT_TWIP, type: WidthType.DXA }, columnWidths: gridOf(widths), layout: TableLayoutType.FIXED, rows: trs });
-}
-
-/* ── 새 표 모양(compose.ts의 refined 문서) ─────────── */
 
 const mmT = (mm: number) => convertMillimetersToTwip(mm);
 /** 표 사이 간격. 빈 문단의 기본 줄 높이가 끼지 않게 높이를 고정한다 */
@@ -195,7 +131,7 @@ function labelRuns(label: string, s: RS, tone: Tone = s.sk.label, room = 0): Tex
 }
 
 /** 글자 위에 겹쳐 찍는 직인 */
-function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number): ImageRun {
+function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number, at: [number, number] = [-mm / 2 - 1.5, -mm / 2 + 3]): ImageRun {
   const px = (mm / 25.4) * 96;
   const k = Math.min(px / seal.w, px / seal.h);
   const emu = (v: number) => Math.round(v * 36000);
@@ -204,8 +140,8 @@ function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number): Im
     data: seal.data,
     transformation: { width: Math.round(seal.w * k), height: Math.round(seal.h * k) },
     floating: {
-      horizontalPosition: { relative: HorizontalPositionRelativeFrom.CHARACTER, offset: emu(-mm / 2 - 1.5) },
-      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: emu(-mm / 2 + 3) },
+      horizontalPosition: { relative: HorizontalPositionRelativeFrom.CHARACTER, offset: emu(at[0]) },
+      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: emu(at[1]) },
       allowOverlap: true,
       layoutInCell: true,
       behindDocument: true,
@@ -255,7 +191,7 @@ function formCell(c: FCell, s: RS): TableCell {
     verticalAlign: c.top ? VerticalAlign.TOP : VerticalAlign.CENTER,
     shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
     width: { size: twipOf(c.w), type: WidthType.DXA },
-    margins: { top: c.top ? pad + mmT(0.8) : pad, bottom: pad, left, right },
+    margins: { top: c.top && c.paras ? pad + mmT(0.8) : pad, bottom: pad, left, right },
   });
 }
 
@@ -341,24 +277,55 @@ function groupsTable(groups: FormGroup[], s: RS, L: LocalePack, brand: DocBrand 
   return formTable(ws[0] > 0 ? ws : ws.slice(1), rows);
 }
 
-function gridCell(c: GridCell, w: number, s: RS, keep: boolean, frame?: Edge, more = false): TableCell {
+function gridCell(c: GridCell, w: number, s: RS, keep: boolean, frame?: Edge, more = false, brand?: DocBrand, rules = false, dense = false): TableCell {
+  const pad = dense ? 0.15 : 0.6;
   const edge = c.edge ?? (c.kind && c.kind !== 'none' ? 'trbl' : '');
   const line = { style: BorderStyle.SINGLE, size: 4, color: formOuter(s) };
   const on = (e: string) => (edge.includes(e) ? line : NONE);
   const fill = c.kind === 'head' ? (frame ? s.sk.head.fill : s.headerBgColor) : c.kind === 'bar' ? s.sk.bar : null;
-  const size = c.small ? s.bodyPt - 1.5 : s.bodyPt;
+  const size = c.small ? (rules ? s.bodyPt - 1 : smallPt(s, dense)) : s.bodyPt;
+  const seal = c.seal ? imageOf(brand?.seal) : null;
   const empty = more || !c.runs?.length;
   const list = c.kind === 'head' && frame ? (c.runs ?? []).map((r) => ({ ...r, bold: s.sk.head.bold })) : (c.runs ?? []);
   return new TableCell({
-    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(empty ? 2 : size) }, children: empty ? [] : runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : undefined }) })],
+    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(empty ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
     borders: frame ? formBorders(s, frame) : { top: on('t'), right: on('r'), bottom: on('b'), left: on('l') },
     columnSpan: c.span,
     verticalMerge: more ? VerticalMergeType.CONTINUE : (c.rows ?? 1) > 1 ? VerticalMergeType.RESTART : undefined,
-    verticalAlign: VerticalAlign.CENTER,
+    verticalAlign: rules ? VerticalAlign.BOTTOM : VerticalAlign.CENTER,
     shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
     width: { size: twipOf(w), type: WidthType.DXA },
-    margins: { top: empty ? 0 : mmT(0.6), bottom: empty ? 0 : mmT(0.6), left: c.small || empty ? 0 : 60, right: c.small || empty ? 0 : 60 },
+    margins: { top: empty ? 0 : mmT(pad), bottom: empty ? 0 : mmT(pad), left: c.small || empty || rules ? 0 : 60, right: c.small || empty || rules ? 0 : 60 },
   });
+}
+
+/** 자유 칸 표. 서명 밑줄 표(rules)도 이것으로 그린다 */
+function gridTable(b: { cols: number[]; rows: GridRow[]; frame?: boolean; dense?: boolean }, s: RS, whole: boolean, rules = false, brand?: DocBrand): Table {
+  const total = b.cols.reduce((a, x) => a + x, 0) || 1;
+  const ws = b.cols.map((w) => (w / total) * 100);
+  // 위 행에서 내려온 세로 병합 칸 자리에는 이어지는 칸을 넣는다(formCell과 같은 이유로 직접 합친다)
+  const held = new Map<number, { c: GridCell; left: number }>();
+  const rows = b.rows.map((r, n) => {
+    const cells: TableCell[] = [];
+    const queue = [...r.cells];
+    const keep = whole && n < b.rows.length - 1;
+    for (let at = 0; at < ws.length; ) {
+      const up = held.get(at);
+      const c = up?.c ?? queue.shift();
+      if (!c) break;
+      const span = c.span ?? 1;
+      const rest = (up ? up.left : (c.rows ?? 1)) - 1;
+      const w = ws.slice(at, at + span).reduce((a, x) => a + x, 0);
+      const edge = b.frame ? { top: n === 0, bottom: n === b.rows.length - 1, left: at === 0, right: at + span >= ws.length } : undefined;
+      cells.push(gridCell(c, w, s, keep, edge, !!up, brand, rules, b.dense));
+      if (rest > 0) held.set(at, { c, left: rest });
+      else held.delete(at);
+      at += span;
+    }
+    const texty = r.cells.some((c) => c.runs?.length);
+    return new TableRow({ cantSplit: true, height: { value: mmT(r.mm ?? rowMm(s, s.k)) - (texty ? mmT(b.dense ? 0.3 : 1.2) : 0), rule: texty || !r.mm ? HeightRule.ATLEAST : HeightRule.EXACT }, children: cells });
+  });
+  return formTable(ws, rows);
 }
 
 /** 제목과 결재란 치수의 표. 제목이 없으면 결재란만 오른쪽에 둔다 */
@@ -379,8 +346,7 @@ interface Near {
   next?: Block;
 }
 
-/** 새 모양에서 따로 그리는 블록. 해당 없으면 null */
-function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, joined: boolean, layout: DocLayout, near: Near): (Paragraph | Table)[] | null {
+function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, joined: boolean, layout: DocLayout, near: Near): (Paragraph | Table)[] {
   const tail = 'join' in b && b.join ? [] : [gapPara(BLOCK_GAP)];
   const bottomEdge = !('join' in b && b.join);
   const prose = proseOf(layout);
@@ -402,12 +368,10 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
           border:
             rule === 'double'
               ? { bottom: { style: BorderStyle.DOUBLE, size: 6, color: '333333', space: 6 } }
-              : rule === 'bar' || rule === 'line'
-                ? { bottom: { style: BorderStyle.SINGLE, size: rule === 'bar' ? 18 : 4, color: formOuter(s), space: 6 } }
-                : rule === 'frame'
+              : rule === 'frame'
                   ? { top: { style: BorderStyle.SINGLE, size: 18, color: formOuter(s), space: 5 }, bottom: { style: BorderStyle.SINGLE, size: 6, color: formOuter(s), space: 5 } }
                   : undefined,
-          children: [new TextRun({ text: titleOf(b.text, s.k), font: s.font, size: half(size), bold: true, color: s.titleColor, characterSpacing: Math.round(size * (left ? 0 : 0.2) * 20) })],
+          children: [new TextRun({ text: titleOf(b.text, s.k), font: s.font, size: half(size), bold: true, color: s.titleColor, characterSpacing: Math.round(size * (left ? 0 : (s.titleGap ?? 0.2)) * 20) })],
         }),
         ...(b.sub
           ? [new Paragraph({ alignment: align, keepNext: true, spacing: { before: 0, after, ...exact(s.bodyPt + 1) }, children: [new TextRun({ text: b.sub, font: s.font, size: half(s.bodyPt + 1), color: '444444', characterSpacing: 16 })] })]
@@ -442,12 +406,7 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
           spacing: { before: apart ? 0 : gap, after: mmT(after), ...exact(size) },
           indent: mark === 'bar' ? { left: mmT(2.6) } : undefined,
           border:
-            mark === 'underline'
-              ? { bottom: { style: BorderStyle.SINGLE, size: 4, color: s.borderColor, space: 3 } }
-              : mark === 'bar'
-                ? { left: { style: BorderStyle.SINGLE, size: 18, color: s.headingColor, space: 6 } }
-                : undefined,
-          shading: mark === 'band' ? { type: ShadingType.SOLID, color: s.headerBgColor, fill: s.headerBgColor } : undefined,
+            mark === 'bar' ? { left: { style: BorderStyle.SINGLE, size: 18, color: s.headingColor, space: 6 } } : undefined,
           children: [new TextRun({ text: b.text, font: s.font, size: half(size), bold: true, color: s.headingColor, characterSpacing: lv === 1 ? Math.round(size * 3) : undefined })],
         }),
       ];
@@ -457,6 +416,8 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
       return [
         new Paragraph({
           keepNext: !b.note && stick,
+          // 서명 앞 문단은 나누지 않고 통째로 넘긴다(미리보기와 같은 규칙)
+          keepLines: (!b.note && nt === 'signature') || undefined,
           widowControl: true,
           alignment: b.align ? ALIGN[b.align] : undefined,
           spacing: { before: b.note && near.prev?.type === 'signature' && !near.prev.issuer ? mmT(7) : 0, after: mmT(PARA_GAP), ...exact(size, prose) },
@@ -475,14 +436,19 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
     case 'form':
       return [groupsTable(b.groups, s, L, brand, { top: !joined, bottom: bottomEdge }, keepsWhole(b, s, s.k)), ...tail];
     case 'masthead': {
-      const right = 100 - MAST_LEFT;
+      const wide = b.from ? MAST_TEXT : MAST_LEFT;
+      const right = 100 - wide;
       const ws = MAST_COLS.map((w) => (w * right) / 100);
-      const rows = groupCells(b.party, ws, s, L, brand, { top: true, bottom: true });
+      const seal = b.from ? imageOf(brand?.seal) : null;
+      const textLine = (l: Inline[], stamp = false) => new Paragraph({ spacing: { after: mmT(0.8), ...exact(s.bodyPt) }, children: [...runs(l, s), ...(stamp && seal ? [stampRun(seal, 18, [1, -6])] : [])] });
+      const rows = b.from
+        ? [[new TableCell({ borders: NO_BORDERS, verticalAlign: VerticalAlign.TOP, width: { size: twipOf(right), type: WidthType.DXA }, margins: { top: 0, bottom: 0, left: 0, right: 0 }, children: b.from.map((l, i) => textLine(l, i === b.from!.findIndex((x) => x[0]?.bold))) })]]
+        : groupCells(b.party, ws, s, L, brand, { top: true, bottom: true });
       const left = new TableCell({
         borders: NO_BORDERS,
         rowSpan: rows.length,
         verticalAlign: VerticalAlign.TOP,
-        width: { size: twipOf(MAST_LEFT), type: WidthType.DXA },
+        width: { size: twipOf(wide), type: WidthType.DXA },
         margins: { top: 0, bottom: 0, left: 0, right: mmT(4) },
         children: [
           new Paragraph({
@@ -490,10 +456,10 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
             border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: formOuter(s), space: 2 } },
             children: runs(b.to, s, { bold: true, size: s.bodyPt + 4 }),
           }),
-          ...b.lines.map((l) => new Paragraph({ spacing: { after: mmT(0.8), ...exact(s.bodyPt) }, children: runs(l, s) })),
+          ...b.lines.map((l) => textLine(l)),
         ],
       });
-      return [formTable([MAST_LEFT, ...ws], rows.map((r, i) => formRow(i === 0 ? [left, ...r] : r, s))), gapPara(BLOCK_GAP + 1)];
+      return [formTable(b.from ? [wide, right] : [wide, ...ws], rows.map((r, i) => formRow(i === 0 ? [left, ...r] : r, s))), gapPara(BLOCK_GAP + 1)];
     }
     case 'callout':
       return [
@@ -531,7 +497,7 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
             const next = !more && m > 1 ? false : end;
             // 합계 줄만 다음 쪽에 남지 않게 마지막 두 줄은 합계와 붙인다
             const keep = (whole && (n < b.rows.length - 1 || !bottomEdge)) || (foot.length > 0 && (whole || n >= b.rows.length - 2));
-            return [formCell({ children: more ? [] : runs(c, s), w: ws[i], merge: joinedCell ? (more ? 'more' : 'start') : undefined, keep, align: b.align?.[i], edge: { left: i === 0, right: i === last, bottom: bottomEdge && !foot.length && next } }, s)];
+            return [formCell({ children: more ? [] : runs(c, s), w: ws[i], merge: joinedCell ? (more ? 'more' : 'start') : undefined, keep, top: b.top, align: b.align?.[i], edge: { left: i === 0, right: i === last, bottom: bottomEdge && !foot.length && next } }, s)];
           }),
           s,
           undefined,
@@ -558,36 +524,12 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
         : [];
       return [...cap, formTable(ws, [head, ...body, ...footRows]), ...tail];
     }
-    case 'grid': {
-      const total = b.cols.reduce((a, x) => a + x, 0) || 1;
-      const ws = b.cols.map((w) => (w / total) * 100);
-      // 위 행에서 내려온 세로 병합 칸 자리에는 이어지는 칸을 넣는다(formCell과 같은 이유로 직접 합친다)
-      const held = new Map<number, { c: GridCell; left: number }>();
-      const whole = keepsWhole(b, s, s.k);
-      const rows = b.rows.map((r, n) => {
-        const cells: TableCell[] = [];
-        const queue = [...r.cells];
-        const keep = whole && n < b.rows.length - 1;
-        for (let at = 0; at < ws.length; ) {
-          const up = held.get(at);
-          const c = up?.c ?? queue.shift();
-          if (!c) break;
-          const span = c.span ?? 1;
-          const rest = (up ? up.left : (c.rows ?? 1)) - 1;
-          const w = ws.slice(at, at + span).reduce((a, x) => a + x, 0);
-          const edge = b.frame ? { top: n === 0, bottom: n === b.rows.length - 1, left: at === 0, right: at + span >= ws.length } : undefined;
-          cells.push(gridCell(c, w, s, keep, edge, !!up));
-          if (rest > 0) held.set(at, { c, left: rest });
-          else held.delete(at);
-          at += span;
-        }
-        const texty = r.cells.some((c) => c.runs?.length);
-        return new TableRow({ cantSplit: true, height: { value: mmT(r.mm ?? rowMm(s, s.k)) - (texty ? mmT(1.2) : 0), rule: texty || !r.mm ? HeightRule.ATLEAST : HeightRule.EXACT }, children: cells });
-      });
-      return [formTable(ws, rows), gapPara(BLOCK_GAP)];
-    }
+    case 'grid':
+      return [gridTable(b, s, keepsWhole(b, s, s.k)), gapPara(BLOCK_GAP)];
+    case 'break':
+      return [new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [] })];
     case 'cover': {
-      const m = coverMm(b, s);
+      const m = coverMm(b, s, L.id);
       const align = s.k.titleAlign === 'left' ? AlignmentType.LEFT : AlignmentType.CENTER;
       const rule = { style: BorderStyle.SINGLE, size: 12, color: formOuter(s), space: 22 };
       const line = (runsOf: TextRun[], size: number, before = 0) => new Paragraph({ alignment: align, spacing: { before: mmT(before), after: 0, ...exact(size) }, children: runsOf });
@@ -613,7 +555,7 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
     }
     case 'toc':
       return [
-        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(4), after: mmT(12), ...exact(s.titlePt + 2) }, children: [new TextRun({ text: '목    차', font: s.font, size: half(s.titlePt + 2), bold: true, color: s.titleColor })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(4), after: mmT(12), ...exact(s.titlePt + 2) }, children: [new TextRun({ text: L.toc, font: s.font, size: half(s.titlePt + 2), bold: true, color: s.titleColor })] }),
         ...(b.items ?? []).map(
           (it) =>
             new Paragraph({
@@ -639,11 +581,13 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
         ];
       }
       const [g1, g2, g3 = 10] = b.gaps ?? [9, 8, 10];
+      const d = b.drawn;
+      if (!d) return [];
       const out: (Paragraph | Table)[] = [];
       if (b.date) out.push(new Paragraph({ keepNext: true, alignment: AlignmentType.CENTER, spacing: { before: mmT(g1), after: 0, ...exact(s.bodyPt + 1) }, children: runs(b.date, s, { size: s.bodyPt + 1 }) }));
-      if (b.parties.length === 1) {
+      if ('lines' in d) {
         const at = (PAGE_MM.w * SIGN.left) / 100;
-        const ls = signLines(b.parties[0]);
+        const ls = d.lines;
         ls.forEach((l, i) =>
           out.push(
             new Paragraph({
@@ -657,280 +601,20 @@ function fxBlock(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, jo
         );
       } else {
         out.push(new Paragraph({ keepNext: true, spacing: { before: 0, after: 0, line: mmT(g2), lineRule: LineRuleType.EXACT }, children: [] }));
-        out.push(groupsTable(signGroups(b.parties), s, L, brand, { top: true, bottom: true }, true));
+        out.push('cols' in d ? gridTable(d, s, true, true, brand) : groupsTable(d.groups, s, L, brand, { top: true, bottom: true }, true));
         if (!b.to) out.push(gapPara(BLOCK_GAP));
       }
       if (b.to) out.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(g3), after: 0, ...exact(s.bodyPt + 5) }, children: [...runs(b.to, s, { bold: true, size: s.bodyPt + 5 })] }));
       return out;
     }
-    default:
-      return null;
-  }
-}
-
-function block(
-  b: Block,
-  s: RS,
-  keepNext = false,
-  L: LocalePack = localePack('ko'),
-  layout: DocLayout = 'standard',
-  brand?: DocBrand,
-  joined = false,
-  near: Near = {}
-): (Paragraph | Table)[] {
-  if (s.fx || b.type === 'form' || b.type === 'masthead' || b.type === 'grid' || b.type === 'cover' || b.type === 'toc') {
-    const out = fxBlock(b, s, L, brand, joined, layout, near);
-    if (out) return out;
-  }
-  switch (b.type) {
-    case 'title':
-      return [
-        new Paragraph({
-          alignment: s.k.titleAlign === 'left' ? AlignmentType.LEFT : AlignmentType.CENTER,
-          spacing: { after: s.k.density === 'airy' ? 480 : 360 },
-          border:
-            s.k.titleRule === 'double'
-              ? { bottom: { style: BorderStyle.DOUBLE, size: 6, color: '333333', space: 6 } }
-              : s.k.titleRule === 'bar'
-                ? { bottom: { style: BorderStyle.SINGLE, size: 18, color: dark(s.titleColor) ? '333333' : s.titleColor, space: 6 } }
-                : s.k.titleRule === 'line'
-                  ? { bottom: { style: BorderStyle.SINGLE, size: 4, color: s.borderColor, space: 4 } }
-                  : undefined,
-          children: [
-            // 글자 사이를 공백 대신 자간으로 벌린다(이미 띄어 쓴 제목도 그대로 둔다)
-            new TextRun({ text: b.text, font: s.font, size: half(s.titlePt + (s.k.titleAlign === 'left' ? 4 : 2)), bold: true, color: s.titleColor, characterSpacing: s.k.titleAlign === 'left' ? 10 : 60 }),
-          ],
-        }),
-      ];
-    case 'heading': {
-      const lv = b.level ?? 2;
-      if (lv === 1) {
-        return [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            keepNext: true,
-            spacing: { before: 480, after: 200 },
-            border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: s.borderColor, space: 4 } },
-            children: [new TextRun({ text: b.text, font: s.font, size: half(s.headingPt + 1), bold: true, color: s.headingColor, characterSpacing: 20 })],
-          }),
-        ];
-      }
-      return [
-        new Paragraph({
-          keepNext: true,
-          spacing: lv === 3 ? { before: 200, after: 60 } : { before: 320, after: 120 },
-          border:
-            lv !== 2 || s.k.headingMark === 'none'
-              ? undefined
-              : s.k.headingMark === 'underline'
-                ? { bottom: { style: BorderStyle.SINGLE, size: 4, color: s.borderColor, space: 3 } }
-                : { left: { style: BorderStyle.SINGLE, size: 18, color: s.headingColor, space: 6 } },
-          shading: lv === 2 && s.k.headingMark === 'band' ? { type: ShadingType.SOLID, color: s.headerBgColor, fill: s.headerBgColor } : undefined,
-          children: [
-            new TextRun({ text: b.text, font: s.font, size: half(lv === 3 ? s.bodyPt + 0.5 : s.headingPt), bold: true, color: s.headingColor }),
-          ],
-        }),
-      ];
-    }
-    case 'paragraph':
-      if (b.note) return [para(b.runs, s, { align: b.align, after: 160, size: s.bodyPt - 1, color: '555555' })];
-      return [para(b.runs, s, { align: b.align, after: 100, keepNext })];
-    case 'list':
-      if (b.circled) {
-        const start = b.start ?? 1;
-        return b.items.map(
-          (it, i) =>
-            new Paragraph({
-              spacing: { after: 60, line: 300 },
-              indent: { left: 340, hanging: 340 },
-              children: [new TextRun({ text: `${circledNum(start + i)} `, font: s.font, size: half(s.bodyPt) }), ...runs(it, s)],
-            })
-        );
-      }
-      return b.items.map(
-        (it, i) =>
-          new Paragraph({
-            spacing: { after: 60, line: 300 },
-            indent: { left: 360, hanging: 240 },
-            children: [new TextRun({ text: b.ordered ? `${i + 1}. ` : '- ', font: s.font, size: half(s.bodyPt) }), ...runs(it, s)],
-          })
-      );
-    case 'kv':
-      return [kvTable(b.rows, b.cols, s), spacer()];
-    case 'callout':
-      return [
-        new Table({
-          width: { size: CONTENT_TWIP, type: WidthType.DXA },
-          columnWidths: gridOf([24, 76]),
-          layout: TableLayoutType.FIXED,
-          rows: [
-            new TableRow({
-              children: [
-                layout === 'trade' && !dark(s.titleColor)
-                  ? new TableCell({
-                      children: [para([{ text: b.label }], s, { align: 'center', bold: true, color: 'FFFFFF' })],
-                      borders: borders(s),
-                      verticalAlign: VerticalAlign.CENTER,
-                      shading: { type: ShadingType.SOLID, color: s.titleColor, fill: s.titleColor },
-                      width: { size: twipOf(24), type: WidthType.DXA },
-                      margins: { top: 120, bottom: 120, left: 120, right: 120 },
-                    })
-                  : cell([para([{ text: b.label }], s, { align: 'center', bold: true })], s, { header: true, widthPct: 24 }),
-                cell([para(b.value, s, { bold: true, size: s.bodyPt + (layout === 'trade' ? 3 : 1) })], s, { widthPct: 76 }),
-              ],
-            }),
-          ],
-        }),
-        spacer(),
-      ];
-    case 'table': {
-      const ws = b.widths ?? b.head.map(() => 1);
-      const total = ws.reduce((a, x) => a + x, 0);
-      const pct = ws.map((w) => Math.round((w / total) * 100));
-      const head = new TableRow({
-        tableHeader: true,
-        children: b.head.map((h, i) => cell([para([{ text: h }], s, { align: 'center', bold: true, color: headText(s) })], s, { header: true, widthPct: pct[i] })),
-      });
-      const rows = b.rows.map(
-        (r) =>
-          new TableRow({
-            cantSplit: true,
-            children: r.map((c, i) => cell([para(c, s, { align: b.align?.[i] })], s, { widthPct: pct[i] })),
-          })
-      );
-      const foot = (b.foot ?? []).map(
-        (f) =>
-          new TableRow({
-            children: [
-              cell([para([{ text: f.label }], s, { align: 'right', bold: true })], s, { header: true, span: Math.max(1, b.head.length - 1) }),
-              cell([para(f.value, s, { align: 'right', bold: true })], s),
-            ],
-          })
-      );
-      return [
-        new Table({ width: { size: CONTENT_TWIP, type: WidthType.DXA }, columnWidths: gridOf(ws), layout: TableLayoutType.FIXED, rows: [head, ...rows, ...foot] }),
-        spacer(),
-      ];
-    }
-    case 'summary': {
-      const fill = 'F4F5F6';
-      return [
-        new Table({
-          width: { size: CONTENT_TWIP, type: WidthType.DXA },
-          columnWidths: [CONTENT_TWIP],
-          layout: TableLayoutType.FIXED,
-          rows: [
-            new TableRow({
-              children: [
-                new TableCell({
-                  borders: { ...NO_BORDERS, left: { style: BorderStyle.SINGLE, size: 18, color: s.headingColor } },
-                  shading: { type: ShadingType.SOLID, color: fill, fill },
-                  margins: { top: 140, bottom: 140, left: 220, right: 220 },
-                  children: [
-                    para([{ text: b.label }], s, { bold: true, color: s.headingColor, after: 60 }),
-                    ...b.items.map((it) => new Paragraph({ spacing: { after: 40, line: 300 }, indent: { left: 300, hanging: 200 }, children: [new TextRun({ text: '- ', font: s.font, size: half(s.bodyPt) }), ...runs(it, s)] })),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
-        spacer(240),
-      ];
-    }
-    case 'stats': {
-      const n = b.items.length || 1;
-      return [
-        new Table({
-          width: { size: CONTENT_TWIP, type: WidthType.DXA },
-          columnWidths: gridOf(b.items.map(() => 1)),
-          layout: TableLayoutType.FIXED,
-          rows: [
-            new TableRow({
-              children: b.items.map(
-                (it) =>
-                  new TableCell({
-                    borders: borders(s),
-                    width: { size: twipOf(100 / n), type: WidthType.DXA },
-                    margins: { top: 100, bottom: 100, left: 160, right: 160 },
-                    children: [
-                      para([{ text: it.label }], s, { size: s.bodyPt - 1.5, color: '666666' }),
-                      para(it.value, s, { size: s.bodyPt + 6, bold: true, color: it.accent ? (dark(s.titleColor) ? 'C45500' : s.titleColor) : undefined }),
-                      ...(it.sub ? [para([{ text: it.sub }], s, { size: s.bodyPt - 2, color: '888888' })] : []),
-                    ],
-                  })
-              ),
-            }),
-          ],
-        }),
-        spacer(240),
-      ];
-    }
     case 'approval': {
-      const head = new TableRow({
-        children: [
-          new TableCell({
-            children: [para([{ text: L.approvalSide }], s, { align: 'center', bold: true })],
-            rowSpan: 2,
-            borders: borders(s, true),
-            verticalAlign: VerticalAlign.CENTER,
-            shading: { type: ShadingType.SOLID, color: s.headerBgColor, fill: s.headerBgColor },
-            margins: { top: 40, bottom: 40, left: 40, right: 40 },
-          }),
-          ...b.roles.map((r) => cell([para([{ text: r }], s, { align: 'center', bold: true })], s, { header: true, plainHeader: true, full: true })),
-        ],
-      });
-      const sign = new TableRow({
-        height: { value: convertMillimetersToTwip(16), rule: 'atLeast' as const },
-        children: b.roles.map(() => cell([para([{ text: '' }], s)], s, { full: true })),
-      });
+      // 제목이 없는 문서의 결재란
+      const [h1, h2] = approvalCells(b.roles, s, L);
+      const w = APPROVAL.side + APPROVAL.role * b.roles.length;
       return [
-        new Table({
-          // 왼쪽 '결재' 칸 8mm, 결재자 칸 22mm씩
-          width: { size: convertMillimetersToTwip(8 + 22 * b.roles.length), type: WidthType.DXA },
-          columnWidths: [convertMillimetersToTwip(8), ...b.roles.map(() => convertMillimetersToTwip(22))],
-          alignment: AlignmentType.RIGHT,
-          layout: TableLayoutType.FIXED,
-          rows: [head, sign],
-        }),
-        spacer(240),
+        new Table({ width: { size: mmT(w), type: WidthType.DXA }, columnWidths: [mmT(APPROVAL.side), ...b.roles.map(() => mmT(APPROVAL.role))], alignment: AlignmentType.RIGHT, layout: TableLayoutType.FIXED, rows: [formRow(h1, s, APPROVAL.head), formRow(h2, s, APPROVAL.sign)] }),
+        gapPara(6),
       ];
-    }
-    case 'signature': {
-      // 날짜와 서명란은 한 쪽에 같이 둔다
-      const out: (Paragraph | Table)[] = [new Paragraph({ spacing: { after: 120 }, keepNext: true, children: [] })];
-      if (b.date) out.push(para(b.date, s, { align: 'center', after: 240, keepNext: true }));
-      const none = NONE;
-      const noBorders = NO_BORDERS;
-      const selfIdx = b.parties.findIndex((p) => p.self);
-      const stampAt = selfIdx >= 0 ? selfIdx : b.parties.length === 1 ? 0 : -1;
-      const seal = imageOf(brand?.seal);
-      const box = layout === 'contract' ? borders(s, true) : noBorders;
-      const partyCells = b.parties.map((p, i) => {
-        const signRuns: (TextRun | ImageRun)[] = [
-          ...runs([{ text: `${L.signLabel}  ` }, ...(L.seal ? [{ text: L.seal, placeholder: true }] : [{ text: '______________________' }])], s),
-        ];
-        if (seal && i === stampAt) signRuns.push(imageRun(seal, 18, 18));
-        return new TableCell({
-          borders: box,
-          margins: layout === 'contract' ? { top: 160, bottom: 160, left: 200, right: 200 } : undefined,
-          children: [
-            para([{ text: p.title }], s, { bold: true, after: 80 }),
-            ...p.lines.map((l) => para([{ text: `${l.label}  ` }, ...l.value], s, { after: 40 })),
-            new Paragraph({ spacing: { line: 300 }, children: signRuns }),
-          ],
-        });
-      });
-      out.push(
-        new Table({
-          width: { size: CONTENT_TWIP, type: WidthType.DXA },
-          columnWidths: gridOf(b.parties.map(() => 1)),
-          layout: TableLayoutType.FIXED,
-          borders: { ...noBorders, insideHorizontal: none, insideVertical: none },
-          rows: [new TableRow({ cantSplit: true, children: partyCells })],
-        })
-      );
-      return out;
     }
     default:
       return [];
@@ -939,16 +623,13 @@ function block(
 
 export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
   const L = localePack(src.locale);
-  const base = fxStyle(resolveStyle(opts.style), refined(src));
-  const s: RS = { sk: skinOf(base), ...base, font: fontFor(base.font, L), k: lookOf(base, src.layout ?? 'standard'), fx: refined(src) };
+  const base = docStyle(opts.style, L);
+  const s: RS = { ...base, sk: skinOf(base), k: lookOf(base) };
   const fit = fitDoc(src, s);
   const doc = fit.doc;
-  s.k = fit.look;
-  // 표 바로 앞 문단(조항 머리말 등)은 표와 같은 쪽에 붙인다
   const draw = (b: Block, i: number) => {
     const near = { prev: doc.blocks[i - 1], next: doc.blocks[i + 1] };
-    const next = near.next?.type;
-    return block(b, s, next === 'table' || next === 'kv' || next === 'callout', L, doc.layout ?? 'standard', doc.brand, !!near.prev && 'join' in near.prev && !!near.prev.join, near);
+    return block(b, s, L, doc.brand, !!near.prev && 'join' in near.prev && !!near.prev.join, doc.layout ?? 'standard', near);
   };
   // 표지와 목차는 저마다 한 쪽을 쓰고, 쪽 번호는 본문부터 센다
   const isFront = (b: Block) => b.type === 'cover' || b.type === 'toc';
@@ -971,12 +652,12 @@ export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
       })
     : undefined;
   const page = {
-    size: { width: convertMillimetersToTwip(210), height: convertMillimetersToTwip(297) },
+    size: { width: mmT(L.paper.w), height: mmT(L.paper.h) },
     margin: {
-      top: convertMillimetersToTwip(25.4),
-      bottom: convertMillimetersToTwip(25.4),
-      left: convertMillimetersToTwip(22),
-      right: convertMillimetersToTwip(22),
+      top: mmT(L.paper.my),
+      bottom: mmT(L.paper.my),
+      left: mmT(L.paper.mx),
+      right: mmT(L.paper.mx),
     },
   };
   const pn = { font: s.font, size: 16, color: '808080' };
@@ -987,6 +668,8 @@ export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
   const blank = new Footer({ children: [new Paragraph({ children: [] })] });
   return new Document({
     creator: 'SuperWord',
+    // 언어를 적어야 워드가 일본어 금칙(문장부호가 줄 앞에 오지 않게)과 한자 모양, 영어 맞춤법을 바르게 고른다
+    styles: L.id === 'ko' ? undefined : { default: { document: { run: { language: L.id === 'ja' ? { value: 'ja-JP', eastAsia: 'ja-JP' } : { value: 'en-US' } } } } },
     title: doc.title,
     sections: [
       ...fronts.map((kids) => ({ properties: { page }, footers: { default: blank }, children: kids })),

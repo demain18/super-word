@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { COMPANY_INFO } from '@/lib/company-info';
+import { COMPANY_INFO, isFilled } from '@/lib/company-info';
+import { MESSAGES, type Lang } from '@/i18n/messages';
 
 /**
  * 사업자정보 + 정책 링크 푸터.
@@ -41,41 +42,46 @@ const bizGrid: React.CSSProperties = {
   columnGap: 16,
 };
 
-const item = (label: string, value: string) => (
-  <span>
-    <span style={{ color: '#AAB7B8' }}>{label}</span>{' '}
-    <span>{value}</span>
-  </span>
-);
+const PAID_BY: Record<Lang, string> = {
+  ko: '결제는 Paddle이 판매 대행사(Merchant of Record)로 처리합니다.',
+  en: 'Payments are processed by Paddle, our Merchant of Record.',
+  ja: '決済は、販売代行会社(Merchant of Record)のPaddleが処理します。',
+};
 
-export default function SiteFooter() {
+const item = (label: string, value: string) =>
+  isFilled(value) && (
+    <span>
+      <span style={{ color: '#AAB7B8' }}>{label}</span>{' '}
+      <span>{value}</span>
+    </span>
+  );
+
+export default function SiteFooter({ lang }: { lang: Lang }) {
+  const t = MESSAGES[lang].nav;
+  const name = lang === 'ko' ? COMPANY_INFO.name : COMPANY_INFO.nameEn;
   return (
     <footer style={wrap}>
       <div style={inner}>
         <div style={linkRow}>
-          <Link href="/terms" style={linkStyle}>이용약관</Link>
-          <Link href="/privacy" style={linkStyle}>개인정보처리방침</Link>
-          <Link href="/refund" style={linkStyle}>환불 정책</Link>
+          <Link href="/terms" style={linkStyle}>{t.terms}</Link>
+          <Link href="/legal-notice" style={linkStyle}>{t.legalNotice}</Link>
+          <Link href="/privacy" style={linkStyle}>{t.privacy}</Link>
+          <Link href="/refund" style={linkStyle}>{t.refund}</Link>
         </div>
 
-        <div style={{ fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>
-          {COMPANY_INFO.name}
-        </div>
+        <div style={{ fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>{lang === 'ko' ? `${name}(${COMPANY_INFO.nameEn})` : name}</div>
         <div style={bizGrid}>
-          {item('대표자', COMPANY_INFO.ceo)}
-          {item('사업자등록번호', COMPANY_INFO.bizRegNo)}
-          {item('통신판매업신고번호', COMPANY_INFO.mailOrderNo)}
+          {item(t.biz.ceo, COMPANY_INFO.ceo)}
+          {item(t.biz.bizNo, COMPANY_INFO.bizRegNo)}
         </div>
+        <div style={bizGrid}>{item(t.biz.address, lang === 'ko' ? COMPANY_INFO.address : COMPANY_INFO.addressEn)}</div>
         <div style={bizGrid}>
-          {item('주소', COMPANY_INFO.address)}
-        </div>
-        <div style={bizGrid}>
-          {item('전화', COMPANY_INFO.phone)}
-          {item('이메일', COMPANY_INFO.email)}
+          {item(t.biz.phone, COMPANY_INFO.phone)}
+          {item(t.biz.email, COMPANY_INFO.email)}
         </div>
 
         <div style={{ marginTop: 16, color: '#AAB7B8' }}>
-          © {COMPANY_INFO.name}. 결제는 Paddle이 판매 대행사(Merchant of Record)로 처리합니다.
+          © {name}. {PAID_BY[lang]}
         </div>
       </div>
     </footer>

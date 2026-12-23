@@ -1,5 +1,6 @@
 import BackButton from '@/components/common/BackButton';
-import { COMPANY_INFO } from '@/lib/company-info';
+import DocPage from '@/components/layout/DocPage';
+import { COMPANY_INFO, isFilled } from '@/lib/company-info';
 
 export const metadata = {
   title: '개인정보처리방침 | Super Word',
@@ -10,23 +11,7 @@ const section: React.CSSProperties = { marginBottom: 24 };
 
 export default function PrivacyPage() {
   return (
-    <>
-      <main
-        style={{
-          maxWidth: 820,
-          margin: '0 auto',
-          padding: '32px 20px 64px',
-          fontFamily: "'Amazon Ember', Arial, sans-serif",
-          color: '#0F1111',
-          lineHeight: 1.7,
-        }}
-      >
-        <div style={{ marginBottom: 18 }}>
-          <BackButton />
-        </div>
-        <h1 style={{ fontSize: 26, fontWeight: 800, marginBottom: 8 }}>개인정보처리방침</h1>
-        <p style={{ color: '#565959', fontSize: 13, marginBottom: 28 }}>시행일: 2026년 5월 14일</p>
-
+    <DocPage lang="ko" title="개인정보처리방침" date="시행일: 2026년 12월 23일" top={<BackButton />}>
         <section style={section}>
           <p>
             {COMPANY_INFO.name}(이하 &ldquo;회사&rdquo;)는 {COMPANY_INFO.serviceName}(이하 &ldquo;서비스&rdquo;) 이용자의
@@ -44,11 +29,11 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>결제 시:</strong> 결제 승인 정보(주문번호, 결제수단, 결제금액, 결제 결과). 카드번호 등
-              민감한 결제 인증정보는 결제대행사(토스페이먼츠)가 처리하며 회사는 보관하지 않습니다.
+              민감한 결제 인증정보는 판매 대행사(Paddle)가 처리하며 회사는 보관하지 않습니다.
             </li>
             <li>
               <strong>서비스 이용 시:</strong> 이용자가 문서 생성을 위해 입력한 내용, 생성·다운로드한 문서 및
-              이력, 이용권 보유·차감 내역
+              이력, 이용권 보유 및 차감 내역, 법적 고지 동의 기록(동의 시각, 고지 버전)
             </li>
             <li>
               <strong>자동 수집:</strong> 접속 로그, 쿠키, 기기·브라우저 정보(서비스 제공 및 부정 이용 방지 목적)
@@ -85,7 +70,7 @@ export default function PrivacyPage() {
           <h2 style={h2}>4. 개인정보의 제3자 제공</h2>
           <p>
             회사는 이용자의 개인정보를 본 방침에서 고지한 범위를 넘어 제3자에게 제공하지 않습니다. 다만 결제
-            처리를 위해 결제대행사에 결제에 필요한 정보가 제공되며, 법령에 근거하거나 수사기관의 적법한 요청이
+            처리를 위해 판매 대행사(Paddle)에 결제에 필요한 정보가 제공되며, 법령에 근거하거나 수사기관의 적법한 요청이
             있는 경우 예외로 합니다.
           </p>
         </section>
@@ -94,7 +79,7 @@ export default function PrivacyPage() {
           <h2 style={h2}>5. 개인정보 처리의 위탁</h2>
           <p>회사는 원활한 서비스 제공을 위해 아래와 같이 개인정보 처리 업무를 위탁하고 있습니다.</p>
           <ul style={{ paddingLeft: 18, marginTop: 6 }}>
-            <li><strong>토스페이먼츠(주):</strong> 결제 처리 및 결제 도용 방지</li>
+            <li><strong>Paddle:</strong> 결제, 환불, 세금 처리 및 결제 도용 방지(판매 대행사)</li>
             <li><strong>Railway Corporation:</strong> 서비스 운영 및 데이터 보관(클라우드 인프라)</li>
             <li><strong>Google LLC:</strong> 소셜 로그인(인증) 처리</li>
           </ul>
@@ -123,14 +108,13 @@ export default function PrivacyPage() {
             <li>성명: {COMPANY_INFO.ceo}</li>
             <li>상호: {COMPANY_INFO.name}</li>
             <li>이메일: {COMPANY_INFO.email}</li>
-            <li>전화: {COMPANY_INFO.phone}</li>
+            {isFilled(COMPANY_INFO.phone) && <li>전화: {COMPANY_INFO.phone}</li>}
           </ul>
         </section>
 
         <p style={{ marginTop: 36, fontSize: 12, color: '#999' }}>
           본 방침은 법령·서비스 변경에 따라 수정될 수 있으며, 변경 시 본 페이지를 통해 사전 고지합니다.
         </p>
-      </main>
-    </>
+    </DocPage>
   );
 }

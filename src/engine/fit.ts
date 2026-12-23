@@ -1,5 +1,6 @@
-import type { Block, CellPara, DocLayout, DocModel, FormCell, FormGroup, Inline } from './types';
-import { compose, refined, signGroups, signLines } from './compose';
+import type { Block, CellPara, DocLayout, DocModel, FormCell, FormGroup, GridRow, Inline } from './types';
+import { compose } from './compose';
+import { localePack, type Locale } from './locale';
 import { lookOf, type DocStyle, type Look, type Skin } from './style';
 
 /**
@@ -9,7 +10,13 @@ import { lookOf, type DocStyle, type Look, type Skin } from './style';
  * 미리보기와 워드가 같은 값을 써야 하므로 렌더러 앞에서 한 번만 계산한다.
  */
 
-export const PAGE_MM = { w: 210 - 44, h: 297 - 50.8 };
+/** 본문 폭(mm). 용지가 달라도 좌우 여백으로 맞춰 언제나 같다 */
+export const PAGE_MM = { w: 166 };
+/** 본문 높이(mm) */
+export const pageH = (locale?: Locale) => {
+  const { h, my } = localePack(locale).paper;
+  return h - my * 2;
+};
 const PT = 0.3528;
 /** 글자 크기 대비 줄 높이. 글꼴마다 기본 줄 높이가 달라 두 렌더러 모두 이 값으로 고정한다 */
 export const LINE = 1.55;
@@ -17,15 +24,22 @@ export const LINE = 1.55;
 export const proseOf = (layout?: DocLayout) => (layout === 'form' ? LINE : 1.7);
 /** 어림이 빗나가도 두 장으로 넘어가지 않게 남겨 두는 자리 */
 const SAFETY = 4;
+/** 일본 글꼴은 표가 많을수록 어림보다 조금씩 더 길어져 여유를 늘린다 */
+const safety = (doc: DocModel) =>
+  doc.locale === 'ja' ? SAFETY + Math.max(0, doc.blocks.filter((b) => ['table', 'form', 'grid', 'callout', 'approval'].includes(b.type)).length - 2) : SAFETY;
 /** 워드가 줄마다 테두리 몫으로 더 쓰는 높이(mm) */
 const EDGE_MM = 0.17;
 const MAX_ROWS = 18;
+/** 비고처럼 늘어나는 칸이 함께 있을 때 품목표를 채우는 행 수 */
+const FILL_ROWS = 12;
 export const BLOCK_GAP = 4;
 export const TITLE_GAP = 8;
 export const PARA_GAP = 2.5;
 /** 거래 서류 머리의 왼쪽 폭(%) */
 export const MAST_LEFT = 41;
 export const MAST_COLS = [7, 18, 28, 15, 32];
+/** 오른쪽을 글줄로 쓸 때의 왼쪽 폭(%) */
+export const MAST_TEXT = 56;
 
 /** 표 안쪽 위아래 여백(mm) */
 export const padY = (k: Look) => (k.density === 'compact' ? 0.8 : k.density === 'airy' ? 1.5 : 1.2);
@@ -40,7 +54,8 @@ function charEm(ch: string): number {
   if (/[-.,:;/()'|!]/.test(ch)) return 0.4;
   if (/[A-Z@%&]/.test(ch)) return 0.7;
   if (/[a-z]/.test(ch)) return 0.52;
-  return /[\u0000-\u00ff]/.test(ch) ? 0.56 : 0.95;
+  if (/[\u0000-\u00ff]/.test(ch)) return 0.56;
+  return /[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]/.test(ch) ? 1 : 0.95;
 }
 
 /** 폭(mm)에 넣었을 때 줄 수 */
@@ -91,7 +106,7 @@ function groupMm(g: FormGroup, widthMm: number, cols: number[], s: DocStyle, k: 
  * room은 칸 폭(mm). 네 글자 폭에 맞출 자리가 없으면 두 글자만 조금 벌리고, 그 자리도 없으면 붙여 쓴다.
  */
 export function spreadOf(label: string, s: DocStyle, fit: Skin['fit'], room = 0): number {
-  const n = /^[가-힣]{2,3}$/.test(label) && fit !== 'none' ? label.length : 0;
+  const n = /^([가-힣]{2,3}|[\u4e00-\u9fff]{2,3})$/.test(label) && fit !== 'none' ? label.length : 0;
   if (!n) return 0;
   if (fit === 'spread' && room >= 4 * s.bodyPt * PT + 2.4) return (4 - n) / (n - 1);
   return n === 2 && (!room || room >= 3.1 * s.bodyPt * PT + 2.2) ? 1.1 : 0;
@@ -122,24 +137,47 @@ export const titleOf = (text: string, k: Look): string => (k.titleAlign === 'lef
 
 /** 결재란 옆 제목 크기. 한 줄에 들어가게 줄인다 */
 export function titlePtOf(b: { text: string; roles?: { names: string[] } }, s: DocStyle, layout: DocLayout = 'standard'): number {
+  const gap = lookOf(s).titleAlign === 'left' ? 0 : (s.titleGap ?? 0.2);
   const base = s.titlePt + (layout === 'form' ? 6 : 5);
-  if (!b.roles) return base;
+  if (!b.roles) {
+    // 조금 긴 제목은 두 줄로 꺾지 않고 크기를 줄인다. 많이 길면 원래 크기로 두 줄
+    const one = Math.floor(((PAGE_MM.w - 4) / ([...b.text].reduce((a, ch) => a + charEm(ch) + gap, 0) * PT)) * 2) / 2;
+    return one < s.headingPt + 3 ? base : Math.min(base, one);
+  }
   const room = PAGE_MM.w - APPROVAL.side - APPROVAL.role * b.roles.names.length - 8;
-  const em = [...b.text].reduce((a, ch) => a + (charEm(ch) + 0.2) * 1.06, 0);
+  const em = [...b.text].reduce((a, ch) => a + (charEm(ch) + (s.titleGap ?? 0.2)) * 1.06, 0);
   return Math.max(s.bodyPt + 4, Math.min(base, Math.floor((room / (em * PT)) * 2) / 2));
 }
 /** 서명 줄(한 명)의 왼쪽 시작(%)과 이름 칸 폭(mm) */
 export const SIGN = { left: 52, label: 24 };
 
 /** 표지 치수(mm). 두 렌더러가 같은 자리에 쓴다 */
-export function coverMm(b: { title: string; lines: unknown[] }, s: DocStyle) {
+export function coverMm(b: { title: string; lines: unknown[] }, s: DocStyle, locale?: Locale) {
   const pt = s.titlePt + 12;
   const titleMm = linesIn(b.title, PAGE_MM.w - 10, pt * 1.12) * lineMm(pt);
+  // 치수는 A4 기준. 본문이 짧은 용지(레터)에서는 회사 이름이 다음 쪽으로 밀리지 않게 그만큼 당긴다
+  const less = Math.max(0, pageH('ko') - pageH(locale)) * 1.5;
   const top = 58;
   const row = 9;
-  const metaTop = 158;
-  const orgTop = 222;
+  const metaTop = 158 - less / 2;
+  const orgTop = 222 - less;
   return { pt, top, row, gap1: Math.max(10, metaTop - top - titleMm - 16 - 10), gap2: Math.max(6, orgTop - metaTop - b.lines.length * row) };
+}
+
+/** 줄이 많은 표(dense)의 글자 크기. 본문이 큰 스타일에서도 한 달 치가 한 장에 들어가야 한다 */
+export const smallPt = (s: DocStyle, dense = false) => (dense ? Math.min(8.5, s.bodyPt - 1.5) : s.bodyPt - 1.5);
+
+/** 글이 접히는 칸까지 본 자유 칸 표의 행 높이. 세로로 합친 칸은 뺀다 */
+function gridRowMm(r: GridRow, cols: number[], s: DocStyle, dense = false): number {
+  const total = cols.reduce((a, x) => a + x, 0) || 1;
+  // 위에서 내려온 칸은 맨 앞에 있으므로 남는 열 수로 시작 자리를 센다
+  let at = cols.length - r.cells.reduce((a, c) => a + (c.span ?? 1), 0);
+  return r.cells.reduce((h, c) => {
+    const w = (cols.slice(at, at + (c.span ?? 1)).reduce((a, x) => a + x, 0) / total) * PAGE_MM.w;
+    at += c.span ?? 1;
+    const pt = c.small ? smallPt(s, dense) : s.bodyPt;
+    return (c.rows ?? 1) > 1 ? h : Math.max(h, linesIn(text(c.runs ?? []), w - 2.2, pt) * lineMm(pt) + (dense ? 0.3 : 1.2));
+  }, 0);
 }
 
 /** 블록 높이 어림(mm) */
@@ -162,8 +200,9 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
       return b.groups.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
     }
     case 'masthead': {
-      const lw = (W * MAST_LEFT) / 100 - 4;
+      const lw = (W * (b.from ? MAST_TEXT : MAST_LEFT)) / 100 - 4;
       const left = linesIn(text(b.to), lw, s.bodyPt + 4) * lineMm(s.bodyPt + 4) + 4 + b.lines.reduce((a, l) => a + linesIn(text(l), lw, s.bodyPt) * lineMm(s.bodyPt) + 0.8, 0);
+      if (b.from) return Math.max(left, b.from.reduce((a, l) => a + linesIn(text(l), (W * (100 - MAST_TEXT)) / 100, s.bodyPt) * lineMm(s.bodyPt) + 0.8, 0)) + BLOCK_GAP + 1;
       return Math.max(left, groupMm(b.party, (W * (100 - MAST_LEFT)) / 100, MAST_COLS, s, k)) + BLOCK_GAP + 1;
     }
     case 'callout':
@@ -175,25 +214,21 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
       return rows + (1 + (b.foot?.length ?? 0)) * (rowMm(s, k) + EDGE_MM) + (b.join ? 0 : BLOCK_GAP) + (b.cap ? 5 : 0);
     }
     case 'grid':
-      return b.rows.reduce((a, r) => a + (r.mm ?? rowMm(s, k)), 0) + BLOCK_GAP;
+      return b.rows.reduce((a, r) => a + Math.max(r.mm ?? rowMm(s, k), b.frame ? gridRowMm(r, b.cols, s, b.dense) : 0) + EDGE_MM, 0) + BLOCK_GAP;
     case 'signature': {
       const date = b.date ? lineMm(s.bodyPt + 1) : 0;
       if (b.issuer) return date + lineMm(s.titlePt) + lineMm(s.bodyPt + 4) + (b.issuer.info ? linesIn(text(b.issuer.info), W, s.bodyPt - 1) * lineMm(s.bodyPt - 1) + 5 : 0) + (b.to ? lineMm(s.bodyPt + 5) : 0) + 6;
       const to = b.to ? lineMm(s.bodyPt + 5) : 0;
-      if (b.parties.length === 1) return date + to + signLines(b.parties[0]).length * (lineMm(s.bodyPt) + 1);
-      const gs = signGroups(b.parties);
-      const ws = formWidths(gs, s);
-      return date + to + gs.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
+      const d = b.drawn;
+      if (!d) return date + to;
+      if ('lines' in d) return date + to + d.lines.length * (lineMm(s.bodyPt) + 1);
+      if ('cols' in d) return date + to + d.rows.reduce((a, r) => a + (r.mm ?? 0) + EDGE_MM, 0) + BLOCK_GAP;
+      const ws = formWidths(d.groups, s);
+      return date + to + d.groups.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
     }
     default:
       return 0;
   }
-}
-
-/** 한국 문서의 기본 배치: 가운데 제목, 장식 없는 절 제목. 스타일이 정한 변주는 그대로 얹는다 */
-export function lookFor(doc: Pick<DocModel, 'locale' | 'layout'>, s: DocStyle): Look {
-  const layout = doc.layout ?? 'standard';
-  return lookOf(s, refined(doc) ? 'form' : layout);
 }
 
 /** 이 높이(mm)까지의 표는 쪽 사이에서 나누지 않고 통째로 넘긴다 */
@@ -209,9 +244,22 @@ export interface Fitted {
 }
 
 export function fitDoc(src: DocModel, s: DocStyle): Fitted {
-  const look = lookFor(src, s);
+  const look = lookOf(s);
   const doc = compose(src);
-  if (!refined(src)) return { doc, look, single: false };
+  const cutAt = doc.blocks.findIndex((b) => b.type === 'break');
+  if (cutAt >= 0) {
+    // 쪽을 정해 둔 문서는 쪽마다 따로 맞춘다. 로고는 모든 쪽 머리에 들어간다
+    const parts: Block[][] = [[]];
+    for (const b of doc.blocks) {
+      if (b.type === 'break') parts.push([b]);
+      else parts[parts.length - 1].push(b);
+    }
+    const fitPart = (blocks: Block[]) => {
+      const p = { ...doc, blocks };
+      return ((doc.layout === 'form' && fill(p, s, look)) || trim(p, s, look) || p).blocks;
+    };
+    return { doc: { ...doc, blocks: parts.flatMap(fitPart) }, look, single: false };
+  }
   const form = doc.layout === 'form';
   const full = form ? fill(doc, s, look) : null;
   if (full) return { doc: full, look, single: true };
@@ -228,7 +276,7 @@ function trim(doc: DocModel, s: DocStyle, k: Look): DocModel | null {
   const mm = (b: Block) => blockMm(b, s, k, doc.layout);
   const sign = doc.blocks.find((b) => b.type === 'signature');
   const gaps = sign?.type !== 'signature' ? 0 : sign.issuer ? TIGHT_GAPS[0] + TIGHT_GAPS[1] + (sign.to ? DEFAULT_GAPS[2] : 0) : (sign.date ? DEFAULT_GAPS[0] : 0) + DEFAULT_GAPS[1] + (sign.to ? DEFAULT_GAPS[2] : 0);
-  let over = doc.blocks.reduce((a, b) => a + mm(b), 0) + (doc.brand?.logo ? 14 : 0) + gaps - (PAGE_MM.h - SAFETY);
+  let over = doc.blocks.reduce((a, b) => a + mm(b), 0) + (doc.brand?.logo ? 14 : 0) + gaps - (pageH(doc.locale) - safety(doc));
   // 서명 위 여백만 좁히면 들어가는 서식
   if (over <= 0) return doc.layout === 'form' && sign?.type === 'signature' && sign.issuer ? { ...doc, blocks: doc.blocks.map((b) => (b === sign ? { ...sign, gaps: [...TIGHT_GAPS, DEFAULT_GAPS[2]] } : b)) } : null;
   const row = rowMm(s, k);
@@ -267,7 +315,7 @@ const talls = (b: Block) => (b.type === 'form' ? b.groups.flatMap((g) => g.rows.
 function fill(doc: DocModel, s: DocStyle, k: Look): DocModel | null {
   // 여기서 잰 높이가 실제보다 작으면 두 장이 된다. 바꾸면 워드로 열어 쪽수를 확인할 것
   const used = doc.blocks.reduce((a, b) => a + blockMm(b, s, k), 0) + (doc.brand?.logo ? 14 : 0);
-  const left = PAGE_MM.h - used - SAFETY;
+  const left = pageH(doc.locale) - used - safety(doc);
   const sign = doc.blocks.find((b) => b.type === 'signature');
   const issuer = sign?.type === 'signature' && !!sign.issuer;
   const base = issuer ? 16 + (sign?.type === 'signature' && sign.to ? DEFAULT_GAPS[2] : 0) : sign?.type === 'signature' ? (sign.date ? DEFAULT_GAPS[0] : 0) + DEFAULT_GAPS[1] + (sign.to ? DEFAULT_GAPS[2] : 0) : 0;
@@ -281,8 +329,11 @@ function fill(doc: DocModel, s: DocStyle, k: Look): DocModel | null {
     ? [DEFAULT_GAPS[0], DEFAULT_GAPS[1], DEFAULT_GAPS[2]]
     : [DEFAULT_GAPS[0] + Math.min(24, x * 0.3), DEFAULT_GAPS[1] + Math.min(16, x * 0.2), DEFAULT_GAPS[2] + Math.min(26, x * 0.3)];
   const room = eats ? x : 0;
-  let pad = Math.floor((tall ? 0 : room) / rowMm(s, k));
-  const grow = tall ? Math.min(3.2, 1 + room / tall) : 1;
+  // 품목표와 본문 칸이 둘 다 있으면 품목 행을 먼저 깔고, 남는 만큼 본문 칸을 키운다
+  const row = rowMm(s, k) + EDGE_MM;
+  const base2 = doc.blocks.reduce((a, b) => (b.type === 'table' && b.fill ? a + b.rows.length : a), 0);
+  let pad = Math.min(Math.floor(room / row), tall ? Math.max(0, FILL_ROWS - base2) : MAX_ROWS);
+  const grow = tall ? Math.min(3.2, 1 + (room - (filled ? pad * row : 0)) / tall) : 1;
   return {
     ...doc,
     blocks: doc.blocks.map((b) => {

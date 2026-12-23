@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 // Railway Bucket(S3 호환). 변수는 Railway 버킷의 자격 증명을 참조 변수로 연결한다.
@@ -31,6 +31,10 @@ export async function putObject(key: string, body: Buffer, contentType: string):
   await client().send(
     new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType })
   );
+}
+
+export async function deleteObject(key: string): Promise<void> {
+  await client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
 }
 
 /** 첨부 다운로드용 단기 서명 URL. */

@@ -377,8 +377,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   /** 내용 작성 자동 저장을 이미 시도한 양식 */
   const autoSaveRef = useRef<string | null>(null);
 
+  /** 법적 조항 검토 동의. 문서를 새로 열 때마다 다시 받는다 */
+  const [consent, setConsent] = useState({ checked: false, warn: false });
+  const resetConsent = useCallback(() => setConsent({ checked: false, warn: false }), []);
+
   const openTemplate = useCallback((templateId: string) => {
     autoSaveRef.current = null;
+    resetConsent();
     setEngine({ templateId, values: withRegion(templateId, {}), style: null, sessionId: '', versions: [] });
     setState({ ...initialAppState, currentStep: 2 });
     setTouched(new Set());
@@ -386,7 +391,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     setChat({ tplId: templateId, msgs: [], undo: null });
     setAiMarks(null);
     window.scrollTo({ top: 0 });
-  }, [withRegion]);
+  }, [withRegion, resetConsent]);
 
   /** 다른 나라 양식을 고르면 그 나라로 바꾸고 바로 연다 */
   const openForeign = useCallback(
@@ -679,6 +684,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   /* ── 프로젝트 열기 ─────────────────────────────── */
 
   const handleOpenProject = useCallback(async (sessionId: string) => {
+    resetConsent();
     try {
       const res = await fetch(`/api/projects?sessionId=${encodeURIComponent(sessionId)}`, {
         headers: { 'x-guest-id': getGuestId() },
@@ -755,7 +761,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     } catch (e) {
       alert(e instanceof Error ? e.message : t.detail.loadFailed);
     }
-  }, [t]);
+  }, [t, resetConsent]);
 
   const handleNewProject = useCallback(() => {
     setState(initialAppState);
@@ -946,6 +952,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   const handleCustomGenerate = async (prompt: string): Promise<boolean> => {
     if (!prompt.trim()) return false;
+    resetConsent();
     setEngine(null);
     setState({ ...initialAppState, currentStep: 2, isLoading: true, loadingMessage: loadingMsgs(t, 'generate')[0] });
     window.scrollTo({ top: 0 });
@@ -1032,7 +1039,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         const res = await fetch('/api/download', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reportId, guestId: getGuestId() }),
+          // 여기까지 오는 길은 모두 동의 체크를 거친다(로그인, 충전 뒤 이어 받기 포함)
+          body: JSON.stringify({ reportId, guestId: getGuestId(), agreed: true }),
         });
         const data = await res.json();
         if (res.status === 409 && data.error === 'NO_CREDITS') {
@@ -1063,6 +1071,14 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     [triggerBlobDownload, t]
   );
 
+  const consentBar = { ...consent, onChange: (checked: boolean) => setConsent({ checked, warn: false }) };
+  const needConsent = () => {
+    if (consent.checked) return false;
+    setConsent({ checked: false, warn: true });
+    document.getElementById('download-consent')?.focus();
+    return true;
+  };
+
   const handleEngineDownload = async () => {
     if (errorCount > 0) {
       setShowAllIssues(true);
@@ -1075,6 +1091,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
       }, 50);
       return;
     }
+    if (needConsent()) return;
     // 받기 전에 남은 변경을 먼저 저장한다. 파일은 서버가 그 내용으로 만든다
     const id = await saveNow();
     if (!id) {
@@ -1085,6 +1102,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
   };
 
   const handleLegacyDownload = () => {
+    if (needConsent()) return;
     const version = state.versions[state.currentVersionIndex];
     if (version?.reportId) requestDownload(version.reportId);
   };
@@ -1301,6 +1319,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                   </>
                 }
                 actions={[{ label: t.detail.download, onClick: handleEngineDownload, icon: 'download' }]}
+                consent={consentBar}
               />
             )}
           </CenterCol>
@@ -1362,6 +1381,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             status={legacyVersion ? (step === 2 ? t.detail.styleDone : t.detail.ready) : t.detail.making}
             tone={legacyVersion ? (step === 2 ? 'neutral' : 'success') : 'warning'}
             note={<CreditNote loggedIn={!!user} credits={credits} />}
+            consent={legacyVersion ? consentBar : undefined}
             actions={[
               step === 2
                 ? { label: t.detail.toWrite, onClick: () => handleStepNavigate(3), disabled: !legacyVersion || state.isLoading, tone: 'primary' }

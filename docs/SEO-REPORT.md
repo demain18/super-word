@@ -2,7 +2,7 @@
 
 `npm test`가 자동으로 다시 쓰는 파일입니다. 직접 고치지 마세요. 기준은 `src/lib/seo-audit.ts`에 있습니다.
 
-소개 페이지 76개 중 이상 없음 57개, 확인할 것 19개, 오류 0개.
+소개 페이지 94개 중 이상 없음 78개, 확인할 것 16개, 오류 0개.
 
 페이지 주소는 `/templates/{id}`이고, 모두 `sitemap.xml`에 들어갑니다.
 
@@ -59,28 +59,46 @@
 | us-nda | en | Mutual NDA Template for Word (docx) \| SuperWord | Mutual NDA Template. Mutual NDA governed by the state you choose, with the federal DTSA whistleblower notice. Fill in and download as Word. | 이상 없음 |
 | us-estimate | en | Estimate Template for Word (docx) \| SuperWord | Estimate Template. Estimate with line items, sales tax, validity date and a customer acceptance block. Fill in and download as Word. | 이상 없음 |
 | us-purchase-order | en | Purchase Order Template for Word (docx) \| SuperWord | Purchase Order Template. Purchase order with vendor and ship-to blocks, shipping method, terms, tax and shipping totals. Fill in and download as Word. | 이상 없음 |
-| us-receipt | en | Payment Receipt Template for Word (docx) \| SuperWord | Payment Receipt Template. Payment receipt with method, reference number, line items and amount received. Fill in and download as Word. | 문서 구성 목록이 비어 있음 |
+| us-receipt | en | Payment Receipt Template for Word (docx) \| SuperWord | Payment Receipt Template. Payment receipt with method, reference number, line items and amount received. Fill in and download as Word. | 이상 없음 |
 | us-offer-letter | en | Offer Letter Template for Word (docx) \| SuperWord | Offer Letter Template. Job offer letter with role, start date, pay and FLSA status, benefits, at-will statement and I-9 notice. Fill in and download as Word. | 이상 없음 |
 | us-contractor-agreement | en | Independent Contractor Agreement Template for Word (docx) \| SuperWord | Independent Contractor Agreement Template. Independent contractor agreement with scope, fees, contractor status, IP assignment, confidentiality and termination. | 제목이 길어 잘릴 수 있음(69/60) |
-| us-expense-report | en | Expense Report Template for Word (docx) \| SuperWord | Expense Report Template. Expense report with itemized expenses, mileage, advances and the amount due to the employee. Fill in and download as Word. | 문서 구성 목록이 비어 있음, 같은 분야의 다른 양식 링크가 없음 |
-| us-timesheet | en | Weekly Timesheet Template for Word (docx) \| SuperWord | Weekly Timesheet Template. Weekly timesheet that splits regular and overtime hours over 40 a week. Fill in and download as Word. | 문서 구성 목록이 비어 있음 |
-| us-memo | en | Internal Memo Template for Word (docx) \| SuperWord | Internal Memo Template. Internal memo with TO, FROM, DATE and RE header, key points, required action and deadline. Fill in and download as Word. | 같은 분야의 다른 양식 링크가 없음 |
-| us-incident-report | en | Incident Report Template for Word (docx) \| SuperWord | Incident Report Template. Workplace incident report with what happened, injuries, immediate actions, root cause and corrective actions. | 같은 분야의 다른 양식 링크가 없음 |
+| us-expense-report | en | Expense Report Template for Word (docx) \| SuperWord | Expense Report Template. Expense report with itemized expenses, mileage, advances and the amount due to the employee. Fill in and download as Word. | 같은 분야의 다른 양식 링크가 없음 |
+| us-timesheet | en | Weekly Timesheet Template for Word (docx) \| SuperWord | Weekly Timesheet Template. Weekly timesheet that splits regular and overtime hours over 40 a week. Fill in and download as Word. | 이상 없음 |
+| us-memo | en | Internal Memo Template for Word (docx) \| SuperWord | Internal Memo Template. Internal memo with TO, FROM, DATE and SUBJECT header, key points, required action and deadline. Fill in and download as Word. | 이상 없음 |
+| us-incident-report | en | Incident Report Template for Word (docx) \| SuperWord | Incident Report Template. Workplace incident report with what happened, injuries, immediate actions, root cause and corrective actions. | 이상 없음 |
 | us-bill-of-sale | en | Bill of Sale Template for Word (docx) \| SuperWord | Bill of Sale Template. Bill of sale for a vehicle, equipment or other property, with VIN, odometer, liens, taxes and delivery. Fill in and download as Word. | 이상 없음 |
 | us-resignation-letter | en | Resignation Letter Template for Word (docx) \| SuperWord | Resignation Letter Template. Resignation letter with last day, transition plan, thanks, final pay, benefits and equipment return. Fill in and download as Word. | 문서 구성 목록이 비어 있음 |
 | us-power-of-attorney | en | Power of Attorney Template for Word (docx) \| SuperWord | Power of Attorney Template. Power of attorney for property, banking, business and tax matters, as general, limited or durable, with special powers, co-agents, notary and witness lines. | 설명이 길어 잘릴 수 있음(184/160) |
+| us-employee-warning | en | Employee Warning Notice (Write-Up) Template for Word (docx) \| SuperWord | Employee Warning Notice (Write-Up) Template. Employee write-up form with warning level, incident, prior warnings, required improvement, employee comments and a refusal-to-sign line. | 제목이 길어 잘릴 수 있음(71/60), 설명이 길어 잘릴 수 있음(181/160) |
+| us-performance-review | en | Performance Review Template for Word (docx) \| SuperWord | Performance Review Template. Employee performance review with 1 to 5 ratings, calculated overall score, strengths, goals for the next period, comments and signatures. | 설명이 길어 잘릴 수 있음(166/160) |
+| us-promissory-note | en | Promissory Note Template for Word (docx) \| SuperWord | Promissory Note Template. Promissory note with principal, interest, calculated payment schedule, late charge, prepayment, default, collateral and co-signer. | 이상 없음 |
+| us-employment-agreement | en | Employment Agreement Template for Word (docx) \| SuperWord | Employment Agreement Template. Employment agreement with duties, pay, benefits, confidentiality, invention assignment, termination, severance and governing law. | 이상 없음 |
+| us-termination-letter | en | Employee Termination Letter Template for Word (docx) \| SuperWord | Employee Termination Letter Template. Termination letter with last day, reason, final pay, unused time off, COBRA, property return, optional severance and receipt. | 제목이 길어 잘릴 수 있음(64/60), 설명이 길어 잘릴 수 있음(163/160) |
+| us-reference-letter | en | Employee Reference Letter Template for Word (docx) \| SuperWord | Employee Reference Letter Template. Employee reference letter with working relationship, dates, responsibilities, achievements, strengths and recommendation. | 제목이 길어 잘릴 수 있음(62/60) |
+| us-employment-application | en | Employment Application Template for Word (docx) \| SuperWord | Employment Application Template. Printable job application form with availability, education, work history, references, certification and signature. | 이상 없음 |
+| us-time-off-request | en | Time Off Request Form for Word (docx) \| SuperWord | Time Off Request Form. Employee time off request with leave type, dates, hours, remaining balance, coverage plan and manager approval. | 이상 없음 |
+| us-service-agreement | en | Service Agreement Template for Word (docx) \| SuperWord | Service Agreement Template. Client service agreement with scope, payment schedule, acceptance, change requests, ownership, liability cap and termination. | 이상 없음 |
+| us-llc-operating-agreement | en | LLC Operating Agreement Template for Word (docx) \| SuperWord | LLC Operating Agreement Template. LLC operating agreement with members, contributions, ownership, voting, distributions, transfers and dissolution. | 이상 없음 |
+| us-letter-of-intent | en | Letter of Intent Template for Word (docx) \| SuperWord | Letter of Intent Template. Business letter of intent with proposed price, due diligence, exclusivity and a clear split between binding and non-binding terms. | 이상 없음 |
+| us-business-plan | en | Business Plan Template for Word (docx) \| SuperWord | Business Plan Template. Business plan in the SBA order: executive summary, market analysis, organization, marketing, funding request and 3-year projections. | 같은 분야의 다른 양식 링크가 없음 |
+| us-work-order | en | Work Order Template for Word (docx) \| SuperWord | Work Order Template. Work order with customer, job location, work requested, labor and materials totals, authorization and completion sign-off. | 이상 없음 |
+| us-packing-slip | en | Packing Slip Template for Word (docx) \| SuperWord | Packing Slip Template. Packing slip with quantities ordered, shipped and backordered, tracking, package count and return instructions. | 이상 없음 |
 | jp-invoice | ja | 請求書 テンプレート Word(docx) \| SuperWord | 請求書 テンプレート。適格請求書(インボイス)の記載事項を満たす請求書。登録番号、税率ごとの合計と消費税額、軽減税率の表示まで自動。入力してWordで受け取れます。 | 이상 없음 |
-| jp-quotation | ja | 御見積書 テンプレート Word(docx) \| SuperWord | 御見積書 テンプレート。有効期限、納期、支払条件を入れた見積書。税率ごとの小計と消費税、税込合計を自動計算。入力してWordで受け取れます。 | 문서 구성 목록이 비어 있음 |
+| jp-quotation | ja | 御見積書 テンプレート Word(docx) \| SuperWord | 御見積書 テンプレート。有効期限、納期、支払条件を入れた見積書。税率ごとの小計と消費税、税込合計を自動計算。入力してWordで受け取れます。 | 이상 없음 |
 | jp-meeting-minutes | ja | 議事録 テンプレート Word(docx) \| SuperWord | 議事録 テンプレート。会議名、日時、出席者、議題、議事内容、決定事項、担当と期限つきのToDoを1枚にまとめる議事録。入力してWordで受け取れます。 | 이상 없음 |
-| jp-delivery-note | ja | 納品書 テンプレート Word(docx) \| SuperWord | 納品書 テンプレート。納品した品目と数量を伝える納品書。税率ごとの小計と消費税、受領印欄つき。項目を入力し、プレビューを確認してWordファイルで受け取れます。 | 문서 구성 목록이 비어 있음 |
-| jp-receipt | ja | 領収書 テンプレート Word(docx) \| SuperWord | 領収書 テンプレート。金額、但し書き、税率ごとの内訳を入れた領収書。5万円以上の収入印紙が必要かどうかを自動で案内。入力してWordで受け取れます。 | 문서 구성 목록이 비어 있음 |
+| jp-delivery-note | ja | 納品書 テンプレート Word(docx) \| SuperWord | 納品書 テンプレート。納品した品目と数量を伝える納品書。税率ごとの小計と消費税、受領印欄つき。項目を入力し、プレビューを確認してWordファイルで受け取れます。 | 이상 없음 |
+| jp-receipt | ja | 領収書 テンプレート Word(docx) \| SuperWord | 領収書 テンプレート。金額、但し書き、税率ごとの内訳を入れた領収書。5万円以上の収入印紙が必要かどうかを自動で案内。入力してWordで受け取れます。 | 이상 없음 |
 | jp-purchase-order | ja | 発注書 テンプレート Word(docx) \| SuperWord | 発注書 テンプレート。委託先や仕入先に出す発注書。給付の内容、納期、納品場所、代金、支払期日をそろえ、税率ごとに合計。入力してWordで受け取れます。 | 이상 없음 |
 | jp-ringi | ja | 稟議書 テンプレート Word(docx) \| SuperWord | 稟議書 テンプレート。購入や契約の承認を得るための稟議書。目的、内容、金額、効果、比較検討を整理し、4段の決裁印欄つき。入力してWordで受け取れます。 | 같은 분야의 다른 양식 링크가 없음 |
 | jp-shimatsusho | ja | 始末書 テンプレート Word(docx) \| SuperWord | 始末書 テンプレート。業務上のミスや規律違反について、経緯、原因、対応、再発防止策を述べて謝罪する始末書。入力してWordで受け取れます。 | 이상 없음 |
 | jp-outsourcing-contract | ja | 業務委託契約書 テンプレート Word(docx) \| SuperWord | 業務委託契約書 テンプレート。甲(委託者)と乙(受託者)の業務委託契約書。委託料と支払期日、再委託、秘密保持、成果物の権利、契約不適合、反社条項、合意管轄まで全15条。 | 설명이 길어 잘릴 수 있음(161/160) |
-| jp-labor-conditions | ja | 労働条件通知書 テンプレート Word(docx) \| SuperWord | 労働条件通知書 テンプレート。労働基準法15条の明示事項をそろえた労働条件通知書。2024年4月改正の就業場所と業務の変更の範囲、更新上限まで。 | 문서 구성 목록이 비어 있음 |
-| jp-resignation | ja | 退職届 テンプレート Word(docx) \| SuperWord | 退職届 テンプレート。退職届と退職願を切り替えて作れる書式。「私儀」から始まる定型文、退職日、届出日、所属と氏名。入力してWordで受け取れます。 | 문서 구성 목록이 비어 있음 |
+| jp-labor-conditions | ja | 労働条件通知書 テンプレート Word(docx) \| SuperWord | 労働条件通知書 テンプレート。労働基準法15条の明示事項をそろえた労働条件通知書。2024年4月改正の就業場所と業務の変更の範囲、更新上限まで。 | 이상 없음 |
+| jp-resignation | ja | 退職届 テンプレート Word(docx) \| SuperWord | 退職届 テンプレート。退職届と退職願を切り替えて作れる書式。「私儀」から始まる定型文、退職日、届出日、所属と氏名。入力してWordで受け取れます。 | 이상 없음 |
 | jp-daily-report | ja | 日報 テンプレート Word(docx) \| SuperWord | 日報 テンプレート。1日の業務を時間ごとに記録し、成果、課題、明日の予定をまとめる日報。上長の確認印欄つき。入力してWordで受け取れます。 | 이상 없음 |
 | jp-power-of-attorney | ja | 委任状 テンプレート Word(docx) \| SuperWord | 委任状 テンプレート。代理人の住所と氏名、委任事項、委任者の署名押印を「記」「以上」の形式でまとめた委任状。入力してWordで受け取れます。 | 이상 없음 |
 | jp-payslip | ja | 給与明細書 テンプレート Word(docx) \| SuperWord | 給与明細書 テンプレート。勤怠、支給、控除の3区分で、総支給額、控除合計、差引支給額を自動計算する給与明細書。入力してWordで受け取れます。 | 이상 없음 |
 | jp-cover-letter | ja | 送付状 テンプレート Word(docx) \| SuperWord | 送付状 テンプレート。書類を郵送やFAXで送るときに添える送付状。宛名、発信者、時候のあいさつ、「記」に書類名と部数。入力してWordで受け取れます。 | 이상 없음 |
+| jp-loan-note | ja | 金銭借用書 テンプレート Word(docx) \| SuperWord | 金銭借用書 テンプレート。借用金額、利息、返済方法、遅延損害金をまとめた金銭借用書。分割なら返済予定表を自動計算し、収入印紙の額も案内。 | 이상 없음 |
+| jp-attendance-sheet | ja | 出勤簿 テンプレート Word(docx) \| SuperWord | 出勤簿 テンプレート。年月を入れるだけで日付と曜日が並ぶ1か月分の出勤簿。始業、終業、休憩から実働と8時間超の時間を自動集計。入力してWordで受け取れます。 | 이상 없음 |
+| jp-employment-contract | ja | 雇用契約書(兼 労働条件通知書) テンプレート Word(docx) \| SuperWord | 雇用契約書(兼 労働条件通知書) テンプレート。労働条件通知書を兼ねた雇用契約書。2024年4月改正の明示事項に、試用期間、昇給、賞与、退職金、双方の署名押印まで。 | 제목이 길어 잘릴 수 있음(65/60) |
+| jp-lease-agreement | ja | 賃貸借契約書 テンプレート Word(docx) \| SuperWord | 賃貸借契約書 テンプレート。建物の賃貸借契約書。物件と賃料の表に、敷金、修繕、更新、解約、原状回復、連帯保証人の極度額までそろえた普通借家契約。 | 이상 없음 |

@@ -1,10 +1,10 @@
-import type { Align, Block, DocBrand, DocLayout, DocModel, FormCell, FormGroup, GridCell, Inline, KvRow } from './types';
-import { refined, rowSpans, signGroups, signLines } from './compose';
-import { fxStyle, isDark, lookOf, resolveStyle, skinOf, type DocStyle, type Look, type StyleArg, type Tone } from './style';
-import { fontFor, localePack, type LocalePack } from './locale';
+import type { Align, Block, DocBrand, DocLayout, DocModel, FormCell, FormGroup, GridCell, GridRow, Inline } from './types';
+import { rowSpans } from './compose';
+import { docStyle, lookOf, skinOf, type DocStyle, type Look, type StyleArg, type Tone } from './style';
+import { localePack, type LocalePack } from './locale';
 import {
-  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
-  coverMm, fitDoc, formWidths, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, spreadOf, titleOf, titlePtOf,
+  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
+  coverMm, fitDoc, formWidths, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
 } from './fit';
 
 /**
@@ -16,7 +16,7 @@ export interface HtmlOptions {
   style?: StyleArg;
   /** 결제 전 표시. 값이 있으면 대각선 반복 문구를 깐다 */
   watermark?: string;
-  /** 화면 미리보기용: A4 297mm마다 쪽 경계선을 그린다 */
+  /** 화면 미리보기용: 용지 높이마다 쪽 경계선을 그린다 */
   pageGuides?: boolean;
 }
 
@@ -24,9 +24,6 @@ const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const pt = (n: number) => `${n}pt`;
-
-/** 거의 검정인 색인지(그러면 강조 바탕으로 쓰지 않는다) */
-export const dark = isDark;
 
 function inlines(runs: Inline[]): string {
   const out = inlinesRaw(runs);
@@ -54,24 +51,6 @@ export function circledNum(n: number): string {
 
 function alignAttr(a?: Align) {
   return a && a !== 'left' ? ` style="text-align:${a}"` : '';
-}
-
-function kvTable(rows: KvRow[], cols: 1 | 2, cls = 'kv'): string {
-  const per = cols === 2 ? 2 : 1;
-  const trs: string[] = [];
-  for (let i = 0; i < rows.length; i += per) {
-    const chunk = rows.slice(i, i + per);
-    const tds = chunk
-      .map((r) => `<th>${esc(r.label)}</th><td>${inlines(r.value)}</td>`)
-      .join('');
-    const pad = per - chunk.length > 0 ? '<th></th><td></td>' : '';
-    trs.push(`<tr>${tds}${pad}</tr>`);
-  }
-  const colgroup =
-    per === 2
-      ? '<colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup>'
-      : '<colgroup><col style="width:24%"><col></colgroup>';
-  return `<table class="${cls}">${colgroup}${trs.join('')}</table>`;
 }
 
 /** 서식의 칸 이름. 줄바꿈을 살리고 짧은 이름은 벌려 쓴다. room은 칸 폭(mm) */
@@ -133,83 +112,70 @@ function approvalHtml(id: string, roles: string[], L: LocalePack): string {
   return `<table class="approval" data-block="${esc(id)}">${head}${sign}</table>`;
 }
 
-function gridCellHtml(c: GridCell): string {
+function gridCellHtml(c: GridCell, brand?: DocBrand): string {
   const edge = c.edge ?? (c.kind && c.kind !== 'none' ? 'trbl' : '');
   const cls = ['g', c.kind ?? 'none', ...(c.small ? ['sm'] : []), ...[...edge].map((e) => `e-${e}`)].join(' ');
   const attr = `${c.span && c.span > 1 ? ` colspan="${c.span}"` : ''}${c.rows && c.rows > 1 ? ` rowspan="${c.rows}"` : ''}`;
   const runs = c.runs ?? [];
-  return `<td class="${cls}"${attr}${alignAttr(c.align)}>${runs.length ? inlines(runs) : ''}</td>`;
+  return `<td class="${cls}"${attr}${alignAttr(c.align)}>${runs.length ? inlines(runs) : ''}${c.seal && brand?.seal ? `<span class="seal"><img class="stamp" src="${brand.seal}" alt=""></span>` : ''}</td>`;
 }
 
-/** 새 모양에서만 다르게 그리는 블록. 해당 없으면 null */
-function fxBlock(b: Block, s: DocStyle, L: LocalePack, brand: DocBrand | undefined, layout: DocLayout): string | null {
-  const id = ` data-block="${esc(b.id)}"`;
-  switch (b.type) {
-    case 'title': {
-      const h = `<h1 class="title"${id} style="font-size:${pt(titlePtOf(b, s, layout))}">${esc(titleOf(b.text, lookOf(s, 'form')))}${b.sub ? `<span class="sub">${esc(b.sub)}</span>` : ''}</h1>`;
-      return b.roles ? `<div class="headline">${h}${approvalHtml(b.roles.id, b.roles.names, L)}</div>` : h;
-    }
-    case 'list':
-      if (b.circled) return null;
-      return `<ul class="list mk"${id}>${b.items.map((it, i) => `<li${markAttr(b.ordered ? `${i + 1}.` : '-')}>${inlines(it)}</li>`).join('')}</ul>`;
-    case 'form':
-      return formHtml(b.groups, s, L, brand, `class="form${keepsWhole(b, s, lookOf(s, 'form')) ? ' whole' : ''}"${id}`);
-    case 'signature': {
-      if (b.issuer) return null;
-      const [g1, g2, g3 = 10] = b.gaps ?? [9, 8, 10];
-      const date = b.date ? `<p class="sig-date" style="margin-top:${mm(g1)}">${inlines(b.date)}</p>` : '';
-      const to = b.to ? `<div class="sig-to" style="margin-top:${mm(g3)}">${inlines(b.to)}</div>` : '';
-      const body =
-        b.parties.length === 1
-          ? `<div class="sig-one" style="margin-top:${mm(g2)}">${signLines(b.parties[0])
-              .map((l) => `<div class="party-line"><span class="pl">${labelHtml(l.label, s, SIGN.label)}</span><span class="pv">${cellHtml(l, L, brand)}</span></div>`)
-              .join('')}</div>`
-          : `<div style="margin-top:${mm(g2)}">${formHtml(signGroups(b.parties), s, L, brand, 'class="form"')}</div>`;
-      return `<div class="signature fx-sign"${id}>${date}${body}${to}</div>`;
-    }
-    case 'cover': {
-      const m = coverMm(b, s);
-      return `<div class="cover"${id}><div class="cv-t" style="margin-top:${mm(m.top)};font-size:${pt(m.pt)}">${esc(b.title)}</div>${b.sub ? `<div class="cv-s">${inlines(b.sub)}</div>` : ''}<table class="cv-m" style="margin-top:${mm(m.gap1 + (b.sub ? 0 : 10))}">${b.lines
-        .map((l) => `<tr><th>${labelHtml(l.label, s)}</th><td>${inlines(l.value)}</td></tr>`)
-        .join('')}</table><div class="cv-o" style="margin-top:${mm(m.gap2)}">${inlines(b.org)}</div></div>`;
-    }
-    case 'toc':
-      return `<div class="toc"${id}><div class="tc-h">목&nbsp;&nbsp;&nbsp;&nbsp;차</div>${(b.items ?? [])
-        .map((it) => `<div class="tc-l"><span>${esc(it.text)}</span><i></i>${it.range ? `<span class="tc-r">${esc(it.range)}</span>` : ''}</div>`)
-        .join('')}</div>`;
-    case 'grid':
-      return `<table class="plan${b.frame ? ' frame' : ''}"${id}>${colgroup(b.cols)}${b.rows.map((r) => `<tr${r.mm ? ` style="height:${mm(r.mm)}"` : ''} class="${r.mm ? 'fixed' : ''}">${r.cells.map(gridCellHtml).join('')}</tr>`).join('')}</table>`;
-    default:
-      return null;
-  }
+const gridHtml = (cols: number[], rows: GridRow[], attrs: string, brand?: DocBrand) =>
+  `<table ${attrs}>${colgroup(cols)}${rows.map((r) => `<tr${r.mm ? ` style="height:${mm(r.mm)}"` : ''} class="${r.mm ? 'fixed' : ''}">${r.cells.map((c) => gridCellHtml(c, brand)).join('')}</tr>`).join('')}</table>`;
+
+/** 서명란. 모양은 compose.ts가 언어에 맞춰 짠다 */
+function signHtml(b: Extract<Block, { type: 'signature' }>, s: DocStyle, L: LocalePack, brand?: DocBrand): string {
+  const d = b.drawn;
+  if (!d) return '';
+  if ('cols' in d) return gridHtml(d.cols, d.rows, 'class="plan rules"', brand);
+  if ('groups' in d) return formHtml(d.groups, s, L, brand, 'class="form"');
+  return d.lines.map((l) => `<div class="party-line"><span class="pl">${labelHtml(l.label, s, SIGN.label)}</span><span class="pv">${cellHtml(l, L, brand)}</span></div>`).join('');
 }
 
-function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: DocLayout = 'standard', joined = false, fx = false): string {
-  const own = fx || b.type === 'form' || b.type === 'grid' || b.type === 'cover' || b.type === 'toc' ? fxBlock(b, s, L, brand, layout) : null;
-  if (own !== null) return own;
+function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: DocLayout = 'standard', joined = false): string {
   const id = ` data-block="${esc(b.id)}"`;
   const jc = `${joined ? ' j-top' : ''}${'join' in b && b.join ? ' j-bot' : ''}`;
   switch (b.type) {
-    case 'title':
-      return `<h1 class="title"${id}>${esc(b.text)}${b.sub ? `<span class="sub">${esc(b.sub)}</span>` : ''}</h1>`;
+    case 'title': {
+      const h = `<h1 class="title"${id} style="font-size:${pt(titlePtOf(b, s, layout))}">${esc(titleOf(b.text, lookOf(s)))}${b.sub ? `<span class="sub">${esc(b.sub)}</span>` : ''}</h1>`;
+      return b.roles ? `<div class="headline">${h}${approvalHtml(b.roles.id, b.roles.names, L)}</div>` : h;
+    }
     case 'heading': {
       const lv = b.level ?? 2;
       return `<h${lv + 1} class="heading h${lv}"${id}>${esc(b.text)}</h${lv + 1}>`;
     }
     case 'paragraph':
       return `<p class="para${b.note ? ' note' : ''}"${id}${alignAttr(b.align)}>${inlines(b.runs)}</p>`;
-    case 'list': {
-      if (b.circled) {
-        const start = b.start ?? 1;
-        return `<ol class="list circ"${id}>${b.items
-          .map((it, i) => `<li><span class="mk">${circledNum(start + i)}</span>${inlines(it)}</li>`)
-          .join('')}</ol>`;
+    case 'list':
+      if (b.circled)
+        return `<ol class="list circ"${id}>${b.items.map((it, i) => `<li><span class="mk">${circledNum((b.start ?? 1) + i)}</span>${inlines(it)}</li>`).join('')}</ol>`;
+      return `<ul class="list mk"${id}>${b.items.map((it, i) => `<li${markAttr(b.ordered ? `${i + 1}.` : '-')}>${inlines(it)}</li>`).join('')}</ul>`;
+    case 'form':
+      return formHtml(b.groups, s, L, brand, `class="form${keepsWhole(b, s, lookOf(s)) ? ' whole' : ''}"${id}`);
+    case 'signature': {
+      if (b.issuer) {
+        const [g1, g2] = b.gaps ?? [10, 10];
+        return `<div class="signature issuer"${id}>${b.date ? `<p class="sig-date" style="margin-top:${g1.toFixed(1)}mm">${inlines(b.date)}</p>` : ''}<div class="iss-name" style="margin-top:${g2.toFixed(1)}mm">${inlines(b.issuer.name)}</div><div class="iss-rep">${inlines(b.issuer.rep)} ${sealHtml(L, brand, !b.issuer.plain)}</div>${b.issuer.info ? `<div class="iss-info">${inlines(b.issuer.info)}</div>` : ''}${b.to ? `<div class="sig-to" style="margin-top:${mm(b.gaps?.[2] ?? 10)}">${inlines(b.to)}</div>` : ''}</div>`;
       }
-      const tag = b.ordered ? 'ol' : 'ul';
-      return `<${tag} class="list"${id}>${b.items.map((it) => `<li>${inlines(it)}</li>`).join('')}</${tag}>`;
+      const [g1, g2, g3 = 10] = b.gaps ?? [9, 8, 10];
+      const date = b.date ? `<p class="sig-date" style="margin-top:${mm(g1)}">${inlines(b.date)}</p>` : '';
+      const to = b.to ? `<div class="sig-to" style="margin-top:${mm(g3)}">${inlines(b.to)}</div>` : '';
+      return `<div class="signature fx-sign"${id}>${date}<div${b.drawn && 'lines' in b.drawn ? ' class="sig-one"' : ''} style="margin-top:${mm(g2)}">${signHtml(b, s, L, brand)}</div>${to}</div>`;
     }
-    case 'kv':
-      return `<div class="blk"${id}>${kvTable(b.rows, b.cols)}</div>`;
+    case 'break':
+      return `<div class="pb"${id}></div>`;
+    case 'cover': {
+      const m = coverMm(b, s, L.id);
+      return `<div class="cover"${id}><div class="cv-t" style="margin-top:${mm(m.top)};font-size:${pt(m.pt)}">${esc(b.title)}</div>${b.sub ? `<div class="cv-s">${inlines(b.sub)}</div>` : ''}<table class="cv-m" style="margin-top:${mm(m.gap1 + (b.sub ? 0 : 10))}">${b.lines
+        .map((l) => `<tr><th>${labelHtml(l.label, s)}</th><td>${inlines(l.value)}</td></tr>`)
+        .join('')}</table><div class="cv-o" style="margin-top:${mm(m.gap2)}">${inlines(b.org)}</div></div>`;
+    }
+    case 'toc':
+      return `<div class="toc"${id}><div class="tc-h">${esc(L.toc).replace(/ /g, '&nbsp;')}</div>${(b.items ?? [])
+        .map((it) => `<div class="tc-l"><span>${esc(it.text)}</span><i></i>${it.range ? `<span class="tc-r">${esc(it.range)}</span>` : ''}</div>`)
+        .join('')}</div>`;
+    case 'grid':
+      return gridHtml(b.cols, b.rows, `class="plan${b.frame ? ' frame' : ''}${b.dense ? ' dense' : ''}"${id}`);
     case 'callout':
       return `<table class="callout${jc}"${id}><tr><th>${esc(b.label)}</th><td>${inlines(b.value)}</td></tr></table>`;
     case 'table': {
@@ -217,13 +183,13 @@ function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: D
       const cols = (b.widths ?? b.head.map(() => 1))
         .map((w) => `<col style="width:${((w / total) * 100).toFixed(1)}%">`)
         .join('');
-      const head = `<tr>${b.head.map((h, i) => `<th${fx && skinOf(s).headAlign === 'col' ? ` style="text-align:${b.align?.[i] ?? 'left'}"` : ''}>${fx ? labelHtml(h, s, headRoom((100 * (b.widths?.[i] ?? 1)) / total, s)) : esc(h)}</th>`).join('')}</tr>`;
+      const head = `<tr>${b.head.map((h, i) => `<th${skinOf(s).headAlign === 'col' ? ` style="text-align:${b.align?.[i] ?? 'left'}"` : ''}>${labelHtml(h, s, headRoom((100 * (b.widths?.[i] ?? 1)) / total, s))}</th>`).join('')}</tr>`;
       const spans = rowSpans(b.rows, b.merge);
       const rows = b.rows
         .map(
           (r, n) =>
             `<tr>${r
-              .map((c, i) => (spans[n][i] ? `<td${spans[n][i] > 1 ? ` rowspan="${spans[n][i]}"` : ''}${alignAttr(b.align?.[i])}>${inlines(c)}</td>` : ''))
+              .map((c, i) => (spans[n][i] ? `<td${spans[n][i] > 1 ? ` rowspan="${spans[n][i]}"` : ''}${b.top ? ' class="top"' : ''}${alignAttr(b.align?.[i])}>${inlines(c)}</td>` : ''))
               .join('')}</tr>`
         )
         .join('');
@@ -236,42 +202,14 @@ function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: D
           }
         )
         .join('');
-      return `<table class="grid${jc}${fx && keepsWhole(b, s, lookOf(s, 'form')) ? ' whole' : ''}"${id}>${b.cap ? `<caption>${esc(b.cap)}</caption>` : ''}<colgroup>${cols}</colgroup><thead>${head}</thead><tbody>${rows}${foot}</tbody></table>`;
+      return `<table class="grid${jc}${keepsWhole(b, s, lookOf(s)) ? ' whole' : ''}"${id}>${b.cap ? `<caption>${esc(b.cap)}</caption>` : ''}<colgroup>${cols}</colgroup><thead>${head}</thead><tbody>${rows}${foot}</tbody></table>`;
     }
     case 'masthead':
       return `<div class="mast"${id}><div class="mh-l"><div class="mh-to">${inlines(b.to)}</div>${b.lines
         .map((l) => `<div class="mh-line">${inlines(l)}</div>`)
-        .join('')}</div><table class="form">${colgroup(MAST_COLS)}${groupRows(b.party, s, MAST_COLS.map((w) => (w * (100 - MAST_LEFT) * PAGE_MM.w) / 10000), L, brand)}</table></div>`;
-    case 'summary':
-      return `<div class="summary"${id}><div class="sm-label">${esc(b.label)}</div><ul>${b.items.map((it) => `<li>${inlines(it)}</li>`).join('')}</ul></div>`;
-    case 'stats':
-      return `<div class="stats"${id}>${b.items
-        .map(
-          (it) =>
-            `<div class="st${it.accent ? ' accent' : ''}"><div class="st-l">${esc(it.label)}</div><div class="st-v">${inlines(it.value)}</div>${it.sub ? `<div class="st-s">${esc(it.sub)}</div>` : ''}</div>`
-        )
-        .join('')}</div>`;
+        .join('')}</div>${b.from ? `<div class="mh-r">${b.from.map((l, i) => `<div class="mh-line">${inlines(l)}${i === b.from!.findIndex((x) => x[0]?.bold) && brand?.seal ? `<span class="seal"><img class="stamp" src="${brand.seal}" alt=""></span>` : ''}</div>`).join('')}</div></div>` : `<table class="form">${colgroup(MAST_COLS)}${groupRows(b.party, s, MAST_COLS.map((w) => (w * (100 - MAST_LEFT) * PAGE_MM.w) / 10000), L, brand)}</table></div>`}`;
     case 'approval':
       return approvalHtml(b.id, b.roles, L);
-    case 'signature': {
-      if (b.issuer) {
-        const [g1, g2] = b.gaps ?? [10, 10];
-        return `<div class="signature issuer"${id}>${b.date ? `<p class="sig-date" style="margin-top:${g1.toFixed(1)}mm">${inlines(b.date)}</p>` : ''}<div class="iss-name" style="margin-top:${g2.toFixed(1)}mm">${inlines(b.issuer.name)}</div><div class="iss-rep">${inlines(b.issuer.rep)} ${sealHtml(L, brand, !b.issuer.plain)}</div>${b.issuer.info ? `<div class="iss-info">${inlines(b.issuer.info)}</div>` : ''}${b.to ? `<div class="sig-to" style="margin-top:${mm(b.gaps?.[2] ?? 10)}">${inlines(b.to)}</div>` : ''}</div>`;
-      }
-      const date = b.date ? `<p class="sig-date">${inlines(b.date)}</p>` : '';
-      // 우리 회사 쪽(self)이 따로 없으면 당사자가 하나일 때 그쪽에 직인을 찍는다
-      const selfIdx = b.parties.findIndex((p) => p.self);
-      const stampAt = selfIdx >= 0 ? selfIdx : b.parties.length === 1 ? 0 : -1;
-      const parties = b.parties
-        .map((p, i) => {
-          const stamp = brand?.seal && i === stampAt ? `<img class="stamp" src="${brand.seal}" alt="">` : '';
-          return `<div class="party"><div class="party-title">${esc(p.title)}</div>${p.lines
-            .map((l) => `<div class="party-line"><span class="pl">${esc(l.label)}</span><span class="pv">${inlines(l.value)}</span></div>`)
-            .join('')}<div class="party-line"><span class="pl">${esc(L.signLabel)}</span><span class="pv seal">${L.seal ? esc(L.seal) : ''}${stamp}</span></div></div>`;
-        })
-        .join('');
-      return `<div class="signature"${id}>${date}<div class="parties">${parties}</div></div>`;
-    }
     default:
       return '';
   }
@@ -284,34 +222,13 @@ function wmSvg(text: string): string {
   return `<svg xmlns='http://www.w3.org/2000/svg' width='360' height='260'><g transform='rotate(-24 180 130)' text-anchor='middle' ${font}><text x='90' y='70'>${t}</text><text x='270' y='200'>${t}</text></g></svg>`;
 }
 
-function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack = localePack('ko'), layout: DocLayout = 'standard', k: Look = lookOf(s, layout), fx = layout === 'form'): string {
-  const accent = dark(s.titleColor) ? '333333' : s.titleColor;
-  const titleSize = s.titlePt + (k.titleAlign === 'left' ? 4 : 2);
-  const rule =
-    k.titleRule === 'double' ? 'border-bottom:3px double #333;padding-bottom:3mm'
-    : k.titleRule === 'bar' ? `border-bottom:3px solid #${accent};padding-bottom:3mm`
-    : k.titleRule === 'frame' ? `border-top:3px solid #${accent};border-bottom:1px solid #${accent};padding:2mm 0`
-    : k.titleRule === 'line' ? `border-bottom:1px solid #${s.borderColor};padding-bottom:2.5mm`
-    : '';
-  const hMark =
-    k.headingMark === 'bar' ? `padding-left:3mm;border-left:3px solid #${s.headingColor};line-height:1.35`
-    : k.headingMark === 'band' ? `padding:1.2mm 3mm;background:#${s.headerBgColor};border-left:3px solid #${s.headingColor}`
-    : k.headingMark === 'underline' ? `padding-bottom:1.5mm;border-bottom:1px solid #${s.borderColor}`
-    : '';
-  const pad = k.density === 'compact' ? '1.1mm 2mm' : k.density === 'airy' ? '2.4mm 3mm' : '1.6mm 2.4mm';
-  const lh = k.density === 'airy' ? 1.75 : k.density === 'compact' ? 1.5 : 1.6;
-  const look = `
-.page .title{text-align:${k.titleAlign};font-size:${pt(titleSize)};letter-spacing:${k.titleAlign === 'left' ? '.06em' : '.3em'};${rule};margin-bottom:${k.density === 'airy' ? '10mm' : '7mm'}}
-.page .heading.h2{${hMark}}
-.page{line-height:${lh}}
-.page .grid th,.page .grid td,.page .kv th,.page .kv td{padding:${pad}}
-.page .kv th{text-align:${k.labelAlign}}
-${k.tableHead === 'dark' ? `.page .grid thead th{background:#${dark(s.headingColor) ? '333333' : s.headingColor};color:#fff;border-color:#${dark(s.headingColor) ? '333333' : s.headingColor}}` : ''}
-${k.tableHead === 'line' ? `.page .grid thead th{background:transparent;border-top:1.5px solid #555;border-bottom:1px solid #999;color:#333;font-weight:700}.page .kv th,.page .callout th{background:transparent;color:#555;font-weight:400}` : ''}
-${k.grid === 'open' ? `.page th,.page td{border-left:none;border-right:none}.page .callout{border-left:none!important;border-right:none!important}.page .approval th,.page .approval td{border-left:1px solid #${s.borderColor};border-right:1px solid #${s.borderColor}}` : ''}
-${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transparent;color:#555;font-weight:400}` : ''}`;
+function css(s: DocStyle, watermark: string | undefined, root: string, guides: boolean, L: LocalePack, layout: DocLayout, k: Look): string {
   const sk = skinOf(s);
   const outer = sk.outer.color;
+  const rule =
+    k.titleRule === 'double' ? 'border-bottom:3px double #333;padding-bottom:3mm'
+    : k.titleRule === 'frame' ? `border-top:3px solid #${s.titleColor};border-bottom:1px solid #${s.titleColor};padding:2mm 0`
+    : '';
   const inner = sk.inner.color;
   const side = k.grid === 'open' ? 'border-left:none;border-right:none' : k.grid === 'sides' ? 'border-left-style:hidden;border-right-style:hidden' : '';
   // 1px보다 굵은 테두리는 double로 준다(아래 설명)
@@ -320,14 +237,14 @@ ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transp
   const prose = proseOf(layout);
   // 새 표 모양: 바깥 테두리는 진하게, 안쪽 선은 옅게. 행 높이는 fit.ts의 어림과 같은 값을 쓴다.
   // 화면을 줄이면 두 선이 모두 1px이 되는데, 그때도 표 테두리가 칸 선을 이기도록 double로 준다(3px 아래에서는 한 줄로 그려진다)
-  const form = !fx
-    ? ''
-    : `
+  const form = `
 .page.fx,.page.fx *{line-height:${LINE}}
 .page.fx .para,.page.fx .para *,.page.fx .list li,.page.fx .list li *{line-height:${prose}}
 .page.fx .para{margin:0 0 ${PARA_GAP}mm}
 .page.fx .para.note{margin:0 0 ${PARA_GAP}mm}
-.page.fx .title{margin-bottom:${TITLE_GAP}mm;letter-spacing:${k.titleAlign === 'left' ? '0' : '.2em'}}
+.page.fx .title{margin-bottom:${TITLE_GAP}mm;text-align:${k.titleAlign};letter-spacing:${k.titleAlign === 'left' ? 0 : (s.titleGap ?? 0.2)}em;${rule}}
+${k.headingMark === 'bar' ? `.page .heading.h2{padding-left:3mm;border-left:3px solid #${s.headingColor};line-height:1.35}` : ''}
+${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : ''}
 .headline{display:flex;align-items:center;gap:6mm;margin-bottom:6mm}
 .page.fx .headline .title{flex:1;min-width:0;margin:0;border:none;padding:0;white-space:nowrap}
 .page.fx .headline .title .sub{white-space:normal}
@@ -357,6 +274,7 @@ ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transp
 .page.fx .callout th{${tone(sk.total)}}
 .page.fx .grid thead th[style]{padding-left:2.2mm;padding-right:2.2mm}
 .page.fx td.tall{vertical-align:top;padding-top:${padY(k) + 0.8}mm}
+.page.fx td.top{vertical-align:top}
 .page.fx th.bar{text-align:center}
 .page.fx .grid th{text-align:center}
 .page.fx .grid caption{caption-side:top;text-align:right;font-size:${pt(s.bodyPt - 1)};color:#444;padding-bottom:.6mm}
@@ -376,7 +294,9 @@ ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transp
 .page.fx .mast .form{width:${100 - MAST_LEFT}%;flex:none;margin:0}
 .page.fx .mast .form th,.page.fx .grid .foot td{white-space:nowrap}
 .mh-to{font-size:${pt(s.bodyPt + 4)};font-weight:700;border-bottom:1px solid #${outer};padding-bottom:1mm;margin-bottom:2mm}
-.mh-line{margin-bottom:.8mm}
+.mh-line{margin-bottom:.8mm;position:relative}
+.mh-r{width:${100 - MAST_TEXT}%;flex:none;margin-left:-4mm}
+.page.fx .mh-r .stamp{left:1mm;margin-left:0}
 .page.fx .signature{margin-top:0}
 .signature.issuer{text-align:center}
 .page.fx .sig-date{margin-bottom:0;font-size:${pt(s.bodyPt + 1)}}
@@ -396,10 +316,19 @@ ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transp
 .page.fx .plan .head{background:#${s.headerBgColor}}
 .page.fx .plan .bar{background:#${sk.bar}}
 .page.fx .plan .sm{font-size:${pt(s.bodyPt - 1.5)};padding:0}
+.page.fx .plan.dense .sm{font-size:${pt(smallPt(s, true))}}
+.page.fx .plan.dense td{padding-top:.15mm;padding-bottom:.15mm}
+.pb{height:0;break-after:page}
 .page.fx .plan .e-t{border-top:1px solid #${outer}}
 .page.fx .plan .e-r{border-right:1px solid #${outer}}
 .page.fx .plan .e-b{border-bottom:1px solid #${outer}}
 .page.fx .plan .e-l{border-left:1px solid #${outer}}
+.page.fx .plan.rules{table-layout:fixed;margin:0}
+.page.fx .plan.rules td{vertical-align:bottom;padding:.4mm 0}
+.page.fx .plan.rules .stamp{left:2mm;bottom:0;top:auto;margin:0;width:auto;height:11mm;max-width:40mm}
+.page.fx .plan.rules td{position:relative}
+.page.fx .plan.rules .seal{position:static}
+.page.fx .plan.rules .sm{font-size:${pt(s.bodyPt - 1)};color:#555}
 .page.fx .plan.frame{${box};${side}}
 .page.fx .plan.frame .head{background:${sk.head.fill ? `#${sk.head.fill}` : 'none'};color:#${sk.head.color}}
 .page.fx .plan.frame .head strong{font-weight:${sk.head.bold ? 700 : 400}}
@@ -424,7 +353,7 @@ ${layout === 'trade' && k.tableHead !== 'line' ? `.page .kv th{background:transp
   return `
 :where(${root} *){margin:0;padding:0;box-sizing:border-box}
 ${root}{background:#e9ebee;display:flex;justify-content:center;padding:16px}
-.page{position:relative;flex:none;width:210mm;min-height:297mm;background:#fff;padding:25.4mm 22mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
+.page{position:relative;flex:none;width:${L.paper.w}mm;min-height:${L.paper.h}mm;background:#fff;padding:${L.paper.my}mm ${L.paper.mx}mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
 .title{text-align:center;font-size:${pt(s.titlePt)};color:#${s.titleColor};font-weight:700;letter-spacing:.2em;margin:0 0 8mm}
 .heading{font-size:${pt(s.headingPt)};color:#${s.headingColor};font-weight:700;margin:7mm 0 3mm;break-after:avoid}
 .heading.h1{text-align:center;font-size:${pt(s.headingPt + 1)};letter-spacing:.08em;margin:10mm 0 4mm;padding-bottom:2mm;border-bottom:1px solid #${s.borderColor}}
@@ -444,17 +373,8 @@ th,td{border:1px solid #${s.borderColor};padding:1.6mm 2.4mm;vertical-align:midd
 th{background:#${s.headerBgColor};font-weight:700;text-align:center}
 .grid thead th{white-space:nowrap}
 .grid .foot th{text-align:right}
-.callout th{width:24%}
-.callout td{font-weight:700;font-size:${pt(s.bodyPt + 1)}}
-.approval{width:auto;margin:0 0 6mm auto}
-.approval th{width:20mm;padding:1mm}
-.approval .ap-side{width:7mm;line-height:1.3}
-.approval .ap-sign{height:16mm}
 .signature{margin-top:10mm}
 .sig-date{text-align:center;margin-bottom:8mm}
-.parties{display:flex;gap:10mm;justify-content:space-between}
-.party{flex:1}
-.party-title{font-weight:700;border-bottom:1px solid #${s.borderColor};padding-bottom:1mm;margin-bottom:2mm}
 .party-line{display:flex;gap:3mm;margin-bottom:1.2mm}
 .pl{width:22mm;color:#444;flex:none}
 .seal{color:#888;position:relative}
@@ -462,37 +382,8 @@ th{background:#${s.headerBgColor};font-weight:700;text-align:center}
 .brandbar{display:flex;align-items:center;justify-content:space-between;gap:6mm;margin:-12mm 0 8mm;padding-bottom:3mm;border-bottom:1px solid #e2e4e6;font-size:${pt(s.bodyPt - 1)};color:#555}
 .brandbar img{max-height:12mm;max-width:60mm;object-fit:contain}
 .brandbar .co{font-weight:700;color:#333}
-.summary{margin:0 0 6mm;padding:3.5mm 5mm;background:#f4f5f6;border-left:3px solid #${s.headingColor}}
-.summary .sm-label{font-weight:700;color:#${s.headingColor};margin-bottom:1.5mm}
-.summary ul{margin:0 0 0 5mm}
-.summary li{margin:0 0 .8mm}
-.stats{display:flex;gap:3mm;margin:0 0 6mm}
-.stats .st{flex:1;border:1px solid #${s.borderColor};padding:2.5mm 3.5mm}
-.stats .st-l{font-size:${pt(s.bodyPt - 1.5)};color:#666}
-.stats .st-v{font-size:${pt(s.bodyPt + 6)};font-weight:700;line-height:1.25;color:#111;font-variant-numeric:tabular-nums}
-.stats .accent .st-v{color:#${dark(s.titleColor) ? 'C45500' : s.titleColor}}
-.stats .st-s{font-size:${pt(s.bodyPt - 2)};color:#888}
-/* 계약서: 서명 상자 */
-.l-contract .heading.h3{margin-top:5mm}
-.l-contract .parties{gap:6mm}
-.l-contract .party{border:1px solid #${s.borderColor};padding:4mm 5mm}
-.l-contract .party-title{border-bottom:none;letter-spacing:.15em;font-size:${pt(s.bodyPt + 1)}}
-.l-contract .sig-date{font-size:${pt(s.bodyPt + 1)};letter-spacing:.05em}
-/* 거래 서류: 굵은 합계 상자, 줄무늬 품목표 */
-.l-trade .kv td{font-weight:700}
-${dark(s.titleColor)
-    ? `.l-trade .callout{border:2px solid #333}
-.l-trade .callout th{background:#${s.headerBgColor};color:#111}`
-    : `.l-trade .callout{border:2px solid #${s.titleColor}}
-.l-trade .callout th{background:#${s.titleColor};color:#fff;border-color:#${s.titleColor}}`}
-.l-trade .callout td{font-size:${pt(s.bodyPt + 3)};padding:3mm 4mm}
-.l-trade .grid tbody tr:nth-child(even):not(.foot) td{background:#fafafa}
-.l-trade .grid .foot th,.l-trade .grid .foot td{background:#f3f4f5}
-.l-trade .grid .foot:last-child td{font-size:${pt(s.bodyPt + 1)}}
-
 .ph{color:#8a8f94}
-${guides ? `.page{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(297mm - 1px),#c9cdcd calc(297mm - 1px),#c9cdcd 297mm)}` : ''}
-${look}
+${guides ? `.page{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(${L.paper.h}mm - 1px),#c9cdcd calc(${L.paper.h}mm - 1px),#c9cdcd ${L.paper.h}mm)}` : ''}
 ${form}
 ${wm}`;
 }
@@ -504,43 +395,34 @@ function brandBar(brand: DocBrand | undefined): string {
 }
 
 function pageHtml(doc: DocModel, s: DocStyle, L: LocalePack): string {
-  const fx = refined(doc);
   const body = doc.blocks
     .map((b, i) => {
       const prev = doc.blocks[i - 1];
-      return block(b, s, L, doc.brand, doc.layout, !!prev && 'join' in prev && !!prev.join, fx);
+      return block(b, s, L, doc.brand, doc.layout, !!prev && 'join' in prev && !!prev.join);
     })
     .join('\n');
-  return `<div class="page l-${doc.layout ?? 'standard'}${fx ? ' fx' : ''}" data-template="${esc(doc.templateId)}">\n${brandBar(doc.brand)}${body}\n</div>`;
+  return `<div class="page l-${doc.layout ?? 'standard'} fx" data-template="${esc(doc.templateId)}" data-paper="${L.paper.w}x${L.paper.h}x${L.paper.my}">\n${brandBar(doc.brand)}${body}\n</div>`;
 }
 
 /** 화면에 바로 꽂는 조각(그림자 DOM용). root 선택자 아래에 .page 하나가 들어간다 */
 export function renderHtmlParts(doc: DocModel, opts: HtmlOptions & { root?: string } = {}): { css: string; html: string } {
   const L = localePack(doc.locale);
-  const base = fxStyle(resolveStyle(opts.style), refined(doc));
-  const s = { ...base, font: fontFor(base.font, L) };
+  const s = docStyle(opts.style, L);
   const fit = fitDoc(doc, s);
-  return {
-    css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L, doc.layout, fit.look, refined(doc)),
-    html: pageHtml(fit.doc, s, L),
-  };
+  return { css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L, doc.layout ?? 'standard', fit.look), html: pageHtml(fit.doc, s, L) };
 }
 
 export function renderHtml(doc: DocModel, opts: HtmlOptions = {}): string {
-  const L = localePack(doc.locale);
-  const base = fxStyle(resolveStyle(opts.style), refined(doc));
-  const s = { ...base, font: fontFor(base.font, L) };
-  const fit = fitDoc(doc, s);
-  const styles = css(s, opts.watermark, 'body', !!opts.pageGuides, L, doc.layout, fit.look, refined(doc));
+  const { css: styles, html } = renderHtmlParts(doc, { ...opts, root: 'body' });
   return `<!DOCTYPE html>
-<html lang="${L.lang}">
+<html lang="${localePack(doc.locale).lang}">
 <head>
 <meta charset="utf-8">
 <title>${esc(doc.title)}</title>
 <style>${styles}</style>
 </head>
 <body>
-${pageHtml(fit.doc, s, L)}
+${html}
 </body>
 </html>`;
 }

@@ -338,7 +338,9 @@ export const loanNote: TemplateDef = {
             cap: '(단위: 원)',
             foot: [{ label: `합계(원금 ${formatNumber(sum('principal'))}, 이자 ${formatNumber(sum('interest'))})`, at: 4, value: [{ text: formatNumber(sum('principal') + sum('interest')), bold: true }] }],
           }
-        )
+        ),
+        // 상환표가 길면 서명만 다음 쪽에 남으므로 함께 넘어갈 문장을 둔다
+        para(ctx, 'close', '위 내용을 분명히 하기 위하여 이 차용증을 작성하고, 채무자가 기명날인 또는 서명하여 채권자에게 교부합니다.')
       ),
       signature(
         ctx,

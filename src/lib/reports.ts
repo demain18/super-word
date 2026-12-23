@@ -1,5 +1,6 @@
 import { getPool, iso } from '@/lib/db';
-import { putObject } from '@/lib/storage';
+import { deleteObject, putObject } from '@/lib/storage';
+import { MAX_PROJECTS, PRUNE_SQL } from '@/lib/prune';
 
 export { createSignedDownloadUrl } from '@/lib/storage';
 
@@ -108,7 +109,19 @@ export async function saveReport(input: SaveReportInput): Promise<ReportRow> {
       input.filename,
     ]
   );
+  // 새 문서가 생길 때만 오래된 문서를 정리한다. 정리에 실패해도 저장은 성공이다
+  if (input.version === 1) await pruneProjects(input.guestId).catch((e) => console.error('prune failed:', e));
   return toReportRow(rows[0]);
+}
+
+/**
+ * 최근 작업을 99건까지만 남긴다. 오래된 문서부터 지우되, 한 번이라도 받은 문서는 지우지 않고 목록에서만 뺀다.
+ * reports를 지우면 downloads(결제 사용 기록, 동의 기록)까지 함께 지워지기 때문이다.
+ */
+async function pruneProjects(guestId: string): Promise<void> {
+  const { rows } = await getPool().query(PRUNE_SQL, [guestId, MAX_PROJECTS]);
+  // AI 맞춤 문서는 받기 전에도 파일이 있다. 엔진 문서는 파일이 없다
+  await Promise.all(rows.filter((r) => r.has_file).map((r) => deleteObject(r.storage_path)));
 }
 
 /** 브라우저(게스트)의 세션(=프로젝트)별 요약 목록. 최근 수정 순. */
@@ -151,7 +164,7 @@ export async function listProjects(guestId: string): Promise<ProjectSummary[]> {
 
   return Array.from(bySession.values()).sort((a, b) =>
     a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0
-  );
+  ).slice(0, MAX_PROJECTS);
 }
 
 /** 특정 세션(프로젝트)의 전체 버전 목록 — 복원용. version 오름차순. */
@@ -242,12 +255,21 @@ export async function findDownloadForReport(
   return rows[0] ?? null;
 }
 
-export async function recordDownload(userId: string, reportId: string): Promise<string> {
+/** 받기 기록. 법적 고지에 동의한 시각과 고지 버전을 함께 남긴다 */
+export async function recordDownload(userId: string, reportId: string, consentVersion: string): Promise<string> {
   const { rows } = await getPool().query(
-    `INSERT INTO downloads (user_id, report_id) VALUES ($1, $2) RETURNING id`,
-    [userId, reportId]
+    `INSERT INTO downloads (user_id, report_id, consented_at, consent_version) VALUES ($1, $2, now(), $3) RETURNING id`,
+    [userId, reportId, consentVersion]
   );
   return rows[0].id;
+}
+
+/** 다시 받을 때: 동의 기록이 없던 예전 기록에만 채운다. 처음 동의한 기록은 덮어쓰지 않는다 */
+export async function fillConsent(userId: string, reportId: string, consentVersion: string): Promise<void> {
+  await getPool().query(
+    `UPDATE downloads SET consented_at = now(), consent_version = $3 WHERE user_id = $1 AND report_id = $2 AND consented_at IS NULL`,
+    [userId, reportId, consentVersion]
+  );
 }
 
 export async function deleteDownload(downloadId: string): Promise<void> {

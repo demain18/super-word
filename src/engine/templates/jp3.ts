@@ -2,10 +2,10 @@
  * 일본 양식 3차(3종). 2026-12 검색 수요 조사에서 수요는 큰데 빠져 있던 양식(docs/TEMPLATES.md).
  * 문서와 기본 설명은 일본어(text.ko에 한국어, text.en에 영어 설명).
  */
-import type { Block, Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
+import type { Block, GridCell, GridRow, Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
 import { daysBetween, formatNumber, parseNumber } from '../format';
 import { localePack } from '../locale';
-import { F, col, itemsTable, kvRows, note, para, section, signature, splitLines, stats, table, textOf, title } from './kit';
+import { F, bodyCell, clause, col, form, formGroup, itemsTable, kvRows, note, para, section, signature, splitLines, stats, table, textOf, title } from './kit';
 
 const L = localePack('ja');
 const yen = (n: number) => L.formatMoney(n);
@@ -67,7 +67,6 @@ export const jpPowerOfAttorney: TemplateDef = {
     return [
       title('委 任 状'),
       ...opt(ctx, 'submitTo', () => [para(ctx, 'to', '{{submitTo}}')]),
-      para(ctx, 'date', '{{date|作成日}}', 'right'),
       section('agent-h', '代理人'),
       kvRows(
         'agent',
@@ -86,6 +85,7 @@ export const jpPowerOfAttorney: TemplateDef = {
       ...(ctx.has('validUntil') ? [para(ctx, 'term', '委任期間: 本状作成日から{{validUntil}}まで')] : []),
       para(ctx, 'sub', ctx.values.subAgent === 'yes' ? '代理人は、必要に応じて復代理人を選任することができます。' : '代理人が復代理人を選任することは認めません。'),
       para(ctx, 'ijo', '以上', 'right'),
+      para(ctx, 'date', '{{date|作成日}}'),
       signature(ctx, null, [
         {
           title: '委任者',
@@ -155,7 +155,8 @@ export const jpPayslip: TemplateDef = {
     en: { name: 'Payslip (Japan)', summary: 'Japanese payslip with attendance, earnings and deductions, splitting taxable and non-taxable pay, insurance and tax subtotals, and net pay', about: ['Attendance, earnings and deductions', 'Taxable and non-taxable pay, insurance and tax subtotals, net pay', 'Hourly rate and statutory overtime, night and holiday premiums as a guide', 'Flags overtime over 45 hours a month', 'Enter insurance and taxes line by line, since rates vary'] },
   },
   risk: 'low',
-  layout: 'trade',
+  layout: 'form',
+  parts: ['対象月と氏名', '勤怠', '支給', '控除', '総支給額、控除合計、差引支給額', '割増賃金の目安', '振込先と備考'],
   company: { name: 'company' },
   fields: [
     F.text('month', '対象年月', { required: true, group: '基本情報', placeholder: '2026年12月分' }),
@@ -204,34 +205,44 @@ export const jpPayslip: TemplateDef = {
           ...(num(ctx.values.holidayHours) > 0 ? [['休日', `${formatNumber(num(ctx.values.holidayHours))}時間 × ${yen(hourly)} × 1.35`] as [string, string]] : []),
         ]
       : [];
+    const blank = !ctx.has('name');
+    const attAll = Object.keys(attLabel);
+    const attRows = (blank ? attAll : att).map((f): [Inline[], Inline[]] => [[{ text: attLabel[f][0] }], ctx.has(f) ? [{ text: `${ctx.s(f)}${attLabel[f][1]}`, field: f }] : []]);
+    /** 항목 이름 줄과 금액 줄을 번갈아 쓰는 일본 명세서 표. 비어 있으면 흔한 항목 이름을 깔아 둔다 */
+    const moneyRows = (field: string, names: string[]): Array<[Inline[], Inline[]]> => {
+      const rows = ctx.items(field);
+      return rows.length ? rows.map((r) => [[{ text: trim(r.name), field }], [{ text: trim(r.amount) ? yen(num(r.amount)) : '', field }]]) : names.map((n) => [[{ text: n }], []]);
+    };
+    const PER = 6;
+    const band = (label: string, cells: Array<[Inline[], Inline[]]>, align: 'center' | 'right'): GridRow[] => {
+      const n = Math.max(1, Math.ceil(cells.length / PER));
+      const at = (i: number) => cells[i] ?? [[], []];
+      return Array.from({ length: n }, (_, r) => r).flatMap((r): GridRow[] => {
+        const row = (k: 0 | 1): GridCell[] => Array.from({ length: PER }, (_, c) => (k ? { runs: at(r * PER + c)[1], align } : { runs: at(r * PER + c)[0], kind: 'head', align: 'center', small: true }));
+        return [{ cells: [...(r ? [] : [{ runs: [{ text: label.split('').join('\n') }], rows: n * 2, kind: 'head', align: 'center' } as GridCell]), ...row(0)] }, { cells: row(1), mm: 8.5 }];
+      });
+    };
+    const COLS = [7, ...Array.from({ length: PER }, () => 15.5)];
     return [
       title('給 与 明 細 書'),
-      kvRows('meta', [['対象', val(ctx, 'month')], ['支給日', val(ctx, 'payDate')], ['会社名', val(ctx, 'company')], ['氏名', [{ ...ctx.v('name'), bold: true }, { text: ' 様' }]], ['社員番号', val(ctx, 'empNo')], ['所属', val(ctx, 'dept')]]),
-      stats('totals', [
-        { label: '総支給額', value: t.pay > 0 ? yen(t.pay) : '-' },
-        { label: '控除合計', value: t.pay > 0 ? yen(t.ded) : '-' },
-        { label: '差引支給額', value: t.pay > 0 ? yen(t.net) : '-', accent: true },
+      kvRows('meta', [['対象', val(ctx, 'month')], ['支給日', val(ctx, 'payDate')], ['会社名', val(ctx, 'company')], ['所属', val(ctx, 'dept')], ['社員番号', val(ctx, 'empNo')], ['氏名', [{ ...ctx.v('name'), bold: true }, { text: ' 様' }]]]),
+      ...(attRows.length ? [{ id: 'att', type: 'grid', frame: true, cols: COLS, rows: band('勤怠', attRows, 'center') } as Block] : []),
+      { id: 'pay', type: 'grid', frame: true, cols: COLS, rows: band('支給', moneyRows('pay', ['基本給', '役職手当', '住宅手当', '通勤手当', '時間外手当', '深夜手当']), 'right') },
+      { id: 'deduct', type: 'grid', frame: true, cols: COLS, rows: band('控除', moneyRows('deduct', ['健康保険料', '介護保険料', '厚生年金保険料', '雇用保険料', '所得税', '住民税']), 'right') },
+      kvRows('sums', [
+        ['課税支給額', t.pay > 0 ? [{ text: yen(t.taxable) }] : []],
+        ['非課税支給額', t.pay > 0 ? [{ text: yen(t.nontax) }] : []],
+        ['社会保険料計', t.pay > 0 ? [{ text: yen(t.social) }] : []],
+        ['税額計', t.pay > 0 ? [{ text: yen(t.tax) }] : []],
       ]),
-      ...(att.length ? [section('att-h', '勤怠'), table('att', att.map((f) => attLabel[f][0]), [att.map((f) => [{ text: `${ctx.s(f)}${attLabel[f][1]}`, field: f }])])] : []),
-      section('pay-h', '支給'),
-      itemsTable(ctx, 'pay', 'pay', {
-        foot: [
-          ...(t.nontax > 0 ? [{ label: '課税支給額', value: [{ text: yen(t.taxable) }] }, { label: '非課税支給額', value: [{ text: yen(t.nontax) }] }] : []),
-          { label: '総支給額', value: [{ text: yen(t.pay), bold: true }] },
-        ],
-      }),
-      section('ded-h', '控除'),
-      itemsTable(ctx, 'deduct', 'deduct', {
-        foot: [
-          ...(t.social > 0 ? [{ label: '社会保険料計', value: [{ text: yen(t.social) }] }] : []),
-          ...(t.tax > 0 ? [{ label: '税額計', value: [{ text: yen(t.tax) }] }] : []),
-          { label: '控除合計', value: [{ text: yen(t.ded), bold: true }] },
-        ],
-      }),
-      ...(guide.length ? [section('guide-h', '割増賃金の目安'), table('guide', ['項目', '計算'], guide, { widths: [22, 78], align: ['left', 'left'] })] : []),
-      ...(ctx.has('bank') ? [kvRows('bank', [['振込先', val(ctx, 'bank')]], 1)] : []),
-      ...opt(ctx, 'memo', () => [section('memo-h', '備考'), textOf(ctx, 'memo', 'memo')]),
-      note(ctx, 'n', '※ 健康保険料、厚生年金保険料、雇用保険料は標準報酬月額と料率により、所得税は源泉徴収税額表により計算します。'),
+      stats('totals', [
+        { label: '総支給額', value: t.pay > 0 ? yen(t.pay) : '' },
+        { label: '控除合計', value: t.pay > 0 ? yen(t.ded) : '' },
+        { label: '差引支給額', value: t.pay > 0 ? yen(t.net) : '', accent: true },
+      ]),
+      ...(guide.length ? [table('guide', ['割増賃金の目安', '計算'], guide, { widths: [22, 78], align: ['left', 'left'] })] : []),
+      form('etc', [formGroup('', [[['振込先', val(ctx, 'bank')]], ...(blank || ctx.has('memo') ? [[bodyCell(ctx, '備考', 'memo', 14, '')]] : [])])]),
+      note(ctx, 'n', '※ 社会保険料は標準報酬月額と料率、所得税は源泉徴収税額表により計算します。'),
     ];
   },
   validate(v) {
@@ -332,7 +343,7 @@ export const jpCoverLetter: TemplateDef = {
       itemsTable(ctx, 'docs', 'docs', { numbered: true }),
       ...(ctx.has('memo') || ctx.has('returnBy')
         ? [
-            section('memo-h', '連絡事項'),
+            clause('memo-h', '連絡事項'),
             {
               id: 'memo',
               type: 'list',

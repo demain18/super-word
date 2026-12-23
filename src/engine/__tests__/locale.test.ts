@@ -49,7 +49,7 @@ describe('locale', () => {
     expect(html).toContain('<html lang="en">');
     expect(html).toContain('$1,500.00');
     expect(html).toContain('December 22, 2026');
-    expect(html).toContain('January 5, 2026');
+    expect(html).toContain('01/05/2026'); // 표 안 날짜는 짧게
     expect(html).toContain('Signature');
     expect(html).toContain('Approval');
     expect(html).not.toContain('(인)');

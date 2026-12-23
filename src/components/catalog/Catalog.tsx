@@ -18,7 +18,6 @@ import { COUNTRIES, countryName, type Country } from '@/engine/regions';
 import { buildDoc } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import type { CategoryId, TemplateDef } from '@/engine/types';
-import { SAMPLE_VALUES } from '@/engine/samples';
 
 const c = theme.colors;
 
@@ -53,7 +52,7 @@ const Wrap = styled.div`
 
 const ListArea = styled.section`
   min-width: 0;
-  padding-bottom: 32px;
+  padding-bottom: 80px;
 `;
 
 const Legal = styled.nav`
@@ -451,15 +450,18 @@ const Empty = styled.div`
 
 /* ── 썸네일 ───────────────────────────────────── */
 
-/** 예시 값 기준 쪽 수. 카탈로그를 다시 열 때 또 세지 않게 모아 둔다 */
+/** 카탈로그에는 빈 양식을 보인다. 채울 자리의 [이름]도 감춰 이미 쓴 문서처럼 보이지 않게 한다 */
+const BLANK_CSS = '.ph{color:transparent}';
+
+/** 빈 양식 기준 쪽 수. 카탈로그를 다시 열 때 또 세지 않게 모아 둔다 */
 const PAGE_CACHE = new Map<string, number>();
 
 const Thumb = memo(function Thumb({ tpl, onPages }: { tpl: TemplateDef; onPages: (id: string, n: number) => void }) {
-  const parts = useMemo(() => renderHtmlParts(buildDoc(tpl, SAMPLE_VALUES[tpl.id] ?? {})), [tpl]);
+  const parts = useMemo(() => renderHtmlParts(buildDoc(tpl, {})), [tpl]);
   const cached = PAGE_CACHE.has(tpl.id);
   return (
     <DocSheet
-      styles={parts.css}
+      styles={parts.css + BLANK_CSS}
       html={parts.html}
       variant="thumb"
       onPages={
@@ -672,6 +674,7 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
           <Legal aria-label={t.catalog.legal}>
             <Link href="/templates">{t.catalog.allPages}</Link>
             <a href="/terms">{t.nav.terms}</a>
+            <a href="/legal-notice">{t.nav.legalNotice}</a>
             <a href="/privacy">{t.nav.privacy}</a>
             <a href="/refund">{t.nav.refund}</a>
             <span>© 2026 SuperWord</span>

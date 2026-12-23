@@ -4,6 +4,7 @@ import {
   findReportById,
   findDownloadForReport,
   recordDownload,
+  fillConsent,
   deleteDownload,
   createSignedDownloadUrl,
   writeEngineFile,
@@ -13,6 +14,7 @@ import { buildDoc } from '@/engine/build';
 import { renderDocxBuffer } from '@/engine/render-docx';
 import type { Values } from '@/engine/types';
 import type { StyleArg } from '@/engine/style';
+import { LEGAL_NOTICE_VERSION } from '@/lib/legal';
 import { consumeCredit, getCreditsSummary, NoCreditsError } from '@/lib/passes';
 
 /** 저장된 입력값으로 워드 파일을 만든다 */
@@ -36,6 +38,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'BAD_REQUEST' }, { status: 400 });
     }
 
+    // 법적 조항을 직접 검토하고 쓰겠다는 동의 없이는 주지 않는다
+    if (body.agreed !== true) {
+      return NextResponse.json({ error: 'CONSENT_REQUIRED' }, { status: 400 });
+    }
+
     // 다운로드는 로그인 계정에 과금하되, 대상 문서는 이 브라우저(게스트)의 것이어야 한다.
     const report = await findReportById(reportId);
     if (!report || report.guest_id !== guestId) {
@@ -46,6 +53,7 @@ export async function POST(req: NextRequest) {
     let creditsRemaining: number;
 
     if (existing) {
+      await fillConsent(user.id, reportId, LEGAL_NOTICE_VERSION);
       const summary = await getCreditsSummary(user.id);
       creditsRemaining = summary.totalCredits;
     } else {
@@ -57,7 +65,7 @@ export async function POST(req: NextRequest) {
         );
       }
       // 받는 기록을 먼저 남겨 이 버전을 고정한 뒤(자동 저장이 더는 못 덮어쓴다), 그 내용으로 파일을 만든다
-      const downloadId = await recordDownload(user.id, reportId);
+      const downloadId = await recordDownload(user.id, reportId, LEGAL_NOTICE_VERSION);
       try {
         await writeEngineFile(reportId, renderEngine);
       } catch (e) {

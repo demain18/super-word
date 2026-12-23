@@ -7,7 +7,8 @@
 import type { Block, Inline, Issue, ItemRow, KvRow, TemplateDef, Values } from '../types';
 import { parseNumber } from '../format';
 import { localePack } from '../locale';
-import { F, approval, bullets, callout, col, itemsTable, kvRows, lines, note, para, section, signature, splitLines, textOf, title } from './kit';
+import { F, approval, bodyCell, bullets, callout, clause, col, form, formGroup, itemsTable, kvRows, lines, note, para, section, signature, textOf, title, type Pair } from './kit';
+import type { FormCell } from '../types';
 
 const L = localePack('ja');
 export const yen = (n: number) => L.formatMoney(n);
@@ -64,11 +65,11 @@ export function totalsFootJp(t: JpTotals): KvRow[] {
 }
 
 export const ITEM_COLS = [
-  col('desc', '品目', 'text', { width: 40, required: true }),
-  col('qty', '数量', 'number', { width: 10 }),
-  col('unit', '単位', 'text', { width: 9, align: 'center' }),
-  col('price', '単価(税抜)', 'money', { width: 15 }),
-  col('rate', '税率(%)', 'number', { width: 9, align: 'center' }),
+  col('desc', '品目', 'text', { width: 36, required: true }),
+  col('qty', '数量', 'number', { width: 9 }),
+  col('unit', '単位', 'text', { width: 11, align: 'center' }),
+  col('price', '単価(税抜)', 'money', { width: 16 }),
+  col('rate', '税率(%)', 'number', { width: 11, align: 'center' }),
 ];
 
 export const amountCol = { label: '金額(税抜)', width: 17, value: (r: ItemRow) => (Number.isFinite(lineNet(r)) ? `${yen(lineNet(r))}${rateOf(r) === 8 ? ' ※' : ''}` : '') };
@@ -76,13 +77,35 @@ export const amountCol = { label: '金額(税抜)', width: 17, value: (r: ItemRo
 /** 등록번호: T + 13자리 */
 const REG_NO = /^T\d{13}$/;
 
-export function issuerBlock(ctx: Ctx): Inline[] {
-  const out: Inline[] = [{ ...ctx.v('fromName'), bold: true }];
-  if (ctx.has('fromAddr')) out.push({ text: `\n${ctx.s('fromAddr')}`, field: 'fromAddr' });
-  if (ctx.has('fromTel')) out.push({ text: `\nTEL ${ctx.s('fromTel')}`, field: 'fromTel' });
-  out.push({ text: '\n登録番号 ' }, ctx.v('regNo', 'T0000000000000'));
-  return out;
+/**
+ * 거래 서류 머리. 왼쪽은 宛先 御中과 인사말, 件名 같은 줄, 오른쪽은 문서 번호와 날짜, 우리 회사.
+ * 저장된 직인은 회사 이름 옆에 겹쳐 찍힌다(角印)
+ */
+export function slipHead(ctx: Ctx, o: { meta: Array<[string, string]>; lead: string; rows?: Array<[string, string]>; to?: string; reg?: boolean; contact?: boolean }): Block {
+  const line = (label: string, id: string): Inline[] => [{ text: `${label}  ` }, ctx.v(id)];
+  const keep = (id: string) => ctx.has(id) || !ctx.has('fromName');
+  return {
+    id: 'to',
+    type: 'masthead',
+    to: ctx.t(`{{toName|${o.to ?? '宛先'}}} {{toHonor|御中}}`),
+    lines: [...(o.lead ? [[{ text: o.lead }]] : []), ...(o.rows ?? []).map(([l, id]) => line(l, id))],
+    party: { rows: [] },
+    from: [
+      ...o.meta.map(([l, id]) => line(l, id)),
+      [{ ...ctx.v('fromName'), bold: true }],
+      ...(keep('fromAddr') ? [[ctx.v('fromAddr')]] : []),
+      ...(keep('fromTel') ? [line('TEL', 'fromTel')] : []),
+      ...(o.reg === false ? [] : [[{ text: '登録番号  ' }, ctx.v('regNo', 'T0000000000000')]]),
+      ...(o.contact && keep('contact') ? [line('担当', 'contact')] : []),
+    ],
+  };
 }
+
+/** 조건 칸과 비고 칸을 한 틀로 */
+export const termsForm = (ctx: Ctx, rows: Array<Array<Pair | FormCell>>, notes?: string): Block => form('terms', [formGroup('', [...rows, ...(notes ? [[bodyCell(ctx, '備考', notes, 14, '')]] : [])])]);
+
+/** 합계 금액 줄 */
+export const amountBox = (label: string, n: number): Block => callout('amount', label, n > 0 ? [{ text: `¥${n.toLocaleString('ja-JP')}-`, bold: true }] : [{ text: '[明細を入れると自動計算]', placeholder: true }]);
 
 export function commonIssues(v: Values): Issue[] {
   const issues: Issue[] = [];
@@ -109,6 +132,8 @@ export const jpInvoice: TemplateDef = {
   id: 'jp-invoice',
   name: '請求書',
   category: 'trade',
+  layout: 'form',
+  parts: ['請求先と発行者、登録番号', 'ご請求金額', '明細と税率ごとの合計', 'お振込先と備考'],
   country: 'JP',
   locale: 'ja',
   summary: '適格請求書(インボイス)の記載事項を満たす請求書。登録番号、税率ごとの合計と消費税額、軽減税率の表示まで自動',
@@ -148,24 +173,13 @@ export const jpInvoice: TemplateDef = {
   ],
   build(ctx) {
     const t = jpTotals(ctx.items('items'));
-    const reduced = t.net8 > 0;
     return [
       title('請 求 書'),
-      para(ctx, 'to', `{{toName|宛先}} {{toHonor|御中}}`),
-      kvRows('meta', [
-        ['請求書番号', val(ctx, 'invoiceNo')],
-        ['請求日', val(ctx, 'date')],
-        ['件名', val(ctx, 'subject')],
-        ['お支払期限', val(ctx, 'dueDate')],
-      ]),
-      kvRows('issuer', [['発行者', issuerBlock(ctx)]], 1),
-      para(ctx, 'lead', '下記のとおりご請求申し上げます。'),
-      callout('amount', 'ご請求金額(税込)', t.total > 0 ? [{ text: `¥${t.total.toLocaleString('ja-JP')}-`, bold: true }] : [{ text: '[明細を入れると自動計算]', placeholder: true }]),
-      itemsTable(ctx, 'items', 'items', { numbered: true, foot: totalsFootJp(t), extra: [amountCol] }),
-      ...(reduced ? [note(ctx, 'reduced', '※は軽減税率(8%)対象品目です。')] : []),
-      section('bank-h', 'お振込先'),
-      lines(ctx, 'bank', 'bank'),
-      ...(ctx.has('notes') ? [section('notes-h', '備考'), textOf(ctx, 'notes', 'notes')] : []),
+      slipHead(ctx, { meta: [['請求書番号', 'invoiceNo'], ['請求日', 'date']], lead: '下記のとおりご請求申し上げます。', rows: [['件名', 'subject'], ['お支払期限', 'dueDate']] }),
+      amountBox('ご請求金額(税込)', t.total),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: totalsFootJp(t), extra: [amountCol] }),
+      ...(t.net8 > 0 ? [note(ctx, 'reduced', '※は軽減税率(8%)対象品目です。')] : []),
+      termsForm(ctx, [[bodyCell(ctx, 'お振込先', 'bank', undefined, '')]], ctx.has('notes') || !ctx.has('toName') ? 'notes' : undefined),
     ];
   },
   validate(v) {
@@ -183,6 +197,8 @@ export const jpQuotation: TemplateDef = {
   id: 'jp-quotation',
   name: '御見積書',
   category: 'trade',
+  layout: 'form',
+  parts: ['見積先と発行者', 'お見積金額', '明細と税率ごとの合計', '納期、納品場所、お支払条件', '備考'],
   country: 'JP',
   locale: 'ja',
   summary: '有効期限、納期、支払条件を入れた見積書。税率ごとの小計と消費税、税込合計を自動計算',
@@ -222,25 +238,11 @@ export const jpQuotation: TemplateDef = {
     const t = jpTotals(ctx.items('items'));
     return [
       title('御 見 積 書'),
-      para(ctx, 'to', `{{toName|宛先}} {{toHonor|御中}}`),
-      kvRows('meta', [
-        ['見積番号', val(ctx, 'quoteNo')],
-        ['見積日', val(ctx, 'date')],
-        ['件名', val(ctx, 'subject')],
-        ['有効期限', val(ctx, 'validUntil')],
-      ]),
-      kvRows('issuer', [['発行者', [...issuerBlock(ctx), ...(ctx.has('contact') ? [{ text: `\n担当 ${ctx.s('contact')}`, field: 'contact' }] : [])]]], 1),
-      para(ctx, 'lead', '下記のとおりお見積り申し上げます。'),
-      callout('amount', 'お見積金額(税込)', t.total > 0 ? [{ text: `¥${t.total.toLocaleString('ja-JP')}-`, bold: true }] : [{ text: '[明細を入れると自動計算]', placeholder: true }]),
-      itemsTable(ctx, 'items', 'items', { numbered: true, foot: totalsFootJp(t), extra: [amountCol] }),
+      slipHead(ctx, { meta: [['見積番号', 'quoteNo'], ['見積日', 'date']], lead: '下記のとおりお見積り申し上げます。', rows: [['件名', 'subject'], ['有効期限', 'validUntil']], contact: true }),
+      amountBox('お見積金額(税込)', t.total),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: totalsFootJp(t), extra: [amountCol] }),
       ...(t.net8 > 0 ? [note(ctx, 'reduced', '※は軽減税率(8%)対象品目です。')] : []),
-      kvRows('terms', [
-        ['納期', val(ctx, 'delivery')],
-        ['納品場所', val(ctx, 'place')],
-        ['お支払条件', val(ctx, 'payTerms')],
-        ['有効期限', val(ctx, 'validUntil')],
-      ]),
-      ...(ctx.has('notes') ? [section('notes-h', '備考'), textOf(ctx, 'notes', 'notes')] : []),
+      termsForm(ctx, [[['納期', val(ctx, 'delivery')], ['納品場所', val(ctx, 'place')]], [['お支払条件', val(ctx, 'payTerms')]]], 'notes'),
     ];
   },
   validate(v) {
@@ -258,6 +260,8 @@ export const jpMeetingMinutes: TemplateDef = {
   id: 'jp-meeting-minutes',
   name: '議事録',
   category: 'work',
+  layout: 'form',
+  parts: ['会議名、日時、場所、出席者', '議題', '議事内容', '決定事項', '担当と期限つきToDo', '次回予定'],
   country: 'JP',
   locale: 'ja',
   summary: '会議名、日時、出席者、議題、議事内容、決定事項、担当と期限つきのToDoを1枚にまとめる議事録',
@@ -290,7 +294,6 @@ export const jpMeetingMinutes: TemplateDef = {
   ],
   build(ctx) {
     const people = ctx.s('attendees').split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean).length;
-    const agenda = splitLines(ctx.s('agenda'));
     return [
       title('議 事 録'),
       kvRows('meta', [
@@ -299,18 +302,17 @@ export const jpMeetingMinutes: TemplateDef = {
         ['場所', val(ctx, 'where')],
         ['記録者', val(ctx, 'noteTaker')],
         ['出席者', people ? [{ text: `${ctx.s('attendees')} (計${people}名)`, field: 'attendees' }] : val(ctx, 'attendees')],
-        ['欠席者', ctx.has('absent') ? val(ctx, 'absent') : [{ text: 'なし' }]],
+        ['欠席者', ctx.has('absent') ? val(ctx, 'absent') : people ? [{ text: 'なし' }] : val(ctx, 'absent')],
       ]),
-      section('h-1', '1. 議題'),
-      agenda.length ? bullets(ctx, 'agenda', agenda, true) : textOf(ctx, 'agenda', 'agenda'),
-      section('h-2', '2. 議事内容'),
-      listOr(ctx, 'discussion', 'discussion'),
-      section('h-3', '3. 決定事項'),
-      listOr(ctx, 'decisions', 'decisions', true),
-      section('h-4', '4. ToDo'),
+      form('body', [
+        formGroup('', [
+          [bodyCell(ctx, '議題', 'agenda', 20, '1.')],
+          [bodyCell(ctx, '議事内容', 'discussion', 44)],
+          [bodyCell(ctx, '決定事項', 'decisions', 24, '1.')],
+        ]),
+      ]),
       itemsTable(ctx, 'todos', 'todos', { numbered: true }),
-      section('h-5', '5. 次回予定'),
-      textOf(ctx, 'next', 'nextMeeting'),
+      kvRows('next', [['次回予定', val(ctx, 'nextMeeting')]], 1),
       note(ctx, 'confirm', '内容に誤りがあれば、2営業日以内に記録者までご連絡ください。'),
     ];
   },
@@ -426,7 +428,7 @@ export const jpNda: TemplateDef = {
   ],
   build(ctx) {
     const art = (n: number, h: string, body: string | string[]): Block[] => [
-      section(`a-${n}`, `第${n}条(${h})`),
+      clause(`a-${n}`, `第${n}条(${h})`),
       Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body),
     ];
     return [
@@ -489,6 +491,7 @@ export const JP_SAMPLES: Record<string, Values> = {
       { desc: 'フロントエンド実装', qty: '1', unit: '式', price: '450000' },
     ],
     delivery: 'ご発注後 約6週間', place: '貴社指定場所', payTerms: '月末締め翌月末払い',
+    notes: '原稿と写真素材は貴社よりご支給いただく前提のお見積です。',
   },
   'jp-meeting-minutes': {
     titleText: '1月リリース定例', when: '2026年12月22日(火) 10:00〜11:00', where: '本社3F 会議室B / Zoom', attendees: '山田、佐藤、キム、鈴木', noteTaker: 'キム',

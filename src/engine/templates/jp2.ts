@@ -2,10 +2,10 @@
  * 일본 양식 2차(10종). 문서와 기본 설명은 일본어, text.ko와 text.en에 번역.
  * 금액 계산은 jp.ts의 세율별 합계(jpTotals)를 같이 쓴다.
  */
-import type { Block, Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
+import type { Block, FormGroup, GridCell, Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
 import { parseNumber } from '../format';
-import { F, approval, bullets, callout, col, itemsTable, kvRows, lines, note, para, section, signature as kitSignature, textOf, title } from './kit';
-import { HONOR, ITEM_COLS, amountCol, commonIssues, issuerBlock, jpTotals, totalsFootJp, yen } from './jp';
+import { F, approval, bodyCell, bullets, callout, clause, col, form, formGroup, itemsTable, kvRows, lines, note, para, section, signature, textOf, title, type Pair } from './kit';
+import { HONOR, ITEM_COLS, amountBox, amountCol, commonIssues, jpTotals, slipHead, termsForm, totalsFootJp, yen } from './jp';
 
 const trim = (s: unknown) => String(s ?? '').trim();
 type Ctx = Parameters<TemplateDef['build']>[0];
@@ -16,14 +16,7 @@ const listOr = (ctx: Ctx, id: string, field: string): Block => (ctx.has(field) ?
 const opt = (ctx: Ctx, field: string, blocks: () => Block[]): Block[] => (ctx.has(field) ? blocks() : []);
 const amountText = (n: number): Inline[] => (n > 0 ? [{ text: `¥${n.toLocaleString('ja-JP')}-`, bold: true }] : [{ text: '[明細を入れると自動計算]', placeholder: true }]);
 
-/** 서명란. 필드가 ''인 줄은 손으로 쓰는 빈 칸 */
-function signature(ctx: Ctx, dateField: string | null, parties: Array<{ title: string; lines: Array<[string, string]> }>): Block {
-  const b = kitSignature(ctx, dateField, parties);
-  if (b.type !== 'signature') return b;
-  return { ...b, parties: b.parties.map((p, i) => ({ ...p, lines: p.lines.map((l, j) => (parties[i].lines[j][1] ? l : { ...l, value: [{ text: '' }] })) })) };
-}
-
-const dateOrder = (v: Values, a: string, b: string, message: string): Issue[] => (trim(v[a]) && trim(v[b]) && trim(v[b]) < trim(v[a]) ? [{ level: 'error', field: b, message }] : []);
+export const dateOrder = (v: Values, a: string, b: string, message: string): Issue[] => (trim(v[a]) && trim(v[b]) && trim(v[b]) < trim(v[a]) ? [{ level: 'error', field: b, message }] : []);
 
 /* ══════════════════════════════════════════════
  * 1. 納品書
@@ -33,6 +26,8 @@ export const jpDeliveryNote: TemplateDef = {
   id: 'jp-delivery-note',
   name: '納品書',
   category: 'trade',
+  layout: 'form',
+  parts: ['納品先と発行者', '合計金額', '明細と税率ごとの合計', '備考と受領印'],
   country: 'JP',
   locale: 'ja',
   summary: '納品した品目と数量を伝える納品書。税率ごとの小計と消費税、受領印欄つき',
@@ -60,15 +55,11 @@ export const jpDeliveryNote: TemplateDef = {
     const t = jpTotals(ctx.items('items'));
     return [
       title('納 品 書'),
-      para(ctx, 'to', '{{toName|宛先}} {{toHonor|御中}}'),
-      kvRows('meta', [['納品書番号', val(ctx, 'deliveryNo')], ['納品日', val(ctx, 'date')], ['件名', val(ctx, 'subject')], ['ご注文番号', val(ctx, 'orderRef')]]),
-      kvRows('issuer', [['発行者', issuerBlock(ctx)]], 1),
-      para(ctx, 'lead', '下記のとおり納品いたしました。ご査収のほどよろしくお願い申し上げます。'),
-      callout('amount', '合計金額(税込)', amountText(t.total)),
-      itemsTable(ctx, 'items', 'items', { numbered: true, foot: totalsFootJp(t), extra: [amountCol] }),
+      slipHead(ctx, { meta: [['納品書番号', 'deliveryNo'], ['納品日', 'date']], lead: '下記のとおり納品いたしました。', rows: [['件名', 'subject'], ['ご注文番号', 'orderRef']] }),
+      amountBox('合計金額(税込)', t.total),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: totalsFootJp(t), extra: [amountCol] }),
       ...(t.net8 > 0 ? [note(ctx, 'reduced', '※は軽減税率(8%)対象品目です。')] : []),
-      ...opt(ctx, 'notes', () => [section('notes-h', '備考'), textOf(ctx, 'notes', 'notes')]),
-      signature(ctx, null, [{ title: '受領印', lines: [['受領日', ''], ['ご担当者', ''], ['印', '']] }]),
+      termsForm(ctx, [[bodyCell(ctx, '備考', 'notes', undefined, '')], [{ label: '受領日', value: [{ text: '' }], tall: 13 }, { label: '受領印', value: [{ text: '' }], tall: 13 }]]),
     ];
   },
   validate(v) {
@@ -86,6 +77,8 @@ export const jpReceipt: TemplateDef = {
   id: 'jp-receipt',
   name: '領収書',
   category: 'trade',
+  layout: 'form',
+  parts: ['宛名と金額', '但し書き', '税率と消費税額の内訳', '収入印紙欄と発行者'],
   country: 'JP',
   locale: 'ja',
   summary: '金額、但し書き、税率ごとの内訳を入れた領収書。5万円以上の収入印紙が必要かどうかを自動で案内',
@@ -117,20 +110,26 @@ export const jpReceipt: TemplateDef = {
     const net = total - tax;
     const card = ctx.s('method') === 'クレジットカード';
     const stamp = !card && net >= STAMP_LINE;
+    // 왼쪽은 수입인지 자리, 가운데는 내역, 오른쪽은 발행자와 도장
+    const money = (n: number) => (total > 0 ? yen(n) : '');
+    const mid: Inline[][] = [[{ text: '内訳', bold: true }], [{ text: `税抜金額(${rate}%対象)  ${money(net)}` }], [{ text: `消費税額(${rate}%)  ${money(tax)}` }], [{ text: 'お支払方法  ' }, ctx.v('method')]];
+    const by: Inline[][] = [[{ ...ctx.v('fromName'), bold: true }], [ctx.v('fromAddr')], [{ text: 'TEL  ' }, ctx.v('fromTel')], [{ text: '登録番号  ' }, ctx.v('regNo', 'T0000000000000')]];
+    const box: GridCell = { runs: [{ text: card ? '' : '収入印紙' }], rows: 4, kind: card ? 'none' : 'box', align: 'center', small: true };
     return [
       title('領 収 書'),
-      para(ctx, 'to', '{{toName|宛名}} {{toHonor|様}}'),
-      kvRows('meta', [['領収書番号', val(ctx, 'receiptNo')], ['発行日', val(ctx, 'date')]]),
-      callout('amount', '金額', amountText(total)),
+      {
+        id: 'to',
+        type: 'masthead',
+        to: ctx.t('{{toName|宛名}} {{toHonor|様}}'),
+        lines: [],
+        party: { rows: [] },
+        from: [[{ text: '領収書番号  ' }, ctx.v('receiptNo')], [{ text: '発行日  ' }, ctx.v('date')]],
+      },
+      callout('amount', '金額(税込)', total > 0 ? amountText(total) : val(ctx, 'amount')),
       para(ctx, 'purpose', '但し {{purpose|但し書き}}'),
       para(ctx, 'lead', card ? '上記の金額をクレジットカード決済により正に領収いたしました。' : '上記正に領収いたしました。'),
-      kvRows('breakdown', [
-        [`内訳 ${rate}%対象(税抜)`, [{ text: total > 0 ? yen(net) : '' }]],
-        [`消費税(${rate}%)`, [{ text: total > 0 ? yen(tax) : '' }]],
-        ['お支払方法', val(ctx, 'method')],
-      ]),
-      kvRows('issuer', [['発行者', issuerBlock(ctx)]], 1),
-      ...(stamp ? [signature(ctx, null, [{ title: '収入印紙', lines: [['消印', '']] }]), note(ctx, 'stamp', '受取金額(税抜)が5万円以上のため、収入印紙を貼付し消印してください。')] : []),
+      { id: 'issuer', type: 'grid', cols: [16, 4, 37, 3, 40], rows: mid.map((m, i) => ({ cells: [...(i ? [] : [box]), {}, { runs: m }, {}, { runs: by[i], seal: i === 0 }], mm: 7.5 })) },
+      ...(stamp ? [note(ctx, 'stamp', '受取金額(税抜)が5万円以上のため、収入印紙を貼付し消印してください。')] : []),
     ];
   },
   validate(v) {
@@ -151,6 +150,8 @@ export const jpPurchaseOrder: TemplateDef = {
   id: 'jp-purchase-order',
   name: '発注書',
   category: 'trade',
+  layout: 'form',
+  parts: ['発注先と発注者', '発注金額', '明細と税率ごとの合計', '納期、納品場所、支払条件', '備考'],
   country: 'JP',
   locale: 'ja',
   summary: '委託先や仕入先に出す発注書。給付の内容、納期、納品場所、代金、支払期日をそろえ、税率ごとに合計',
@@ -181,15 +182,11 @@ export const jpPurchaseOrder: TemplateDef = {
     const t = jpTotals(ctx.items('items'));
     return [
       title('発 注 書'),
-      para(ctx, 'to', '{{toName|発注先}} {{toHonor|御中}}'),
-      kvRows('meta', [['発注番号', val(ctx, 'orderNo')], ['発注日', val(ctx, 'date')], ['件名', val(ctx, 'subject')], ['担当者', val(ctx, 'contact')]]),
-      kvRows('issuer', [['発注者', [{ ...ctx.v('fromName'), bold: true }, ...(ctx.has('fromAddr') ? [{ text: `\n${ctx.s('fromAddr')}`, field: 'fromAddr' }] : []), ...(ctx.has('fromTel') ? [{ text: `\nTEL ${ctx.s('fromTel')}`, field: 'fromTel' }] : [])]]], 1),
-      para(ctx, 'lead', '下記のとおり発注いたします。'),
-      callout('amount', '発注金額(税込)', amountText(t.total)),
-      itemsTable(ctx, 'items', 'items', { numbered: true, foot: totalsFootJp(t), extra: [amountCol] }),
+      slipHead(ctx, { to: '発注先', meta: [['発注番号', 'orderNo'], ['発注日', 'date']], lead: '下記のとおり発注いたします。', rows: [['件名', 'subject']], reg: false, contact: true }),
+      amountBox('発注金額(税込)', t.total),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: totalsFootJp(t), extra: [amountCol] }),
       ...(t.net8 > 0 ? [note(ctx, 'reduced', '※は軽減税率(8%)対象品目です。')] : []),
-      kvRows('terms', [['納期', val(ctx, 'deliveryDate')], ['納品場所', val(ctx, 'place')], ['支払期日', val(ctx, 'payDate')], ['支払方法', val(ctx, 'payMethod')]]),
-      ...opt(ctx, 'notes', () => [section('notes-h', '備考'), lines(ctx, 'notes', 'notes')]),
+      form('terms', [formGroup('', [[['納期', val(ctx, 'deliveryDate')], ['支払期日', val(ctx, 'payDate')]], [['納品場所', val(ctx, 'place')]], [['支払方法', val(ctx, 'payMethod')]], [bodyCell(ctx, '備考', 'notes', 12)]])]),
     ];
   },
   validate(v) {
@@ -213,6 +210,8 @@ export const jpRingi: TemplateDef = {
   id: 'jp-ringi',
   name: '稟議書',
   category: 'biz',
+  layout: 'form',
+  parts: ['決裁欄', '稟議番号、起案者、件名', '金額と支払先', '目的、内容、期待される効果', '比較検討', '添付資料'],
   country: 'JP',
   locale: 'ja',
   summary: '購入や契約の承認を得るための稟議書。目的、内容、金額、効果、比較検討を整理し、4段の決裁印欄つき',
@@ -234,24 +233,18 @@ export const jpRingi: TemplateDef = {
     F.area('purpose', '目的', { required: true, group: '内容' }),
     F.area('details', '内容', { required: true, group: '内容' }),
     F.area('effect', '期待される効果', { group: '内容' }),
-    F.items('options', '比較検討', [col('name', '案', 'text', { width: 28, required: true }), col('cost', '費用', 'money', { width: 20 }), col('merit', '長所', 'text', { width: 26 }), col('demerit', '短所', 'text', { width: 26 })], { group: '比較', emptyRows: 2 }),
+    F.items('options', '比較検討', [col('name', '比較案', 'text', { width: 28, required: true }), col('cost', '費用', 'money', { width: 20 }), col('merit', '長所', 'text', { width: 26 }), col('demerit', '短所', 'text', { width: 26 })], { group: '比較', emptyRows: 2 }),
     F.area('attachments', '添付資料', { group: 'その他', placeholder: '見積書(2社)\n導入スケジュール' }),
   ],
   build(ctx) {
     return [
       title('稟 議 書'),
       approval(['起案者', '課長', '部長', '役員']),
-      kvRows('meta', [['稟議番号', val(ctx, 'ringiNo')], ['起案日', val(ctx, 'date')], ['起案者', val(ctx, 'applicant')], ['所属', val(ctx, 'dept')], ['件名', val(ctx, 'subject')], ['決裁期限', val(ctx, 'deadline')]]),
-      kvRows('money', [['金額(税込)', val(ctx, 'amount')], ['支払先', val(ctx, 'vendor')]]),
+      kvRows('meta', [['稟議番号', val(ctx, 'ringiNo')], ['起案日', val(ctx, 'date')], ['起案者', val(ctx, 'applicant')], ['所属', val(ctx, 'dept')], ['件名', val(ctx, 'subject')], ['金額(税込)', val(ctx, 'amount')], ['決裁期限', val(ctx, 'deadline')], ['支払先', val(ctx, 'vendor')]]),
       para(ctx, 'lead', '下記のとおり稟議いたしますので、ご決裁のほどお願い申し上げます。'),
-      section('h-1', '1. 目的'),
-      textOf(ctx, 'purpose', 'purpose'),
-      section('h-2', '2. 内容'),
-      listOr(ctx, 'details', 'details'),
-      section('h-3', '3. 期待される効果'),
-      listOr(ctx, 'effect', 'effect'),
-      ...(ctx.items('options').length ? [section('h-4', '4. 比較検討'), itemsTable(ctx, 'options', 'options', { numbered: true })] : []),
-      ...opt(ctx, 'attachments', () => [section('h-5', '添付資料'), lines(ctx, 'att', 'attachments')]),
+      form('body', [formGroup('', [[bodyCell(ctx, '目的', 'purpose', 22, '')], [bodyCell(ctx, '内容', 'details', 34)], [bodyCell(ctx, '期待される\n効果', 'effect', 24)]])]),
+      ...(ctx.items('options').length || !ctx.has('subject') ? [itemsTable(ctx, 'options', 'options')] : []),
+      form('att', [formGroup('', [[bodyCell(ctx, '添付資料', 'attachments', 14)]])]),
     ];
   },
   validate(v) {
@@ -296,12 +289,12 @@ export const jpShimatsusho: TemplateDef = {
       para(ctx, 'to', '{{toName|宛先}} 殿'),
       para(ctx, 'from', '{{dept|所属}}\n{{name|氏名}} 印', 'right'),
       para(ctx, 'lead', 'このたび、{{incidentDate|発生日}}に下記の事態を引き起こし、会社ならびに関係者の皆様に多大なご迷惑をおかけしましたことを深くお詫び申し上げます。'),
-      section('h-1', '1. 事実の経緯'),
+      clause('h-1', '1. 事実の経緯'),
       textOf(ctx, 'incident', 'incident'),
-      section('h-2', '2. 原因'),
+      clause('h-2', '2. 原因'),
       textOf(ctx, 'cause', 'cause'),
-      ...opt(ctx, 'response', () => [section('h-3', '3. 対応'), listOr(ctx, 'response', 'response')]),
-      section('h-4', ctx.has('response') ? '4. 再発防止策' : '3. 再発防止策'),
+      ...opt(ctx, 'response', () => [clause('h-3', '3. 対応'), listOr(ctx, 'response', 'response')]),
+      clause('h-4', ctx.has('response') ? '4. 再発防止策' : '3. 再発防止策'),
       listOr(ctx, 'prevention', 'prevention'),
       para(ctx, 'close', '今後は二度とこのようなことのないよう、上記の再発防止策を徹底し、職務に精励することを誓います。誠に申し訳ございませんでした。'),
       para(ctx, 'end', '以上', 'right'),
@@ -410,14 +403,14 @@ export const jpOutsourcing: TemplateDef = {
     let n = 0;
     const art = (h: string, body: string | string[]): Block[] => {
       n += 1;
-      return [section(`a-${n}`, `第${n}条(${h})`), Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body)];
+      return [clause(`a-${n}`, `第${n}条(${h})`), Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body)];
     };
     return [
       title('業務委託契約書'),
       para(ctx, 'intro', '{{partyA|委託者}}(以下「甲」という。)と{{partyB|受託者}}(以下「乙」という。)は、甲が乙に業務を委託することについて、以下のとおり契約(以下「本契約」という。)を締結する。'),
       ...art('目的', '甲は乙に対し、第2条に定める業務(以下「本業務」という。)を委託し、乙はこれを受託する。'),
       ...art('委託業務', '本業務の内容は次のとおりとする。{{services|委託業務の内容}}。成果物は{{deliverable|成果物}}とする。'),
-      ...art('委託料及び支払', [`本業務の委託料は金{{fee|委託料}}円${taxText}とする。`, '乙は成果物の納入後、甲に請求書を発行する。', '甲は成果物を受領した日から{{payDays|30}}日以内に、乙の指定する銀行口座に振り込む方法で支払う。振込手数料は甲の負担とする。']),
+      ...art('委託料及び支払', [`本業務の委託料は金{{fee|委託料}}${taxText}とする。`, '乙は成果物の納入後、甲に請求書を発行する。', '甲は成果物を受領した日から{{payDays|30}}日以内に、乙の指定する銀行口座に振り込む方法で支払う。振込手数料は甲の負担とする。']),
       ...art('検収', '甲は成果物の受領後10日以内に検査を行い、合否を乙に通知する。期間内に通知がない場合は合格とみなす。'),
       ...art('再委託の禁止', '乙は、甲の書面による事前の承諾なく、本業務の全部又は一部を第三者に再委託してはならない。'),
       ...art('秘密保持', '甲及び乙は、本契約に関して知り得た相手方の技術上又は営業上の秘密情報を、相手方の書面による承諾なく第三者に開示又は漏えいしてはならない。本条の義務は本契約終了後3年間存続する。'),
@@ -431,9 +424,10 @@ export const jpOutsourcing: TemplateDef = {
       ...art('協議', '本契約に定めのない事項又は解釈に疑義が生じた事項については、甲乙誠実に協議の上解決する。'),
       ...art('合意管轄', '本契約に関する一切の紛争については、{{court|東京地方裁判所}}を第一審の専属的合意管轄裁判所とする。'),
       para(ctx, 'witness', '本契約の成立を証するため本書2通を作成し、甲乙記名押印の上、各1通を保有する。'),
-      signature(ctx, 'date', [
-        { title: '甲', lines: [['住所', 'partyAAddr'], ['名称', 'partyA'], ['代表者', 'partyARep'], ['印', '']] },
-        { title: '乙', lines: [['住所', 'partyBAddr'], ['名称', 'partyB'], ['代表者', 'partyBRep'], ['印', '']] },
+      para(ctx, 'date', '{{date|締結日}}'),
+      signature(ctx, null, [
+        { title: '甲', self: true, lines: [['住所', 'partyAAddr'], ['名称', 'partyA'], ['代表者', 'partyARep']] },
+        { title: '乙', lines: [['住所', 'partyBAddr'], ['名称', 'partyB'], ...(ctx.has('partyBRep') || !ctx.has('partyB') ? [['代表者', 'partyBRep'] as [string, string]] : [])] },
       ]),
       note(ctx, 'stamp', '請負に該当する契約は印紙税の課税文書(第2号文書)となる場合があります。電子契約の場合は印紙不要です。'),
     ];
@@ -452,10 +446,41 @@ export const jpOutsourcing: TemplateDef = {
 
 const JP_MIN_WAGE_AVG = 1121; // 2025년도 최저임금 전국 가중평균
 
+/** 근로조건 명시 항목 묶음. 통지서와 고용계약서가 같이 쓴다. more는 임금 묶음에 더할 줄 */
+export function laborGroups(ctx: Ctx, more: Pair[] = [], term: Pair[] = [], etc: Pair[] = []): FormGroup[] {
+  const fixed = ctx.values.contractType === '有期';
+  return [
+    formGroup('契約期間', [
+      [['契約期間', fixed ? [ctx.v('startDate'), { text: ' 〜 ' }, ctx.v('endDate', '契約終了日')] : [{ text: '期間の定めなし(雇入れ日 ' }, ctx.v('startDate'), { text: ')' }]]],
+      ...(fixed ? [[['更新の有無', val(ctx, 'renewal')] as Pair], [['更新上限', val(ctx, 'renewCap')] as Pair]] : []),
+      ...term.map((p) => [p]),
+    ]),
+    formGroup('就業場所\n業務内容', [
+      [['就業の場所', [{ text: '(雇入れ直後) ' }, ctx.v('workplace'), { text: '\n(変更の範囲) ' }, ctx.v('workplaceScope')]]],
+      [['業務の内容', [{ text: '(雇入れ直後) ' }, ctx.v('duties'), { text: '\n(変更の範囲) ' }, ctx.v('dutiesScope')]]],
+    ]),
+    formGroup('労働時間\n休日', [
+      [['始業・終業', val(ctx, 'hours')]],
+      [['休憩時間', val(ctx, 'breakTime')], ['時間外労働', val(ctx, 'overtime')]],
+      [['休日', val(ctx, 'holidays')]],
+      [['休暇', val(ctx, 'leave')]],
+    ]),
+    formGroup('賃金', [
+      [['基本賃金', [ctx.v('wageType', '月給'), { text: ' ' }, ctx.v('wage', '金額')]]],
+      [['諸手当', val(ctx, 'allowances')]],
+      [['割増賃金率', val(ctx, 'premium')]],
+      [['締切・支払', val(ctx, 'payDay')]],
+      ...more.map((p) => [p]),
+    ]),
+    formGroup('その他', [[['退職', val(ctx, 'retirement')]], [['社会保険', val(ctx, 'insurance')]], ...etc.map((p) => [p])]),
+  ];
+}
+
 export const jpLaborConditions: TemplateDef = {
   id: 'jp-labor-conditions',
   name: '労働条件通知書',
   category: 'hr',
+  layout: 'form',
   country: 'JP',
   locale: 'ja',
   summary: '労働基準法15条の明示事項をそろえた労働条件通知書。2024年4月改正の就業場所と業務の変更の範囲、更新上限まで',
@@ -494,24 +519,12 @@ export const jpLaborConditions: TemplateDef = {
     F.text('insurance', '社会保険の加入', { group: 'その他', default: '厚生年金、健康保険、雇用保険、労災保険' }),
   ],
   build(ctx) {
-    const fixed = ctx.values.contractType === '有期';
     return [
       title('労働条件通知書'),
       para(ctx, 'date', '{{issueDate|交付日}}', 'right'),
       para(ctx, 'to', '{{employee|労働者氏名}} 殿'),
       para(ctx, 'from', '事業場名称 {{employer|事業場名称}}\n所在地 {{employerAddr|所在地}}\n使用者職氏名 {{employerRep|使用者職氏名}}', 'right'),
-      kvRows(
-        'term',
-        [
-          ['契約期間', fixed ? [ctx.v('startDate'), { text: ' 〜 ' }, ctx.v('endDate', '契約終了日')] : [{ text: '期間の定めなし(雇入れ日 ' }, ctx.v('startDate'), { text: ')' }]],
-          ...(fixed ? ([['更新の有無', val(ctx, 'renewal')], ['更新上限', val(ctx, 'renewCap')]] as Array<[string, Inline[]]>) : []),
-        ],
-        1
-      ),
-      kvRows('place', [['就業の場所', [{ text: '(雇入れ直後) ' }, ctx.v('workplace'), { text: '\n(変更の範囲) ' }, ctx.v('workplaceScope')]], ['業務の内容', [{ text: '(雇入れ直後) ' }, ctx.v('duties'), { text: '\n(変更の範囲) ' }, ctx.v('dutiesScope')]]], 1),
-      kvRows('time', [['始業・終業の時刻', val(ctx, 'hours')], ['休憩時間', val(ctx, 'breakTime')], ['所定時間外労働', val(ctx, 'overtime')], ['休日', val(ctx, 'holidays')], ['休暇', val(ctx, 'leave')]], 1),
-      kvRows('wage', [['基本賃金', [ctx.v('wageType', '月給'), { text: ' ' }, ctx.v('wage', '金額'), { text: '円' }]], ['諸手当', val(ctx, 'allowances')], ['割増賃金率', val(ctx, 'premium')], ['締切日・支払日', val(ctx, 'payDay')]], 1),
-      kvRows('other', [['退職に関する事項', val(ctx, 'retirement')], ['社会保険の加入', val(ctx, 'insurance')]], 1),
+      form('conditions', laborGroups(ctx)),
       note(ctx, 'law', 'この通知書は労働基準法第15条に基づき交付するものです。以上のほかは、当社就業規則によります。'),
     ];
   },
@@ -536,6 +549,7 @@ export const jpResignation: TemplateDef = {
   id: 'jp-resignation',
   name: '退職届',
   category: 'hr',
+  parts: ['私儀', '退職日と理由', '提出日、所属、氏名、印', '宛先'],
   country: 'JP',
   locale: 'ja',
   summary: '退職届と退職願を切り替えて作れる書式。「私儀」から始まる定型文、退職日、届出日、所属と氏名',
@@ -557,19 +571,21 @@ export const jpResignation: TemplateDef = {
   ],
   build(ctx) {
     const negai = ctx.values.kind === '願';
+    // 화면 목록에는 '一身上の都合'만 보이므로 문장에는 저장된 값을 쓴다
+    const why = trim(ctx.values.reason) || '一身上の都合により';
     return [
       title(negai ? '退 職 願' : '退 職 届'),
-      para(ctx, 'watakushi', '私儀', 'right'),
+      para(ctx, 'watakushi', '\n私儀\n', 'right'),
       para(
         ctx,
         'body',
         negai
-          ? 'このたび、{{reason|一身上の都合により}}、{{retireDate|退職日}}をもって退職いたしたく、ここにお願い申し上げます。'
-          : 'このたび、{{reason|一身上の都合により}}、{{retireDate|退職日}}をもって退職いたします。'
+          ? `このたび、${why}、{{retireDate|退職日}}をもって退職いたしたく、ここにお願い申し上げます。`
+          : `このたび、${why}、{{retireDate|退職日}}をもって退職いたします。`
       ),
-      para(ctx, 'date', '{{date|提出日}}'),
-      para(ctx, 'from', '{{dept|所属}}\n{{name|氏名}} 印', 'right'),
-      para(ctx, 'to', '{{company|会社名}}\n{{ceo|代表者}} 殿'),
+      para(ctx, 'date', '\n\n{{date|提出日}}'),
+      para(ctx, 'from', '\n{{dept|所属}}\n{{name|氏名}}  印', 'right'),
+      para(ctx, 'to', '\n\n{{company|会社名}}\n{{ceo|代表者}} 殿'),
     ];
   },
   validate(v) {
@@ -589,6 +605,8 @@ export const jpDailyReport: TemplateDef = {
   id: 'jp-daily-report',
   name: '日報',
   category: 'work',
+  layout: 'form',
+  parts: ['承認欄', '本日の業務', '成果', '課題・反省', '明日の予定', '連絡事項'],
   country: 'JP',
   locale: 'ja',
   summary: '1日の業務を時間ごとに記録し、成果、課題、明日の予定をまとめる日報。上長の確認印欄つき',
@@ -602,7 +620,7 @@ export const jpDailyReport: TemplateDef = {
     F.date('date', '日付', { required: true, group: '基本情報' }),
     F.text('name', '氏名', { required: true, group: '基本情報' }),
     F.text('dept', '所属', { group: '基本情報' }),
-    F.items('tasks', '本日の業務', [col('time', '時間', 'text', { width: 20, required: true }), col('content', '業務内容', 'text', { width: 50 }), col('result', '結果', 'text', { width: 30 })], { required: true, group: '業務', emptyRows: 6 }),
+    F.items('tasks', '本日の業務', [col('time', '時間', 'text', { width: 18, required: true }), col('content', '業務内容', 'text', { width: 50 }), col('result', '結果', 'text', { width: 30 })], { required: true, group: '業務', emptyRows: 6 }),
     F.area('achievements', '成果', { group: '報告' }),
     F.area('issues', '課題・反省', { group: '報告' }),
     F.area('tomorrow', '明日の予定', { group: '報告' }),
@@ -613,15 +631,15 @@ export const jpDailyReport: TemplateDef = {
       title('日 報'),
       approval(['担当', '上長']),
       kvRows('meta', [['日付', val(ctx, 'date')], ['氏名', val(ctx, 'name')], ['所属', val(ctx, 'dept')]]),
-      section('h-1', '1. 本日の業務'),
       itemsTable(ctx, 'tasks', 'tasks'),
-      section('h-2', '2. 成果'),
-      listOr(ctx, 'ach', 'achievements'),
-      section('h-3', '3. 課題・反省'),
-      listOr(ctx, 'issues', 'issues'),
-      section('h-4', '4. 明日の予定'),
-      listOr(ctx, 'tomorrow', 'tomorrow'),
-      ...opt(ctx, 'remarks', () => [section('h-5', '5. 連絡事項'), textOf(ctx, 'remarks', 'remarks')]),
+      form('body', [
+        formGroup('', [
+          [bodyCell(ctx, '成果', 'achievements', 22)],
+          [bodyCell(ctx, '課題・反省', 'issues', 22)],
+          [bodyCell(ctx, '明日の予定', 'tomorrow', 22)],
+          [bodyCell(ctx, '連絡事項', 'remarks', 16, '')],
+        ]),
+      ]),
     ];
   },
   validate() {
@@ -643,6 +661,7 @@ export const JP2_SAMPLES: Record<string, Values> = {
       { desc: 'ボールペン 黒 10本入', qty: '5', unit: 'セット', price: '980', rate: '10' },
       { desc: 'ミネラルウォーター 500ml×24本', qty: '3', unit: 'ケース', price: '1680', rate: '8' },
     ],
+    notes: 'ご不明な点がございましたら、担当までご連絡ください。',
   },
   'jp-receipt': {
     receiptNo: 'No. 000318', date: '2026-12-22', toName: '株式会社ひかりデザイン', toHonor: '御中',
@@ -722,5 +741,6 @@ export const JP2_SAMPLES: Record<string, Values> = {
     achievements: 'お問い合わせフォームの改修を完了\n請求書PDFの文字化けを解消',
     issues: 'レビュー待ちが2件たまっている。依頼時に期限を伝える',
     tomorrow: 'PDF修正の本番反映\nレビュー指摘への対応',
+    remarks: '12月29日(火)は年次有給休暇を取得します。',
   },
 };

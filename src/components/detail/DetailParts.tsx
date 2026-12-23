@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import styled from '@emotion/styled';
 import { keyframes } from '@emotion/react';
 import Modal from '@/components/ui/Modal';
@@ -347,6 +347,13 @@ const BarStatus = styled.div<{ $tone: 'success' | 'warning' | 'error' | 'neutral
   line-height: 26px;
   font-weight: 700;
   color: ${({ $tone }) => ($tone === 'success' ? c.success : $tone === 'warning' ? c.warning : $tone === 'error' ? c.error : c.textPrimary)};
+  > span:first-of-type {
+    flex: none;
+  }
+  @media (max-width: 1100px) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
 `;
 
 const BarNote = styled.span`
@@ -377,6 +384,64 @@ const BarButtons = styled.div`
   }
 `;
 
+const BarSide = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex: none;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+`;
+
+const ConsentLabel = styled.label<{ $warn: boolean }>`
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 400px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid ${({ $warn }) => ($warn ? c.error : 'transparent')};
+  font-size: 12px;
+  line-height: 16px;
+  color: ${c.textSecondary};
+  cursor: pointer;
+  word-break: keep-all;
+  input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: ${c.accent};
+    cursor: pointer;
+  }
+  strong {
+    display: block;
+    color: ${c.error};
+  }
+  a {
+    color: ${c.textLink};
+    text-decoration: underline;
+    white-space: nowrap;
+  }
+  @media (max-width: 1280px) {
+    width: 340px;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    width: auto;
+    padding: 4px 6px;
+  }
+`;
+
+/** 받기 전에 꼭 체크해야 하는 동의. warn이면 체크하지 않고 눌렀다는 표시를 한다 */
+export interface BarConsent {
+  checked: boolean;
+  warn: boolean;
+  onChange: (checked: boolean) => void;
+}
+
 export interface BarAction {
   label: string;
   onClick: () => void;
@@ -391,6 +456,7 @@ export function ActionBar({
   tone = 'neutral',
   note,
   actions,
+  consent,
 }: {
   /** 문서 이름 등 맥락 한 줄 */
   title?: string;
@@ -398,30 +464,56 @@ export function ActionBar({
   tone?: 'success' | 'warning' | 'error' | 'neutral';
   note?: ReactNode;
   actions: BarAction[];
+  consent?: BarConsent;
 }) {
   const { t } = useI18n();
+  const barRef = useRef<HTMLDivElement>(null);
   // 앱 틀(Shell)이 이 높이만큼 줄어들어 고정 줄이 내용을 가리지 않는다
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--sw-actionbar', `${BAR_HEIGHT + 1}px`);
+    const bar = barRef.current;
+    if (!bar) return;
+    // 좁은 화면에서는 동의 문구가 여러 줄이 되므로 실제 높이를 잰다
+    const sync = () => root.style.setProperty('--sw-actionbar', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(bar);
     return () => {
+      ro.disconnect();
       root.style.removeProperty('--sw-actionbar');
     };
   }, []);
 
   return (
     <>
-      <Bar role="region" aria-label={t.detail.downloadRegion}>
+      <Bar ref={barRef} role="region" aria-label={t.detail.downloadRegion}>
         <BarInner>
           <BarInfo>
             {title && <BarTitle>{title}</BarTitle>}
             <BarStatus $tone={tone}>
               {tone === 'success' && <Icon name="success" size={18} />}
               {(tone === 'warning' || tone === 'error') && <Icon name="alert" size={18} />}
-              {status}
+              <span>{status}</span>
               {note && <BarNote>{note}</BarNote>}
             </BarStatus>
           </BarInfo>
+          <BarSide>
+            {consent && (
+              <ConsentLabel $warn={consent.warn}>
+                <input type="checkbox" id="download-consent" checked={consent.checked} aria-describedby={consent.warn ? 'download-consent-need' : undefined} onChange={(e) => consent.onChange(e.target.checked)} />
+                <span>
+                  {consent.warn && (
+                    <strong id="download-consent-need" role="alert">
+                      {t.detail.consentNeeded}
+                    </strong>
+                  )}
+                  {t.detail.consent}{' '}
+                  <a href="/legal-notice" target="_blank" rel="noopener">
+                    {t.detail.consentMore}
+                  </a>
+                </span>
+              </ConsentLabel>
+            )}
           <BarButtons>
             {actions.map((a) => (
               <Button key={a.label} variant={a.tone ?? 'buy'} size="lg" onClick={a.onClick} disabled={a.disabled}>
@@ -430,6 +522,7 @@ export function ActionBar({
               </Button>
             ))}
           </BarButtons>
+          </BarSide>
         </BarInner>
       </Bar>
     </>

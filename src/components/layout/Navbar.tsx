@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { brandLogo } from '@/lib/brand-logo';
 import { theme } from '@/styles/theme';
-import { COMPANY_INFO } from '@/lib/company-info';
+import { COMPANY_INFO, isFilled } from '@/lib/company-info';
 import type { AppUser as User } from '@/lib/auth-types';
 import Icon from '@/components/ui/Icon';
 import GoogleIcon from '@/components/common/GoogleIcon';
@@ -486,6 +486,9 @@ function AccountMenu({ user, credits, onSignOut }: { user: User; credits?: numbe
           <PopoverLink href="/terms" role="menuitem" onClick={() => setOpen(false)}>
             {t.nav.terms}
           </PopoverLink>
+          <PopoverLink href="/legal-notice" role="menuitem" onClick={() => setOpen(false)}>
+            {t.nav.legalNotice}
+          </PopoverLink>
           <PopoverLink href="/privacy" role="menuitem" onClick={() => setOpen(false)}>
             {t.nav.privacy}
           </PopoverLink>
@@ -552,6 +555,9 @@ function PolicyMenu() {
           <PopoverLink href="/terms" role="menuitem" onClick={close}>
             {t.nav.terms}
           </PopoverLink>
+          <PopoverLink href="/legal-notice" role="menuitem" onClick={close}>
+            {t.nav.legalNotice}
+          </PopoverLink>
           <PopoverLink href="/privacy" role="menuitem" onClick={close}>
             {t.nav.privacy}
           </PopoverLink>
@@ -566,12 +572,14 @@ function PolicyMenu() {
             <dd>{COMPANY_INFO.ceo}</dd>
             <dt>{t.nav.biz.bizNo}</dt>
             <dd>{COMPANY_INFO.bizRegNo}</dd>
-            <dt>{t.nav.biz.mailOrder}</dt>
-            <dd>{COMPANY_INFO.mailOrderNo}</dd>
             <dt>{t.nav.biz.address}</dt>
             <dd>{COMPANY_INFO.address}</dd>
-            <dt>{t.nav.biz.phone}</dt>
-            <dd>{COMPANY_INFO.phone}</dd>
+            {isFilled(COMPANY_INFO.phone) && (
+              <>
+                <dt>{t.nav.biz.phone}</dt>
+                <dd>{COMPANY_INFO.phone}</dd>
+              </>
+            )}
             <dt>{t.nav.biz.email}</dt>
             <dd>{COMPANY_INFO.email}</dd>
           </BizBlock>

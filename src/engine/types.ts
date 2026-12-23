@@ -99,11 +99,15 @@ export type Block =
       join?: boolean;
       /** 앞에서부터 이 수만큼의 열은 같은 값이 이어지면 세로로 합친다 */
       merge?: number;
+      /** 칸 글을 위에 붙인다(주소처럼 줄 수가 다른 칸) */
+      top?: boolean;
       /** 표 오른쪽 위 작은 글. (단위: 원) 등 */
       cap?: string;
     }
   /** 자유 칸 그림: 조직도, 일정 막대표. 선과 바탕을 칸마다 정한다(diagram.ts) */
-  | { id: string; type: 'grid'; cols: number[]; rows: GridRow[]; /** 표처럼 바깥 선을 굵게, 안쪽 선을 옅게 그린다(일정표) */ frame?: boolean }
+  | { id: string; type: 'grid'; cols: number[]; rows: GridRow[]; /** 표처럼 바깥 선을 굵게, 안쪽 선을 옅게 그린다(일정표) */ frame?: boolean; /** 한 달 치처럼 줄이 많은 표. 칸 위아래 여백을 줄인다 */ dense?: boolean }
+  /** 여기서 새 쪽을 시작한다. 앞뒤 쪽은 저마다 남는 자리를 채운다 */
+  | { id: string; type: 'break' }
   /** 표지. 혼자 한 쪽을 쓴다 */
   | { id: string; type: 'cover'; title: string; sub?: Inline[]; lines: KvRow[]; org: Inline[] }
   /** 목차. items를 비워 두면 문서의 장, 절 제목으로 채운다. 혼자 한 쪽을 쓴다 */
@@ -111,7 +115,8 @@ export type Block =
   /** 묶음 표: 왼쪽에 세로로 합친 묶음 이름(인적 사항, 재직 사항)이 있는 정보표 */
   | { id: string; type: 'form'; groups: FormGroup[] }
   /** 거래 서류 머리: 왼쪽은 받는 곳과 문서 정보, 오른쪽은 도장이 찍히는 공급자 표 */
-  | { id: string; type: 'masthead'; to: Inline[]; lines: Inline[][]; party: FormGroup }
+  /** from을 주면 오른쪽을 표 없이 글줄로 쓰고, 저장된 직인을 회사 이름 옆에 겹쳐 찍는다(일본 거래 서류) */
+  | { id: string; type: 'masthead'; to: Inline[]; lines: Inline[][]; party: FormGroup; from?: Inline[][] }
   | { id: string; type: 'callout'; label: string; value: Inline[]; join?: boolean }
   | { id: string; type: 'approval'; roles: string[] }
   /** 회색 바탕 요약 상자(보고서 맨 앞 핵심 요약, 계약 요약 등) */
@@ -130,7 +135,12 @@ export type Block =
       to?: Inline[];
       /** 날짜 위, 이름 위, 받는 곳 위 여백(mm). 남는 자리에 맞춰 fit.ts가 정한다 */
       gaps?: [number, number, number?];
+      /** 언어별 서명 관행에 맞춰 짠 모양. compose.ts가 채운다 */
+      drawn?: SignDrawn;
     };
+
+/** groups: 당사자별 묶음 표, lines: 오른쪽 아래 이름 줄, grid: 서명 밑줄을 당사자별로 나란히(영문) */
+export type SignDrawn = { groups: FormGroup[] } | { lines: FormCell[] } | { cols: number[]; rows: GridRow[] };
 
 /** none: 선과 바탕 없음, head: 진한 이름 칸, box: 테두리 칸, bar: 색을 채운 막대 */
 export interface GridCell {
@@ -143,6 +153,8 @@ export interface GridCell {
   align?: Align;
   /** 본문보다 작은 글씨 */
   small?: boolean;
+  /** 저장된 직인이나 서명 그림을 찍는 자리 */
+  seal?: boolean;
 }
 export interface GridRow {
   cells: GridCell[];

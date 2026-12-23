@@ -6,7 +6,7 @@ import type { Block, Inline, Issue, ItemRow, TemplateDef, Values } from '../type
 import { parseNumber } from '../format';
 import { localePack } from '../locale';
 import { OTHER_STATE, REGION_KEY, usState } from '../regions';
-import { F, col, itemsTable, kvRows, lines, note, para, section, signature, splitLines, textOf, title, table, bullets } from './kit';
+import { F, barRow, bodyCell, bullets, clause, col, form, formGroup, itemsTable, kvRows, lines, note, para, section, signature, stack, table, textOf, title } from './kit';
 
 const L = localePack('en');
 export const usd = (n: number) => L.formatMoney(n);
@@ -38,6 +38,8 @@ export const usInvoice: TemplateDef = {
   id: 'us-invoice',
   name: 'Invoice',
   category: 'trade',
+  layout: 'form',
+  parts: ['Invoice number, dates and terms', 'From and bill to', 'Line items with totals', 'Payment instructions and notes'],
   country: 'US',
   locale: 'en',
   summary: '미국 거래처에 보내는 영문 청구서. 품목별 금액과 판매세, 합계, 지급 조건과 송금 정보를 담습니다',
@@ -101,13 +103,6 @@ export const usInvoice: TemplateDef = {
       ...(tax > 0 ? [{ label: `Sales tax (${rate}%)`, value: [{ text: usd(tax) }] as Inline[] }] : []),
       { label: 'Total due', value: [{ text: usd(total), bold: true }] as Inline[] },
     ];
-    const addr = (name: string, a: string, e: string, extra?: string): Inline[] => {
-      const out: Inline[] = [{ ...ctx.v(name), bold: true }];
-      if (ctx.has(a)) out.push({ text: `\n${ctx.s(a)}`, field: a });
-      if (extra && ctx.has(extra)) out.push({ text: `\n${ctx.s(extra)}`, field: extra });
-      if (ctx.has(e)) out.push({ text: `\n${ctx.s(e)}`, field: e });
-      return out;
-    };
     return [
       title('INVOICE'),
       kvRows('meta', [
@@ -117,13 +112,13 @@ export const usInvoice: TemplateDef = {
         ['Due date', val(ctx, 'dueDate')],
         ...(ctx.has('poNo') ? ([['PO No.', val(ctx, 'poNo')]] as Array<[string, Inline[]]>) : []),
       ]),
-      table('parties', ['From', 'Bill to'], [[addr('fromName', 'fromAddr', 'fromEmail', 'fromPhone'), addr('toName', 'toAddr', 'toEmail')]], { widths: [50, 50] }),
+      table('parties', ['From', 'Bill to'], [[stack(ctx, 'fromName', 'fromAddr', 'fromPhone', 'fromEmail'), stack(ctx, 'toName', 'toAddr', 'toEmail')]], { widths: [50, 50], top: true }),
       itemsTable(ctx, 'items', 'items', {
+        fill: true,
         foot,
         extra: [{ label: 'Amount', width: 22, value: (r) => (Number.isFinite(lineTotal(r)) ? usd(lineTotal(r)) : '') }],
       }),
-      ...(ctx.has('payment') ? [section('pay-h', 'Payment instructions'), lines(ctx, 'payment', 'payment')] : []),
-      ...(ctx.has('notes') ? [section('notes-h', 'Notes'), textOf(ctx, 'notes', 'notes')] : []),
+      form('pay', [formGroup('', [[bodyCell(ctx, 'Payment\ninstructions', 'payment', undefined, '')], ...(ctx.has('notes') ? [[bodyCell(ctx, 'Notes', 'notes', undefined, '')]] : [])])]),
       note(ctx, 'late', 'Please include the invoice number with your payment. Questions about this invoice can be sent to {{fromEmail|the email above}}.'),
     ];
   },
@@ -148,6 +143,8 @@ export const usMeetingMinutes: TemplateDef = {
   id: 'us-meeting-minutes',
   name: 'Meeting Minutes',
   category: 'work',
+  layout: 'form',
+  parts: ['Meeting details and attendees', 'Agenda', 'Discussion', 'Decisions', 'Action items with owners and due dates', 'Next meeting'],
   country: 'US',
   locale: 'en',
   summary: '영문 회의록. 참석자, 안건, 논의, 결정 사항, 담당과 기한이 있는 Action items를 정리합니다',
@@ -173,7 +170,6 @@ export const usMeetingMinutes: TemplateDef = {
   ],
   build(ctx) {
     const people = ctx.s('attendees').split(/[,\n]/).map((x) => x.trim()).filter(Boolean).length;
-    const agenda = splitLines(ctx.s('agenda'));
     return [
       title('MEETING MINUTES'),
       kvRows('meta', [
@@ -181,20 +177,22 @@ export const usMeetingMinutes: TemplateDef = {
         ['Date and time', val(ctx, 'when')],
         ['Location', val(ctx, 'where')],
         ['Facilitator', val(ctx, 'facilitator')],
-        ['Attendees', people ? [{ text: `${ctx.s('attendees')} (${people})`, field: 'attendees' }] : val(ctx, 'attendees')],
-        ['Absent', ctx.has('absent') ? val(ctx, 'absent') : [{ text: 'None' }]],
         ['Minutes taken by', val(ctx, 'noteTaker')],
+        ['Attendees', people ? [{ text: `${ctx.s('attendees')} (${people})`, field: 'attendees' }] : val(ctx, 'attendees')],
+        ['Absent', val(ctx, 'absent')],
       ]),
-      section('h-1', '1. Agenda'),
-      agenda.length ? bullets(ctx, 'agenda', agenda, true) : textOf(ctx, 'agenda', 'agenda'),
-      section('h-2', '2. Discussion'),
-      listOr(ctx, 'discussion', 'discussion'),
-      section('h-3', '3. Decisions'),
-      listOr(ctx, 'decisions', 'decisions', true),
-      section('h-4', '4. Action items'),
+      form('body', [
+        formGroup('', [
+          barRow('Agenda'),
+          [bodyCell(ctx, '', 'agenda', 16, '1.')],
+          barRow('Discussion'),
+          [bodyCell(ctx, '', 'discussion', 26)],
+          barRow('Decisions'),
+          [bodyCell(ctx, '', 'decisions', 18, '1.')],
+        ]),
+      ]),
       itemsTable(ctx, 'actions', 'actions', { numbered: true }),
-      section('h-5', '5. Next meeting'),
-      textOf(ctx, 'next', 'nextMeeting'),
+      kvRows('next', [['Next meeting', val(ctx, 'nextMeeting')]], 1),
       note(ctx, 'confirm', 'Please send any corrections to these minutes to the note taker within two business days.'),
     ];
   },
@@ -309,7 +307,7 @@ export const usNda: TemplateDef = {
   build(ctx) {
     const law = governingState(ctx);
     const art = (n: number, h: string, body: string | string[]): Block[] => [
-      section(`a-${n}`, `${n}. ${h}`),
+      clause(`a-${n}`, `${n}. ${h}`),
       Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body),
     ];
     return [
@@ -354,7 +352,7 @@ export const usNda: TemplateDef = {
         'Defend Trade Secrets Act Notice',
         'Under 18 U.S.C. § 1833(b), an individual will not be held criminally or civilly liable under any federal or state trade secret law for disclosing a trade secret (a) in confidence to a federal, state, or local government official, directly or indirectly, or to an attorney, solely for the purpose of reporting or investigating a suspected violation of law, or (b) in a complaint or other document filed under seal in a lawsuit or other proceeding.'
       ),
-      section('a-11', '11. Governing Law and Venue'),
+      clause('a-11', '11. Governing Law and Venue'),
       {
         id: 'a-11-b',
         type: 'paragraph',
@@ -373,8 +371,8 @@ export const usNda: TemplateDef = {
       ),
       para(ctx, 'witness', 'IN WITNESS WHEREOF, the Parties have executed this Agreement as of the Effective Date.'),
       signature(ctx, null, [
-        { title: 'PARTY A', lines: [['Company', 'partyA'], ['Name, Title', 'partyASigner'], ['Date', 'effective']] },
-        { title: 'PARTY B', lines: [['Company', 'partyB'], ['Name, Title', 'partyBSigner'], ['Date', 'effective']] },
+        { title: 'PARTY A', lines: [['Company', 'partyA'], ['Name, title', 'partyASigner'], ['Date', '']] },
+        { title: 'PARTY B', lines: [['Company', 'partyB'], ['Name, title', 'partyBSigner'], ['Date', '']] },
       ]),
     ];
   },
@@ -411,7 +409,7 @@ export const US_SAMPLES: Record<string, Values> = {
     notes: 'Thank you for your business.',
   },
   'us-meeting-minutes': {
-    titleText: 'Q1 Launch Planning', when: '2026-12-22 10:00 AM PT', where: 'Conference Room B and Zoom', facilitator: 'Jane Park', attendees: 'Jane Park, Alex Kim, Sam Lee, Chris Yoon', noteTaker: 'Alex Kim',
+    titleText: 'Q1 Launch Planning', when: '2026-12-22 10:00 AM PT', where: 'Conference Room B and Zoom', facilitator: 'Jane Park', absent: 'None', attendees: 'Jane Park, Alex Kim, Sam Lee, Chris Yoon', noteTaker: 'Alex Kim',
     agenda: 'Confirm launch date\nPricing tiers\nLaunch marketing plan',
     discussion: 'Payment testing wraps up the second week of January, so a January 20 launch is feasible\nStart with three credit packs and revisit subscriptions after launch',
     decisions: 'Public launch on January 20, 2027\nLaunch with 1, 5, and 20 credit packs',

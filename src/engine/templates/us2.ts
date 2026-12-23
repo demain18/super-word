@@ -5,8 +5,9 @@
 import type { Block, Inline, Issue, ItemRow, KvRow, TemplateDef, Values } from '../types';
 import { parseNumber } from '../format';
 import { OTHER_STATE, REGION_KEY, usState } from '../regions';
-import { F, bullets, callout, col, itemsTable, kvRows, lines, note, para, section, signature as kitSignature, table, textOf, title } from './kit';
+import { F, barRow, bodyCell, bullets, callout, clause, col, form, formGroup, itemsTable, kvRows, lines, note, para, section, signature, stack, table, textOf, title } from './kit';
 import { governingState, lineTotal, regionOf, usd } from './us';
+import { exemptIssue, low } from './us-law';
 
 const trim = (s: unknown) => String(s ?? '').trim();
 type Ctx = Parameters<TemplateDef['build']>[0];
@@ -17,13 +18,6 @@ const money = (n: number): Inline[] => [{ text: usd(n) }];
 const listOr = (ctx: Ctx, id: string, field: string): Block => (ctx.has(field) ? lines(ctx, id, field) : textOf(ctx, id, field));
 const opt = (ctx: Ctx, field: string, blocks: () => Block[]): Block[] => (ctx.has(field) ? blocks() : []);
 const kvIf = (ctx: Ctx, label: string, field: string): Array<[string, Inline[]]> => (ctx.has(field) ? [[label, val(ctx, field)]] : []);
-
-/** 서명란. 필드가 ''인 줄(서명, 날짜를 손으로 쓰는 칸)은 빈 칸으로 둔다 */
-function signature(ctx: Ctx, dateField: string | null, parties: Array<{ title: string; lines: Array<[string, string]> }>): Block {
-  const b = kitSignature(ctx, dateField, parties);
-  if (b.type !== 'signature') return b;
-  return { ...b, parties: b.parties.map((p, i) => ({ ...p, lines: p.lines.map((l, j) => (parties[i].lines[j][1] ? l : { ...l, value: [{ text: '' }] })) })) };
-}
 
 const LINE_COLS = [col('desc', 'Description', 'text', { width: 50, required: true }), col('qty', 'Qty', 'number', { width: 12 }), col('rate', 'Rate', 'money', { width: 18 })];
 const amountExtra = [{ label: 'Amount', width: 20, value: (r: ItemRow) => (Number.isFinite(lineTotal(r)) ? usd(lineTotal(r)) : '') }];
@@ -43,12 +37,6 @@ function usTotals(rows: ItemRow[], v: Values, extra: { shipping?: number } = {})
   return { subtotal, tax, shipping, total, foot };
 }
 
-function party(ctx: Ctx, name: string, ...rest: string[]): Inline[] {
-  const out: Inline[] = [{ ...ctx.v(name), bold: true }];
-  for (const f of rest) if (ctx.has(f)) out.push({ text: `\n${ctx.s(f)}`, field: f });
-  return out;
-}
-
 function taxIssue(v: Values): Issue[] {
   const issues: Issue[] = [];
   const r = num(v.taxRate);
@@ -66,6 +54,8 @@ export const usEstimate: TemplateDef = {
   id: 'us-estimate',
   name: 'Estimate',
   category: 'trade',
+  layout: 'form',
+  parts: ['Estimate number, date and expiry', 'From and prepared for', 'Line items with totals', 'Terms and notes', 'Customer acceptance'],
   country: 'US',
   locale: 'en',
   summary: '미국 고객에게 보내는 영문 견적서. 품목별 금액과 판매세, 유효기한, 고객 승인 서명란',
@@ -94,15 +84,13 @@ export const usEstimate: TemplateDef = {
     const t = usTotals(ctx.items('items'), ctx.values);
     return [
       title('ESTIMATE'),
-      kvRows('meta', [['Estimate No.', val(ctx, 'estimateNo')], ['Date', val(ctx, 'date')], ['Valid until', val(ctx, 'validUntil')], ['Project', val(ctx, 'project')]]),
-      table('parties', ['From', 'Prepared for'], [[party(ctx, 'fromName', 'fromAddr', 'fromContact'), party(ctx, 'toName', 'toAddr')]], { widths: [50, 50] }),
-      itemsTable(ctx, 'items', 'items', { foot: [...t.foot, { label: 'Estimated total', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
-      ...opt(ctx, 'terms', () => [section('terms-h', 'Terms'), lines(ctx, 'terms', 'terms')]),
-      ...opt(ctx, 'notes', () => [section('notes-h', 'Notes'), textOf(ctx, 'notes', 'notes')]),
-      note(ctx, 'basis', 'This estimate is based on the scope described above. Changes in scope may change the price and will be agreed in writing before work proceeds.'),
-      section('accept-h', 'Acceptance'),
-      para(ctx, 'accept', 'By signing below, {{toName|the customer}} accepts this estimate and authorizes {{fromName|us}} to proceed under the terms above.'),
-      signature(ctx, null, [{ title: 'ACCEPTED BY', lines: [['Name', 'toName'], ['Date', '']] }]),
+      kvRows('meta', [['Estimate No.', val(ctx, 'estimateNo')], ['Date', val(ctx, 'date')], ['Project', val(ctx, 'project')], ['Valid until', val(ctx, 'validUntil')]]),
+      table('parties', ['From', 'Prepared for'], [[stack(ctx, 'fromName', 'fromAddr', 'fromContact'), stack(ctx, 'toName', 'toAddr')]], { widths: [50, 50], top: true }),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: [...t.foot, { label: 'Estimated total', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
+      form('terms', [formGroup('', [[bodyCell(ctx, 'Terms', 'terms')], ...(ctx.has('notes') ? [[bodyCell(ctx, 'Notes', 'notes', undefined, '')]] : [])])]),
+      note(ctx, 'basis', 'Changes in scope may change the price and will be agreed in writing before work proceeds.'),
+      para(ctx, 'accept', '{{toName|The customer}} accepts this estimate and authorizes the work to begin under these terms.'),
+      signature(ctx, null, [{ title: 'ACCEPTED BY', lines: [['Name, title', ''], ['Date', '']] }]),
     ];
   },
   validate(v) {
@@ -120,6 +108,8 @@ export const usPurchaseOrder: TemplateDef = {
   id: 'us-purchase-order',
   name: 'Purchase Order',
   category: 'trade',
+  layout: 'form',
+  parts: ['PO number, dates and shipping', 'Buyer, vendor and ship to', 'Items with totals', 'Special instructions', 'Authorized signature'],
   country: 'US',
   locale: 'en',
   summary: '미국 공급업체에 보내는 영문 발주서. 배송지, 배송 방법, 지급 조건과 품목, 세금, 배송비 합계',
@@ -149,14 +139,15 @@ export const usPurchaseOrder: TemplateDef = {
   ],
   build(ctx) {
     const t = usTotals(ctx.items('items'), ctx.values, { shipping: num(ctx.values.shipping) });
+    const shipTo = ctx.has('shipTo') || !ctx.has('buyerName') ? val(ctx, 'shipTo') : [{ text: 'Same as buyer' }];
     return [
       title('PURCHASE ORDER'),
-      kvRows('meta', [['PO No.', val(ctx, 'poNo')], ['Order date', val(ctx, 'date')], ['Deliver by', val(ctx, 'deliveryDate')], ['Payment terms', val(ctx, 'terms')], ['Ship via', val(ctx, 'shipVia')]]),
-      table('parties', ['Vendor', 'Ship to'], [[party(ctx, 'vendorName', 'vendorAddr'), ctx.has('shipTo') ? [{ text: ctx.s('shipTo'), field: 'shipTo' }] : party(ctx, 'buyerName', 'buyerAddr')]], { widths: [50, 50] }),
-      itemsTable(ctx, 'items', 'items', { numbered: true, foot: [...t.foot, { label: 'Total', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
-      ...opt(ctx, 'instructions', () => [section('inst-h', 'Special instructions'), lines(ctx, 'instructions', 'instructions')]),
-      note(ctx, 'po', 'Please confirm this order within two business days. Include the PO number on all invoices, packing slips and correspondence.'),
-      signature(ctx, 'date', [{ title: 'AUTHORIZED BY', lines: [['Company', 'buyerName'], ['Name, Title', 'approver'], ['Contact', 'buyerContact']] }]),
+      kvRows('meta', [['PO No.', val(ctx, 'poNo')], ['Order date', val(ctx, 'date')], ['Deliver by', val(ctx, 'deliveryDate')], ['Ship via', val(ctx, 'shipVia')], ['Payment terms', val(ctx, 'terms')]]),
+      table('parties', ['Buyer', 'Vendor', 'Ship to'], [[stack(ctx, 'buyerName', 'buyerAddr', 'buyerContact'), stack(ctx, 'vendorName', 'vendorAddr'), shipTo]], { widths: [36, 32, 32], top: true }),
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: [...t.foot, { label: 'Total', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
+      ...opt(ctx, 'instructions', () => [form('instructions', [formGroup('', [[bodyCell(ctx, 'Special\ninstructions', 'instructions')]])])]),
+      note(ctx, 'po', 'Please confirm within two business days and show the PO number on all invoices and packing slips.'),
+      signature(ctx, null, [{ title: 'AUTHORIZED BY', self: true, lines: [['Name, title', 'approver'], ['Date', '']] }]),
     ];
   },
   validate(v) {
@@ -174,6 +165,8 @@ export const usReceipt: TemplateDef = {
   id: 'us-receipt',
   name: 'Payment Receipt',
   category: 'trade',
+  layout: 'form',
+  parts: ['Receipt number and payment method', 'Received by and received from', 'Amount received', 'Items paid for', 'Signature'],
   country: 'US',
   locale: 'en',
   summary: '결제를 받았다는 영문 영수증. 결제 수단과 참조 번호, 품목별 금액과 받은 금액',
@@ -200,10 +193,11 @@ export const usReceipt: TemplateDef = {
     return [
       title('RECEIPT'),
       kvRows('meta', [['Receipt No.', val(ctx, 'receiptNo')], ['Payment date', val(ctx, 'date')], ['Payment method', val(ctx, 'method')], ['Reference', val(ctx, 'reference')], ...kvIf(ctx, 'For invoice', 'invoiceRef')]),
-      table('parties', ['Received by', 'Received from'], [[party(ctx, 'fromName', 'fromAddr'), party(ctx, 'toName')]], { widths: [50, 50] }),
-      callout('paid', 'Amount received', t.total > 0 ? [{ text: usd(t.total), bold: true }] : [{ text: '[calculated from items]', placeholder: true }]),
-      itemsTable(ctx, 'items', 'items', { foot: [...t.foot, { label: 'Total paid', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
-      para(ctx, 'thanks', 'Paid in full. Thank you for your payment.', 'center'),
+      table('parties', ['Received from', 'Received by'], [[stack(ctx, 'toName'), stack(ctx, 'fromName', 'fromAddr')]], { widths: [50, 50], top: true }),
+      { ...callout('paid', 'Amount received', t.total > 0 ? [{ text: usd(t.total), bold: true }] : [{ text: '[Calculated from items]', placeholder: true }]), join: true } as Block,
+      itemsTable(ctx, 'items', 'items', { fill: true, foot: [...t.foot, { label: 'Total paid', value: [{ text: usd(t.total), bold: true }] }], extra: amountExtra }),
+      para(ctx, 'thanks', 'Paid in full. Thank you for your payment.'),
+      signature(ctx, null, [{ title: 'RECEIVED BY', self: true, lines: [['Name', ''], ['Date', '']] }]),
     ];
   },
   validate(v) {
@@ -217,8 +211,6 @@ export const usReceipt: TemplateDef = {
  * 4. Offer Letter
  * ══════════════════════════════════════════════ */
 
-const EXEMPT_MIN_YEAR = 35568; // 연방 FLSA 화이트칼라 면제 기준 $684/주(2019 규칙)
-
 export const usOfferLetter: TemplateDef = {
   id: 'us-offer-letter',
   name: 'Offer Letter',
@@ -226,10 +218,10 @@ export const usOfferLetter: TemplateDef = {
   country: 'US',
   locale: 'en',
   summary: '미국 채용 제안서. 직무, 시작일, 급여와 FLSA 분류, 복리후생, at-will 고지와 I-9 안내',
-  about: ['Exempt, Non-exempt 분류와 급여 지급 주기를 명시', '연방 면제 급여 기준($684/주) 미달이면 알려 줘요', '몬태나처럼 at-will이 다른 주는 따로 안내', '채용 조건(신원 조회, I-9)과 회신 기한 포함'],
+  about: ['Exempt, Non-exempt 분류와 급여 지급 주기를 명시', '연방과 주의 면제직 급여 기준에 못 미치면 알려 줘요', '몬태나처럼 at-will이 다른 주는 따로 안내', '채용 조건(신원 조회, I-9)과 회신 기한 포함'],
   text: {
-    en: { summary: 'Job offer letter with role, start date, pay and FLSA status, benefits, at-will statement and I-9 notice', about: ['States exempt or non-exempt status and pay frequency', 'Warns below the federal exempt salary level ($684/week)', 'Flags states such as Montana where at-will differs', 'Includes contingencies and a reply-by date'] },
-    ja: { summary: 'アメリカの採用通知書。職務、開始日、給与とFLSA区分、福利厚生、at-will条項、I-9案内', about: ['Exempt/Non-exemptの区分と支払周期を明記', '連邦の免除給与基準($684/週)未満ならお知らせ', 'モンタナなどat-willが異なる州を案内', '採用条件と回答期限つき'] },
+    en: { summary: 'Job offer letter with role, start date, pay and FLSA status, benefits, at-will statement and I-9 notice', about: ['States exempt or non-exempt status and pay frequency', 'Warns when an exempt salary is below the federal or state level', 'Flags states such as Montana where at-will differs', 'Includes contingencies and a reply-by date'] },
+    ja: { summary: 'アメリカの採用通知書。職務、開始日、給与とFLSA区分、福利厚生、at-will条項、I-9案内', about: ['Exempt/Non-exemptの区分と支払周期を明記', '連邦や州の免除給与基準を下回るとお知らせ', 'モンタナなどat-willが異なる州を案内', '採用条件と回答期限つき'] },
   },
   risk: 'high',
   fields: [
@@ -257,34 +249,34 @@ export const usOfferLetter: TemplateDef = {
     const hourly = v.payUnit === 'hour';
     const mt = regionOf(v) === 'MT';
     return [
-      para(ctx, 'head', '{{company|Company}}\n{{companyAddr|Address}}'),
+      { id: 'head', type: 'paragraph', runs: stack(ctx, 'company', 'companyAddr') },
       para(ctx, 'date', '{{date|Date}}'),
       para(ctx, 'to', '{{candidate|Candidate}}\n{{candidateAddr|Address}}'),
       para(ctx, 'dear', 'Dear {{candidate|Candidate}},'),
       para(ctx, 'open', 'We are pleased to offer you the position of {{position|Job title}} at {{company|the Company}}, reporting to {{manager|your manager}}. Your anticipated start date is {{startDate|the start date}}, and you will work at {{location|our office}}.'),
-      section('pay-h', 'Compensation'),
+      clause('pay-h', 'Compensation'),
       {
         id: 'pay',
         type: 'paragraph',
         runs: [
           { text: 'This is a ' },
-          ctx.v('classification', 'full-time, exempt'),
+          low(ctx.v('classification', 'full-time, exempt')),
           { text: ` position. You will be paid ` },
           ctx.v('pay', 'pay'),
           { text: hourly ? ' per hour' : ' per year' },
           { text: ', less applicable withholdings, paid ' },
-          ctx.v('payFrequency', 'biweekly'),
+          low(ctx.v('payFrequency', 'biweekly')),
           { text: hourly || /non-exempt/.test(ctx.s('classification')) ? ' in accordance with the Company\'s payroll schedule. You will be eligible for overtime pay as required by law.' : ' in accordance with the Company\'s payroll schedule.' },
         ],
       },
       ...opt(ctx, 'extraComp', () => [lines(ctx, 'extra', 'extraComp')]),
-      ...opt(ctx, 'benefits', () => [section('ben-h', 'Benefits'), lines(ctx, 'benefits', 'benefits'), note(ctx, 'ben-n', 'Benefits are governed by the terms of the applicable plans, which the Company may change from time to time.')]),
-      section('cond-h', 'Conditions of employment'),
+      ...opt(ctx, 'benefits', () => [clause('ben-h', 'Benefits'), lines(ctx, 'benefits', 'benefits'), note(ctx, 'ben-n', 'Benefits are governed by the terms of the applicable plans, which the Company may change from time to time.')]),
+      clause('cond-h', 'Conditions of employment'),
       bullets(ctx, 'cond', [
         ...(ctx.has('contingencies') ? ctx.s('contingencies').split('\n').map((s) => s.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean) : []),
         'Providing documents that establish your identity and authorization to work in the United States, as required for Form I-9, within three business days of your start date.',
       ]),
-      section('atwill-h', 'At-will employment'),
+      clause('atwill-h', 'At-will employment'),
       para(
         ctx,
         'atwill',
@@ -292,12 +284,9 @@ export const usOfferLetter: TemplateDef = {
           ? 'Your employment is subject to the Montana Wrongful Discharge from Employment Act. After any probationary period, employment may be ended only as that law allows.'
           : 'Your employment with the Company is "at will." Either you or the Company may end the employment relationship at any time, with or without cause or notice. This letter is not a contract for any specific period of employment.'
       ),
-      para(ctx, 'close', 'This letter is the complete offer and supersedes any prior discussions. To accept, please sign and return it by {{respondBy|the reply date}}. We are excited to have you on the team.'),
-      para(ctx, 'sincerely', 'Sincerely,'),
-      signature(ctx, null, [
-        { title: 'COMPANY', lines: [['Company', 'company'], ['Name, Title', 'signer'], ['Date', 'date']] },
-        { title: 'ACCEPTED', lines: [['Name', 'candidate'], ['Date', '']] },
-      ]),
+      para(ctx, 'close', 'This letter is the complete offer and supersedes any prior discussions. To accept, please sign and return it by {{respondBy|the reply date}}. We are excited to have you on the team.\n\nSincerely,'),
+      { ...signature(ctx, null, [{ title: '', self: true, lines: [['', 'signer'], ['', 'company']] }]), gaps: [0, 1] } as Block,
+      { ...signature(ctx, null, [{ title: 'ACCEPTED AND AGREED', lines: [['Name', 'candidate'], ['Date', '']] }]), id: 'accept-sign' },
     ];
   },
   validate(v) {
@@ -305,9 +294,7 @@ export const usOfferLetter: TemplateDef = {
     const pay = num(v.pay);
     const exempt = trim(v.classification || 'Full-time, exempt').endsWith(', exempt');
     if (exempt && v.payUnit === 'hour') issues.push({ level: 'warning', field: 'payUnit', message: 'Exempt employees are usually paid a salary, not an hourly rate' });
-    if (exempt && v.payUnit !== 'hour' && Number.isFinite(pay) && pay > 0 && pay < EXEMPT_MIN_YEAR) {
-      issues.push({ level: 'warning', field: 'pay', message: 'Salary is below the federal exempt level of $684 per week ($35,568 per year). Several states, such as California, New York and Washington, set higher levels' });
-    }
+    if (exempt && v.payUnit !== 'hour') issues.push(...exemptIssue(regionOf(v), pay));
     if (v.payUnit === 'hour' && Number.isFinite(pay) && pay > 0 && pay < 7.25) issues.push({ level: 'error', field: 'pay', message: 'Below the federal minimum wage of $7.25 per hour' });
     if (regionOf(v) === 'MT') issues.push({ level: 'info', message: 'Montana is not an at-will state after the probationary period, so the letter uses Montana language' });
     if (trim(v.date) && trim(v.startDate) && trim(v.startDate) < trim(v.date)) issues.push({ level: 'warning', field: 'startDate', message: 'Start date is before the letter date' });
@@ -355,7 +342,7 @@ export const usContractor: TemplateDef = {
     let n = 0;
     const art = (h: string, body: string | string[]): Block[] => {
       n += 1;
-      return [section(`a-${n}`, `${n}. ${h}`), Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body)];
+      return [clause(`a-${n}`, `${n}. ${h}`), Array.isArray(body) ? bullets(ctx, `a-${n}-b`, body, true) : para(ctx, `a-${n}-b`, body)];
     };
     return [
       title('INDEPENDENT CONTRACTOR AGREEMENT'),
@@ -380,7 +367,7 @@ export const usContractor: TemplateDef = {
       ...art('Term and Termination', 'This Agreement begins on the Effective Date and continues until {{endDate|the Services are complete}}. Either party may end it on 14 days\' written notice, or immediately if the other party materially breaches it and fails to cure within 7 days of notice. Client will pay for Services performed through the termination date.'),
       ...art('Warranties and Indemnity', 'Contractor will perform the Services in a professional manner and warrants that the work product will not knowingly infringe the rights of others. Each party will indemnify the other against third-party claims arising from its gross negligence or willful misconduct.'),
       ...art('Limitation of Liability', 'Except for breaches of confidentiality or indemnity obligations, neither party is liable for indirect or consequential damages, and each party\'s total liability is limited to the fees paid under this Agreement.'),
-      section(`a-${++n}`, `${n}. Governing Law`),
+      clause(`a-${++n}`, `${n}. Governing Law`),
       {
         id: `a-${n}-b`,
         type: 'paragraph',
@@ -388,8 +375,8 @@ export const usContractor: TemplateDef = {
       },
       ...art('General', 'This Agreement is the entire agreement of the parties on its subject. It may be changed only in a signed writing, may be signed electronically and in counterparts, and may not be assigned by Contractor without Client\'s consent.'),
       signature(ctx, null, [
-        { title: 'CLIENT', lines: [['Company', 'client'], ['Name, Title', 'clientSigner'], ['Date', 'effective']] },
-        { title: 'CONTRACTOR', lines: [['Name', 'contractor'], ['Date', 'effective']] },
+        { title: 'CLIENT', self: true, lines: [['Company', 'client'], ['Name, title', 'clientSigner'], ['Date', '']] },
+        { title: 'CONTRACTOR', lines: [['Name', 'contractor'], ['Title', ''], ['Date', '']] },
       ]),
     ];
   },
@@ -414,6 +401,8 @@ export const usExpenseReport: TemplateDef = {
   id: 'us-expense-report',
   name: 'Expense Report',
   category: 'report',
+  layout: 'form',
+  parts: ['Employee and reporting period', 'Expenses with totals and mileage', 'Certification', 'Employee and approver signatures'],
   country: 'US',
   locale: 'en',
   summary: '출장과 업무 경비를 청구하는 영문 경비 보고서. 품목별 경비, 마일리지, 선급금 차감 후 지급액',
@@ -445,9 +434,9 @@ export const usExpenseReport: TemplateDef = {
     const due = Math.round((expenses + mileage - advance) * 100) / 100;
     return [
       title('EXPENSE REPORT'),
-      kvRows('meta', [['Employee', val(ctx, 'employee')], ['Employee ID', val(ctx, 'employeeId')], ['Department', val(ctx, 'dept')], ['Period', val(ctx, 'period')], ['Business purpose', val(ctx, 'purpose')]]),
+      kvRows('meta', [['Employee', val(ctx, 'employee')], ['Employee ID', val(ctx, 'employeeId')], ['Department', val(ctx, 'dept')], ['Period', val(ctx, 'period')], ['Purpose', val(ctx, 'purpose')]]),
       itemsTable(ctx, 'items', 'items', {
-        numbered: true,
+        fill: true,
         foot: [
           { label: 'Total expenses', value: money(expenses) },
           ...(mileage > 0 ? [{ label: `Mileage (${miles} mi × $${rate})`, value: money(mileage) }] : []),
@@ -459,7 +448,7 @@ export const usExpenseReport: TemplateDef = {
       para(ctx, 'cert', 'I certify that these expenses were incurred for business purposes and have not been reimbursed from any other source.'),
       signature(ctx, null, [
         { title: 'EMPLOYEE', lines: [['Name', 'employee'], ['Date', '']] },
-        { title: 'APPROVED BY', lines: [['Name, Title', 'approver'], ['Date', '']] },
+        { title: 'APPROVED BY', lines: [['Name, title', 'approver'], ['Date', '']] },
       ]),
     ];
   },
@@ -483,6 +472,8 @@ export const usTimesheet: TemplateDef = {
   id: 'us-timesheet',
   name: 'Weekly Timesheet',
   category: 'work',
+  layout: 'form',
+  parts: ['Employee and week', 'Daily hours with overtime', 'Certification', 'Employee and supervisor signatures'],
   country: 'US',
   locale: 'en',
   summary: '시간제 직원 주간 근무 기록표. 출퇴근, 휴게, 일별 시간을 적으면 정규와 초과근무(주 40시간 초과)를 나눠 계산',
@@ -670,13 +661,14 @@ export const usMemo: TemplateDef = {
   id: 'us-memo',
   name: 'Internal Memo',
   category: 'org',
+  parts: ['TO, FROM, DATE and SUBJECT header', 'Bottom line', 'Details', 'Action required and deadline'],
   country: 'US',
   locale: 'en',
-  summary: '사내 공지와 결정 전달용 영문 메모. TO, FROM, DATE, RE 머리글과 요점, 요청 사항, 기한',
+  summary: '사내 공지와 결정 전달용 영문 메모. TO, FROM, DATE, SUBJECT 머리글과 요점, 요청 사항, 기한',
   about: ['미국 회사에서 쓰는 MEMORANDUM 머리글 형식', '첫 문단에 결론부터 쓰도록 구성', '요청 사항과 기한을 따로 강조'],
   text: {
-    en: { summary: 'Internal memo with TO, FROM, DATE and RE header, key points, required action and deadline', about: ['Standard MEMORANDUM header', 'Leads with the bottom line', 'Calls out the action and deadline'] },
-    ja: { summary: '社内通知や決定事項を伝える英文メモ。TO、FROM、DATE、REのヘッダー、要点、依頼事項と期限', about: ['米国企業で使うMEMORANDUM形式', '最初の段落に結論', '依頼事項と期限を強調'] },
+    en: { summary: 'Internal memo with TO, FROM, DATE and SUBJECT header, key points, required action and deadline', about: ['Standard MEMORANDUM header', 'Leads with the bottom line', 'Calls out the action and deadline'] },
+    ja: { summary: '社内通知や決定事項を伝える英文メモ。TO、FROM、DATE、SUBJECTのヘッダー、要点、依頼事項と期限', about: ['米国企業で使うMEMORANDUM形式', '最初の段落に結論', '依頼事項と期限を強調'] },
   },
   risk: 'low',
   fields: [
@@ -692,16 +684,17 @@ export const usMemo: TemplateDef = {
     F.text('contact', 'Questions to', { group: 'Action', placeholder: 'finance@saebyeok.example' }),
   ],
   build(ctx) {
+    // 미국 메모 머리글: 표 대신 이름과 값을 나란히 쓰고 아래에 줄 하나
+    const head: Array<[string, Inline[]]> = [['TO:', val(ctx, 'to')], ['FROM:', val(ctx, 'from')], ...kvIf(ctx, 'CC:', 'cc'), ['DATE:', val(ctx, 'date')], ['SUBJECT:', [{ ...ctx.v('subject'), bold: true }]]];
     return [
       title('MEMORANDUM'),
-      kvRows('head', [['TO', val(ctx, 'to')], ['FROM', val(ctx, 'from')], ...kvIf(ctx, 'CC', 'cc'), ['DATE', val(ctx, 'date')], ['RE', val(ctx, 'subject')]], 1),
+      { id: 'head', type: 'grid', cols: [14, 86], rows: [...head.map(([l, v]) => ({ cells: [{ runs: [{ text: l, bold: true }] }, { runs: v }], mm: 7.5 })), { cells: [{ span: 2, edge: 'b' }], mm: 2 }] },
       textOf(ctx, 'bottom', 'bottomLine'),
-      ...opt(ctx, 'details', () => [section('details-h', 'Details'), lines(ctx, 'details', 'details')]),
-      ...opt(ctx, 'action', () => [
-        section('action-h', 'Action required'),
-        lines(ctx, 'action', 'action'),
-        ...(ctx.has('deadline') ? [callout('deadline', 'Deadline', val(ctx, 'deadline'))] : []),
-      ]),
+      section('details-h', 'Details'),
+      listOr(ctx, 'details', 'details'),
+      section('action-h', 'Action required'),
+      listOr(ctx, 'action', 'action'),
+      ...opt(ctx, 'deadline', () => [callout('deadline', 'Deadline', val(ctx, 'deadline'))]),
       ...opt(ctx, 'contact', () => [note(ctx, 'contact', 'Questions? Contact {{contact}}.')]),
     ];
   },
@@ -722,6 +715,8 @@ export const usIncidentReport: TemplateDef = {
   id: 'us-incident-report',
   name: 'Incident Report',
   category: 'ops',
+  layout: 'form',
+  parts: ['Incident details', 'People involved and witnesses', 'What happened, injuries and immediate actions', 'Root cause', 'Corrective actions', 'Signatures'],
   country: 'US',
   locale: 'en',
   summary: '사업장 사고와 아차사고를 기록하는 영문 사고 보고서. 경위, 부상, 즉시 조치, 원인, 재발 방지 대책',
@@ -743,28 +738,31 @@ export const usIncidentReport: TemplateDef = {
     F.area('injuries', 'Injuries or damage', { group: 'Details' }),
     F.area('immediate', 'Immediate actions taken', { group: 'Details' }),
     F.area('rootCause', 'Root cause', { group: 'Analysis' }),
-    F.items('actions', 'Corrective actions', [col('action', 'Action', 'text', { width: 52, required: true }), col('owner', 'Owner', 'text', { width: 24 }), col('due', 'Due', 'date', { width: 24 })], { group: 'Analysis', emptyRows: 3 }),
+    F.items('actions', 'Corrective actions', [col('action', 'Corrective action', 'text', { width: 52, required: true }), col('owner', 'Owner', 'text', { width: 24 }), col('due', 'Due', 'date', { width: 24 })], { group: 'Analysis', emptyRows: 3 }),
   ],
   build(ctx) {
     return [
       title('INCIDENT REPORT'),
-      kvRows('meta', [['Incident type', val(ctx, 'type')], ['Date and time', val(ctx, 'when')], ['Location', val(ctx, 'where')], ['Reported by', val(ctx, 'reportedBy')], ['Report date', val(ctx, 'reportDate')], ['People involved', val(ctx, 'involved')], ['Witnesses', val(ctx, 'witnesses')]]),
-      section('desc-h', '1. What happened'),
-      textOf(ctx, 'desc', 'description'),
-      section('inj-h', '2. Injuries or damage'),
-      textOf(ctx, 'inj', 'injuries'),
-      section('imm-h', '3. Immediate actions'),
-      listOr(ctx, 'imm', 'immediate'),
-      section('rc-h', '4. Root cause'),
-      textOf(ctx, 'rc', 'rootCause'),
-      section('ca-h', '5. Corrective actions'),
-      itemsTable(ctx, 'actions', 'actions', { numbered: true }),
+      form('meta', [
+        formGroup('', [
+          barRow('Incident details'),
+          [['Incident type', val(ctx, 'type')], ['Date and time', val(ctx, 'when')]],
+          [['Location', val(ctx, 'where')], ['Report date', val(ctx, 'reportDate')]],
+          [['People involved', val(ctx, 'involved')], ['Witnesses', val(ctx, 'witnesses')]],
+          barRow('Description'),
+          [bodyCell(ctx, 'What happened', 'description', 24, '')],
+          [bodyCell(ctx, 'Injuries or\ndamage', 'injuries', 14, '')],
+          [bodyCell(ctx, 'Immediate\nactions', 'immediate', 14)],
+          [bodyCell(ctx, 'Root cause', 'rootCause', 12, '')],
+        ]),
+      ]),
+      itemsTable(ctx, 'actions', 'actions'),
       ...(ctx.s('type').startsWith('Injury') || !ctx.has('type')
-        ? [note(ctx, 'osha', 'Record work-related injuries on the OSHA 300 log within 7 calendar days. Report a fatality to OSHA within 8 hours, and an in-patient hospitalization, amputation or loss of an eye within 24 hours.')]
+        ? [note(ctx, 'osha', 'OSHA: log within 7 days. Report a death within 8 hours; a hospitalization, amputation or eye loss within 24 hours.')]
         : []),
       signature(ctx, null, [
-        { title: 'REPORTED BY', lines: [['Name', 'reportedBy'], ['Date', 'reportDate']] },
-        { title: 'REVIEWED BY', lines: [['Name, Title', ''], ['Date', '']] },
+        { title: 'REPORTED BY', lines: [['Name', 'reportedBy'], ['Date', '']] },
+        { title: 'REVIEWED BY', lines: [['Name, title', ''], ['Date', '']] },
       ]),
     ];
   },

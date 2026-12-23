@@ -1,4 +1,5 @@
 import type { CustomStyleSpec, StyleType } from '@/types';
+import { fontFor, type LocalePack } from './locale';
 
 export type StyleArg = StyleType | CustomStyleSpec | null | undefined;
 
@@ -13,12 +14,12 @@ export interface DocStyle {
   accentColor: string;
   borderColor: string;
   headerBgColor: string;
-  /** 모양 변주. auto면 문서 모양(계약서, 거래 서류, 보고서)이 정한 기본을 쓴다 */
+  /** 기본 배치와 다른 부분만 */
   look?: Partial<Look>;
   /** 표의 선, 바탕, 칸 이름 모양. 없으면 위 색에서 만든다 */
   skin?: Partial<Skin>;
-  /** 새 배치(한국 양식)에서만 덮어쓰는 값 */
-  fx?: Partial<Omit<DocStyle, 'fx'>>;
+  /** 가운데 제목의 자간(em). 언어가 정한다 */
+  titleGap?: number;
 }
 
 /** 칸 이름이나 표 머리 한 종류의 모양. fill이 없으면 바탕을 칠하지 않는다 */
@@ -89,12 +90,12 @@ export function innerLine(hex: string): string {
 export interface Look {
   /** 제목 정렬 */
   titleAlign: 'left' | 'center';
-  /** 제목 선: 없음, 아래 가는 선, 아래 두 줄, 아래 굵은 막대, 위는 굵고 아래는 가는 두 선 */
-  titleRule: 'none' | 'line' | 'double' | 'bar' | 'frame';
-  /** 절 제목 표시: 없음, 왼쪽 막대, 옅은 띠, 밑줄 */
-  headingMark: 'none' | 'bar' | 'band' | 'underline';
-  /** 표 머리: 회색 칠, 진한 색 칠(흰 글씨), 선만 */
-  tableHead: 'fill' | 'dark' | 'line';
+  /** 제목 선: 없음, 아래 두 줄, 위는 굵고 아래는 가는 두 선 */
+  titleRule: 'none' | 'double' | 'frame';
+  /** 절 제목 표시: 없음, 왼쪽 막대 */
+  headingMark: 'none' | 'bar';
+  /** 표 머리: 칠하거나 선만 */
+  tableHead: 'fill' | 'line';
   /** 표 선: 모든 칸, 가로선만, 양옆만 트임 */
   grid: 'full' | 'open' | 'sides';
   /** 여백: 촘촘, 보통, 넉넉 */
@@ -103,22 +104,14 @@ export interface Look {
   labelAlign: 'left' | 'center';
 }
 
-type Layout = 'contract' | 'trade' | 'report' | 'form' | 'standard';
+const BASE_LOOK: Look = { titleAlign: 'center', titleRule: 'none', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' };
 
-const LAYOUT_LOOK: Record<Layout, Look> = {
-  contract: { titleAlign: 'center', titleRule: 'double', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' },
-  trade: { titleAlign: 'left', titleRule: 'bar', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'left' },
-  report: { titleAlign: 'left', titleRule: 'bar', headingMark: 'bar', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' },
-  form: { titleAlign: 'center', titleRule: 'none', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' },
-  standard: { titleAlign: 'center', titleRule: 'none', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' },
-};
+/** 기본 배치 위에 스타일의 변주를 얹는다 */
+export const lookOf = (s: DocStyle): Look => ({ ...BASE_LOOK, ...(s.look ?? {}) });
 
-/** 문서 모양의 기본 배치 위에 스타일의 변주를 얹는다 */
-export function lookOf(s: DocStyle, layout: Layout = 'standard'): Look {
-  return { ...LAYOUT_LOOK[layout], ...(s.look ?? {}) };
-}
-
+/** 스타일 네 가지. 나라와 상관없이 같고, 글꼴만 언어에 맞는 것으로 바뀐다(docStyle) */
 const PRESETS: Record<StyleType | 'default', DocStyle> = {
+  // 클래식: 색 없이, 가늘고 또렷한 선과 벌려 쓴 칸 이름. 굵은 글씨는 제목과 합계에만
   default: {
     font: '맑은 고딕',
     titlePt: 18,
@@ -128,85 +121,67 @@ const PRESETS: Record<StyleType | 'default', DocStyle> = {
     headingColor: '222222',
     accentColor: '4472C4',
     borderColor: '7F7F7F',
-    headerBgColor: 'EDEDED',
-    // 클래식: 색 없이, 가늘고 또렷한 선과 벌려 쓴 칸 이름. 굵은 글씨는 제목과 합계에만
-    fx: {
-      headerBgColor: 'F7F7F7',
-      skin: {
-        label: { bold: false, color: '111111', fill: 'F7F7F7' },
-        group: { bold: false, color: '111111', fill: 'F7F7F7' },
-        head: { bold: false, color: '111111', fill: 'F7F7F7' },
-        total: { bold: false, color: '111111', fill: 'F7F7F7' },
-        bar: '9B9B9B',
-        outer: { color: '333333', sz: 8 },
-        inner: { color: '8A8A8A', sz: 4 },
-        fit: 'spread',
-      },
+    headerBgColor: 'F7F7F7',
+    skin: {
+      label: { bold: false, color: '111111', fill: 'F7F7F7' },
+      group: { bold: false, color: '111111', fill: 'F7F7F7' },
+      head: { bold: false, color: '111111', fill: 'F7F7F7' },
+      total: { bold: false, color: '111111', fill: 'F7F7F7' },
+      bar: '9B9B9B',
+      outer: { color: '333333', sz: 8 },
+      inner: { color: '8A8A8A', sz: 4 },
+      fit: 'spread',
     },
   },
+  // 대기업: 남색 표 머리에 흰 글씨, 제목 위아래 남색 선, 촘촘한 칸
   corporate: {
     font: '맑은 고딕',
     titlePt: 18,
     headingPt: 12,
     bodyPt: 10,
-    // 남색은 제목과 머리 칸 글씨에만, 선은 옅은 회청색
-    titleColor: '1F2A44',
-    headingColor: '1F2A44',
+    titleColor: '1F3864',
+    headingColor: '1F3864',
     accentColor: '1F2A44',
     borderColor: 'A9B2C0',
-    headerBgColor: 'EDF0F4',
-    // 대기업: 옅은 띠 절 제목, 촘촘한 칸, 왼쪽 정렬 라벨
-    look: { headingMark: 'band', tableHead: 'fill', density: 'compact', labelAlign: 'left' },
-    // 새 배치: 남색 표 머리에 흰 글씨, 제목 위아래 남색 선
-    fx: {
-      titleColor: '1F3864',
-      headingColor: '1F3864',
-      headerBgColor: 'EAEEF5',
-      look: { titleAlign: 'center', titleRule: 'frame', headingMark: 'bar', tableHead: 'fill', density: 'compact', labelAlign: 'center' },
-      skin: {
-        label: { bold: true, color: '1F3864', fill: 'EAEEF5' },
-        group: { bold: true, color: '1F3864', fill: 'D5DDEA' },
-        head: { bold: true, color: 'FFFFFF', fill: '1F3864' },
-        total: { bold: true, color: 'FFFFFF', fill: '1F3864' },
-        bar: '6C86B3',
-        outer: { color: '1F3864', sz: 10 },
-        inner: { color: 'A9B5C9', sz: 4 },
-        fit: 'none',
-      },
+    headerBgColor: 'EAEEF5',
+    look: { titleRule: 'frame', headingMark: 'bar', density: 'compact' },
+    skin: {
+      label: { bold: true, color: '1F3864', fill: 'EAEEF5' },
+      group: { bold: true, color: '1F3864', fill: 'D5DDEA' },
+      head: { bold: true, color: 'FFFFFF', fill: '1F3864' },
+      total: { bold: true, color: 'FFFFFF', fill: '1F3864' },
+      bar: '6C86B3',
+      outer: { color: '1F3864', sz: 10 },
+      inner: { color: 'A9B5C9', sz: 4 },
+      fit: 'none',
     },
   },
+  // 스타트업: 왼쪽 큰 제목, 바탕과 굵은 선 없이 회색 칸 이름과 표 머리 아래 한 줄로만 구분
   'global-startup': {
     font: '맑은 고딕',
     titlePt: 20,
-    headingPt: 12.5,
+    headingPt: 13,
     bodyPt: 10,
-    // 색은 거의 쓰지 않고 여백과 가는 가로선으로만 구분한다
     titleColor: '1A1A1A',
     headingColor: '2B2B2B',
     accentColor: '3D5A80',
     borderColor: 'D5D8DD',
     headerBgColor: 'F5F6F7',
-    // 스타트업: 왼쪽 큰 제목, 가로선만 있는 표, 넉넉한 여백
-    look: { titleAlign: 'left', titleRule: 'none', headingMark: 'underline', tableHead: 'line', grid: 'open', density: 'airy', labelAlign: 'left' },
-    // 새 배치: 바탕과 굵은 선 없이, 회색 칸 이름과 표 머리 아래 한 줄로만 구분
-    fx: {
-      headingPt: 13,
-      headerBgColor: 'F5F6F7',
-      look: { titleAlign: 'left', titleRule: 'none', headingMark: 'none', tableHead: 'line', grid: 'open', density: 'airy', labelAlign: 'left' },
-      skin: {
-        label: { bold: false, color: '737A85', fill: null },
-        group: { bold: true, color: '1A1A1A', fill: null },
-        head: { bold: false, color: '737A85', fill: null },
-        headAlign: 'col',
-        headRule: { color: '1A1A1A', sz: 8 },
-        total: { bold: false, color: '737A85', fill: null },
-        bar: '3D5A80',
-        outer: { color: 'B4B9C1', sz: 4 },
-        inner: { color: 'E1E4E8', sz: 4 },
-        fit: 'none',
-      },
+    look: { titleAlign: 'left', tableHead: 'line', grid: 'open', density: 'airy', labelAlign: 'left' },
+    skin: {
+      label: { bold: false, color: '737A85', fill: null },
+      group: { bold: true, color: '1A1A1A', fill: null },
+      head: { bold: false, color: '737A85', fill: null },
+      headAlign: 'col',
+      headRule: { color: '1A1A1A', sz: 8 },
+      total: { bold: false, color: '737A85', fill: null },
+      bar: '3D5A80',
+      outer: { color: 'B4B9C1', sz: 4 },
+      inner: { color: 'E1E4E8', sz: 4 },
+      fit: 'none',
     },
   },
+  // 공공기관: 바탕, 제목 아래 두 줄, 양옆이 트이고 위아래만 굵은 표
   government: {
     font: '바탕',
     titlePt: 18,
@@ -216,22 +191,13 @@ const PRESETS: Record<StyleType | 'default', DocStyle> = {
     headingColor: '000000',
     accentColor: '000000',
     borderColor: '333333',
-    headerBgColor: 'F2F2F2',
-    // 공공기관: 가운데 제목과 두 줄 밑줄, 장식 없는 절 제목, 가운데 라벨
-    look: { titleAlign: 'center', titleRule: 'double', headingMark: 'none', tableHead: 'fill', grid: 'full', density: 'normal', labelAlign: 'center' },
-    // 새 배치: 양옆이 트이고 위아래만 굵은 표
-    fx: {
-      headerBgColor: 'EFEFEF',
-      look: { titleAlign: 'center', titleRule: 'double', headingMark: 'none', tableHead: 'fill', grid: 'sides', density: 'normal', labelAlign: 'center' },
-      skin: { bar: '8C8C8C', outer: { color: '111111', sz: 14 }, inner: { color: '7D7D7D', sz: 4 } },
-    },
+    headerBgColor: 'EFEFEF',
+    look: { titleRule: 'double', grid: 'sides' },
+    skin: { bar: '8C8C8C', outer: { color: '111111', sz: 14 }, inner: { color: '7D7D7D', sz: 4 } },
   },
 };
 
 const hex = (c: string) => c.replace('#', '').toUpperCase().padStart(6, '0').slice(0, 6);
-
-/** 새 배치에서 쓰는 스타일 */
-export const fxStyle = (s: DocStyle, on: boolean): DocStyle => (on && s.fx ? { ...s, ...s.fx } : s);
 
 export function resolveStyle(arg: StyleArg): DocStyle {
   if (!arg) return PRESETS.default;
@@ -247,4 +213,10 @@ export function resolveStyle(arg: StyleArg): DocStyle {
     borderColor: hex(arg.borderColor),
     headerBgColor: hex(arg.headerBgColor),
   };
+}
+
+/** 문서 언어에 맞춘 스타일: 글꼴과 제목 자간만 바뀐다 */
+export function docStyle(arg: StyleArg, L: LocalePack): DocStyle {
+  const s = resolveStyle(arg);
+  return { ...s, font: fontFor(s.font, L), titleGap: L.titleGap };
 }
