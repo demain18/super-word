@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { COMPANY_INFO, isFilled } from '@/lib/company-info';
 import { MESSAGES, type Lang } from '@/i18n/messages';
+import CookieSettingsLink from '@/components/CookieSettingsLink';
 
 /**
  * 사업자정보 + 정책 링크 푸터.
@@ -67,6 +68,7 @@ export default function SiteFooter({ lang }: { lang: Lang }) {
           <Link href="/legal-notice" style={linkStyle}>{t.legalNotice}</Link>
           <Link href="/privacy" style={linkStyle}>{t.privacy}</Link>
           <Link href="/refund" style={linkStyle}>{t.refund}</Link>
+          <CookieSettingsLink label={MESSAGES[lang].cookie.settings} style={linkStyle} />
         </div>
 
         <div style={{ fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>{lang === 'ko' ? `${name}(${COMPANY_INFO.nameEn})` : name}</div>

@@ -32,13 +32,16 @@ export function parseRegion(raw: string | undefined | null): Jurisdiction | null
   return { country: 'US', state: valid ? st : DEFAULT_JURISDICTION.state };
 }
 
-/** Accept-Language에서 지원 언어 하나 고르기 */
+/**
+ * Accept-Language에서 지원 언어 하나 고르기. 지원하지 않는 언어만 있으면 영어로 보여 준다.
+ * 언어를 알리지 않는 요청(검색 로봇)은 한국어.
+ */
 export function langFromAccept(header: string | null | undefined): Lang {
   for (const part of (header ?? '').split(',')) {
     const code = part.trim().slice(0, 2).toLowerCase();
     if (isLang(code)) return code;
   }
-  return 'ko';
+  return /[a-z]{2}/i.test(header ?? '') ? 'en' : 'ko';
 }
 
 export function resolvePrefs(langCookie: string | undefined, regionCookie: string | undefined, accept: string | null | undefined): Prefs {

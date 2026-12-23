@@ -3,6 +3,7 @@ import { formatBizNo, formatDecimal, formatNumber, formatPhone, parseNumber } fr
 import { localePack, type LocalePack } from './locale';
 import { applyCustom } from './custom';
 import { brandOf, layoutOf } from './company';
+import { markSide } from './sides';
 
 /** 필드 하나의 표시용 문자열(형식화 포함). 비어 있으면 '' */
 export function displayValue(field: FieldDef | undefined, raw: unknown, L: LocalePack = localePack('ko')): string {
@@ -93,7 +94,7 @@ export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
 export function buildDoc(tpl: TemplateDef, values: Values): DocModel {
   const filled = withDefaults(tpl, values);
   const ctx = makeCtx(tpl, filled);
-  const blocks = applyCustom(tpl.build(ctx), filled);
+  const blocks = markSide(tpl, filled, applyCustom(tpl.build(ctx), filled));
   return { templateId: tpl.id, title: tpl.name, locale: tpl.locale ?? 'ko', layout: layoutOf(tpl, blocks), brand: brandOf(values), blocks };
 }
 

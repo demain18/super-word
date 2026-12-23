@@ -7,6 +7,7 @@ import styled from '@emotion/styled';
 import { theme } from '@/styles/theme';
 import Icon from '@/components/ui/Icon';
 import DoneModal, { type DoneState } from '@/components/DoneModal';
+import { track } from '@/lib/analytics';
 import { useI18n } from '@/i18n/I18nProvider';
 import type { Messages } from '@/i18n/messages';
 import Navbar from '@/components/layout/Navbar';
@@ -514,6 +515,7 @@ export default function PointClient({
         setError(t.point.delayed);
       } else {
         setDone({ charged: { added: pkg.credits, total } });
+        track('credits_purchase', { credits: pkg.credits });
       }
       await refresh();
     } catch (e) {

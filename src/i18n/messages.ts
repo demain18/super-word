@@ -19,6 +19,7 @@ const ko = {
     description: '직장인을 위한 AI 문서 양식 자동 생성 서비스. 근로계약서, 재직증명서, 급여명세서부터 견적서, 거래명세서, 내용증명까지 몇 번의 클릭으로 완성하세요.',
   },
   common: { close: '닫기', ok: '확인', send: '보내기' },
+  cookie: { title: '쿠키 선택', body: '방문 통계를 보려고 쿠키를 씁니다. 거부해도 모든 기능을 쓸 수 있어요.', more: '자세히', allow: '허용', deny: '거부', settings: '쿠키 설정' },
   /** 금액(원화) */
   won: (n: number) => `${num('ko')(n)}원`,
   /** 화면 언어의 통화로 표시한 판매가 */
@@ -219,6 +220,9 @@ const ko = {
     resetNo: '취소',
     link: '회사 정보',
     linkSet: (name: string) => `회사 정보: ${name}`,
+    sideAsk: '우리 회사는 어느 쪽인가요?',
+    sideHint: '고른 쪽 칸에 회사 정보가 들어가고, 그쪽 서명란에 직인을 찍어요.',
+    sideNone: '당사자 아님',
   },
   detail: {
     versionsLabel: '저장된 버전',
@@ -425,6 +429,7 @@ const en: Messages = {
     description: 'Fill in ready-made business templates, from invoices and bills of sale to resignation letters and powers of attorney, and download them as Word files.',
   },
   common: { close: 'Close', ok: 'OK', send: 'Send' },
+  cookie: { title: 'Cookie choice', body: 'We use cookies to measure visits. Everything works if you decline.', more: 'Learn more', allow: 'Allow', deny: 'Decline', settings: 'Cookie settings' },
   won: (n) => `₩${num('en')(n)}`,
   price: (n) => `$${n.toFixed(2)}`,
   credits: (n) => (n === 1 ? '1 credit' : `${num('en')(n)} credits`),
@@ -622,6 +627,9 @@ const en: Messages = {
     resetNo: 'Cancel',
     link: 'Company profile',
     linkSet: (name) => `Company: ${name}`,
+    sideAsk: 'Which side is your company?',
+    sideHint: 'Your company info fills that side, and your seal goes on its signature line.',
+    sideNone: 'Neither',
   },
   detail: {
     versionsLabel: 'Saved versions',
@@ -826,6 +834,7 @@ const ja: Messages = {
     description: '請求書、見積書、領収書、委任状、給与明細書まで。用意された書式に入力して、Wordファイルでダウンロードできます。',
   },
   common: { close: '閉じる', ok: 'OK', send: '送信' },
+  cookie: { title: 'Cookieの選択', body: 'アクセス状況の計測にCookieを使います。拒否してもすべての機能を使えます。', more: '詳しく', allow: '許可', deny: '拒否', settings: 'Cookie設定' },
   won: (n) => `₩${num('ja')(n)}`,
   price: (n) => `¥${num('ja')(n)}`,
   credits: (n) => `${num('ja')(n)}枚`,
@@ -1023,6 +1032,9 @@ const ja: Messages = {
     resetNo: 'キャンセル',
     link: '会社情報',
     linkSet: (name) => `会社情報: ${name}`,
+    sideAsk: '自社はどちらですか？',
+    sideHint: '選んだ側に会社情報が入り、その署名欄に社印を押します。',
+    sideNone: '当事者ではない',
   },
   detail: {
     versionsLabel: '保存した版',

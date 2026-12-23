@@ -215,7 +215,7 @@ export const proposal: TemplateDef = {
         '추진 일정은 착수일과 고객사 자료 제공 시점에 따라 조정될 수 있다.',
         '세부 조건은 계약 체결 시 계약서로 확정한다.',
       ]),
-      signature(ctx, 'date', [{ title: '제안사', lines: [['상호', 'proposer'], ['대표자', 'proposerCeo']] }]),
+      signature(ctx, 'date', [{ title: '제안사', self: true, lines: [['상호', 'proposer'], ['대표자', 'proposerCeo']] }]),
     ];
   },
 };

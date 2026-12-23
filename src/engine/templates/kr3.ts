@@ -50,6 +50,9 @@ const spanOf = (v: Values, a: string, b: string) => daysBetween(trim(v[a]), trim
 
 const balanceOf = (v: Values) => numOf(v, 'deposit') - numOf(v, 'downPay') - numOf(v, 'midPay');
 
+/** 회사는 생년월일 대신 사업자등록번호를 적으므로 칸 이름을 값에 맞춘다 */
+const idLabel = (raw: unknown) => (/^\d{3}-?\d{2}-?\d{5}$/.test(String(raw ?? '').trim()) ? '등록번호' : '생년월일');
+
 export const leaseContract: TemplateDef = {
   id: 'lease-contract',
   name: '부동산 임대차계약서',
@@ -196,8 +199,8 @@ export const leaseContract: TemplateDef = {
       ),
       para(ctx, 'copies', `이 계약의 성립을 증명하기 위하여 계약서를 ${ctx.has('agency') ? 3 : 2}부 작성하고, 서명 또는 날인한 후 각 1부씩 보관한다.`),
       signature(ctx, 'signDate', [
-        { title: '임대인', lines: [['성명', 'lessor'], ['생년월일', 'lessorId'], ['주소', 'lessorAddr'], ['연락처', 'lessorTel']] },
-        { title: '임차인', lines: [['성명', 'lessee'], ['생년월일', 'lesseeId'], ['주소', 'lesseeAddr'], ['연락처', 'lesseeTel']] },
+        { title: '임대인', lines: [['성명', 'lessor'], [idLabel(ctx.values.lessorId), 'lessorId'], ['주소', 'lessorAddr'], ['연락처', 'lessorTel']] },
+        { title: '임차인', lines: [['성명', 'lessee'], [idLabel(ctx.values.lesseeId), 'lesseeId'], ['주소', 'lesseeAddr'], ['연락처', 'lesseeTel']] },
         ...when(ctx.has('agency'), { title: '개업\n공인중개사', lines: [['성명', 'agent'], ['등록번호', 'agencyNo'], ['사무소', 'agency'], ['소재지', 'agencyAddr']] as Array<[string, string]> }),
       ]),
     ];
@@ -297,7 +300,7 @@ export const loanNote: TemplateDef = {
     const sum = (k: 'principal' | 'interest') => plan.reduce((a, r) => a + r[k], 0);
     const surety = ctx.has('surety');
     // 갚는 쪽의 인적 사항은 서명란에 적고, 표에는 빌린 조건만 둔다
-    const sign = (id: string, first: string): Array<[string, string]> => [[first, id], ['생년월일', `${id}Id`], ['주소', `${id}Addr`], ['연락처', `${id}Tel`]];
+    const sign = (id: string, first: string): Array<[string, string]> => [[first, id], [idLabel(v[`${id}Id`]), `${id}Id`], ['주소', `${id}Addr`], ['연락처', `${id}Tel`]];
     const terms = [
       rate > 0
         ? split
@@ -320,7 +323,7 @@ export const loanNote: TemplateDef = {
           ...when(ctx.has('purpose'), [['용도', val(ctx, 'purpose')] as Pair]),
           [['상환 계좌', val(ctx, 'account')]],
           [['채권자', val(ctx, 'creditor', '성명')], ...when(ctx.has('creditorTel'), ['연락처', val(ctx, 'creditorTel')] as Pair)],
-          ...when(ctx.has('creditorId'), [['생년월일', val(ctx, 'creditorId')] as Pair]),
+          ...when(ctx.has('creditorId'), [[idLabel(v.creditorId), val(ctx, 'creditorId')] as Pair]),
           ...when(ctx.has('creditorAddr'), [['주소', val(ctx, 'creditorAddr')] as Pair]),
         ]),
       ]),

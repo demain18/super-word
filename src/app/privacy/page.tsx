@@ -1,6 +1,7 @@
 import BackButton from '@/components/common/BackButton';
 import DocPage from '@/components/layout/DocPage';
 import { COMPANY_INFO, isFilled } from '@/lib/company-info';
+import { GA_ID } from '@/lib/analytics';
 
 export const metadata = {
   title: '개인정보처리방침 | Super Word',
@@ -27,6 +28,19 @@ const TRANSFERS = [
     purpose: '로그인 인증, AI 답변 생성, 웹 글꼴 제공',
     keep: 'AI 요청과 답변은 55일, 그 밖의 정보는 Google 개인정보처리방침에 따름',
   },
+  // 측정 ID를 넣어 방문 통계를 켰을 때만 고지한다
+  ...(GA_ID
+    ? [
+        {
+          to: 'Google LLC (Google Analytics)',
+          contact: 'https://support.google.com/policies/contact/general_privacy_form',
+          country: '미국과 Google이 시설을 둔 국가',
+          items: '쿠키 식별자, 본 화면과 이용 단계, 고른 양식의 종류, 기기와 브라우저 정보, 대략적인 지역',
+          purpose: '방문 통계와 서비스 개선(쿠키를 허용한 경우에만)',
+          keep: '이용자 단위 기록은 2개월, 쿠키는 최대 2년',
+        },
+      ]
+    : []),
   {
     to: 'Paddle.com Market Limited',
     contact: 'privacy@paddle.com',
@@ -39,7 +53,7 @@ const TRANSFERS = [
 
 export default function PrivacyPage() {
   return (
-    <DocPage lang="ko" title="개인정보처리방침" date="시행일: 2026년 12월 23일" top={<BackButton />}>
+    <DocPage lang="ko" title="개인정보처리방침" date="시행일: 2026년 12월 24일" top={<BackButton />}>
         <section style={section}>
           <p>
             {COMPANY_INFO.name}(이하 &ldquo;회사&rdquo;)는 {COMPANY_INFO.serviceName}(이하 &ldquo;서비스&rdquo;) 이용자의
@@ -149,14 +163,38 @@ export default function PrivacyPage() {
             </div>
           ))}
           <p style={{ marginTop: 14 }}>
-            국외 이전을 원하지 않으면 해당 기능을 쓰지 않거나 9항의 문의처로 거부 의사를 알려 주시면 됩니다. AI 이전을
+            국외 이전을 원하지 않으면 해당 기능을 쓰지 않거나 10항의 문의처로 거부 의사를 알려 주시면 됩니다. AI 이전을
             거부하면 AI 기능만, Paddle 이전을 거부하면 결제만 이용할 수 없습니다. Railway는 서비스 운영과 문서 보관에
             꼭 필요해, 거부하면 서비스를 이용할 수 없습니다.
           </p>
         </section>
 
+        <section style={section} id="cookies">
+          <h2 style={h2}>7. 쿠키와 방문 통계</h2>
+          <p><strong>꼭 필요한 쿠키</strong>는 동의 없이 사용합니다. 막으면 로그인이나 설정 저장이 되지 않을 수 있습니다.</p>
+          <ul style={{ paddingLeft: 18, marginTop: 6 }}>
+            <li>로그인 상태 유지</li>
+            <li>고른 언어와 문서 기준 국가(sw_lang, sw_region): 1년</li>
+            <li>쿠키 선택 기록(sw_consent): 180일</li>
+            <li>결제 창을 열면 Paddle이 결제에 필요한 쿠키를 사용할 수 있습니다.</li>
+          </ul>
+          {GA_ID ? (
+            <>
+              <p style={{ marginTop: 14 }}>
+                <strong>방문 통계 쿠키(Google Analytics)</strong>는 허용한 경우에만 사용합니다. 어떤 화면을 보고 어느
+                단계까지 이용했는지를 집계하며, 문서에 적은 내용과 검색어, 이름, 이메일은 보내지 않습니다.
+              </p>
+              <p style={{ marginTop: 6 }}>
+                거부해도 모든 기능을 쓸 수 있고, 화면 아래 &lsquo;쿠키 설정&rsquo;에서 언제든 선택을 바꿀 수 있습니다.
+              </p>
+            </>
+          ) : (
+            <p style={{ marginTop: 14 }}>방문 통계나 광고를 위한 쿠키는 사용하지 않습니다.</p>
+          )}
+        </section>
+
         <section style={section}>
-          <h2 style={h2}>7. 정보주체의 권리와 행사 방법</h2>
+          <h2 style={h2}>8. 정보주체의 권리와 행사 방법</h2>
           <p>
             이용자는 언제든지 본인의 개인정보에 대한 열람·정정·삭제·처리정지를 요청할 수 있으며, 회원 탈퇴를
             통해 개인정보 수집·이용 동의를 철회할 수 있습니다. 요청은 아래 문의처로 접수해 주시면 지체 없이
@@ -165,7 +203,7 @@ export default function PrivacyPage() {
         </section>
 
         <section style={section}>
-          <h2 style={h2}>8. 개인정보의 파기</h2>
+          <h2 style={h2}>9. 개인정보의 파기</h2>
           <p>
             개인정보는 보유기간이 경과하거나 처리 목적이 달성되면 지체 없이 파기합니다. 전자적 파일은 복구가
             불가능한 방법으로 영구 삭제하며, 출력물 등은 분쇄 또는 소각합니다.
@@ -173,7 +211,7 @@ export default function PrivacyPage() {
         </section>
 
         <section style={section}>
-          <h2 style={h2}>9. 개인정보 보호책임자</h2>
+          <h2 style={h2}>10. 개인정보 보호책임자</h2>
           <ul style={{ paddingLeft: 18 }}>
             <li>성명: {COMPANY_INFO.ceo}</li>
             <li>상호: {COMPANY_INFO.name}</li>

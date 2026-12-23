@@ -21,7 +21,9 @@ describe('결재란 칸 이름 덮어쓰기', () => {
 import { renderHtml } from '../render-html';
 import { validateDoc } from '../validate';
 import { SAMPLE_VALUES } from '../samples';
-import { applyCompany, companyFieldMap, removeCompany, BRAND_KEY } from '../company';
+import { applyCompany, BRAND_KEY, chooseSide, companyFieldMap, removeCompany } from '../company';
+import { sidesOf } from '../sides';
+import type { Values } from '../types';
 
 const html = (id: string, v: Record<string, unknown>) => renderHtml(buildDoc(getTemplate(id)!, v as never));
 
@@ -96,6 +98,39 @@ describe('워드 파일', () => {
       const buf = await renderDocxBuffer(buildDoc(tpl, v), { style });
       expect(buf.length).toBeGreaterThan(5000);
     }
+  });
+});
+
+describe('양쪽이 서명하는 문서의 우리 회사 쪽', () => {
+  const co = { name: '새벽솔루션', ceo: '박서준', bizNo: '', addr: '서울', tel: '', email: '', seal: 'data:image/png;base64,iVBORw0KGgo=' };
+  const IDS = ['nda', 'service-contract', 'settlement-agreement', 'lease-contract', 'loan-note', 'us-nda', 'us-contractor-agreement', 'us-bill-of-sale', 'us-promissory-note', 'us-service-agreement', 'jp-outsourcing-contract', 'jp-loan-note', 'jp-lease-agreement'];
+  const stamps = (id: string, v: Values) => (renderHtml(buildDoc(getTemplate(id)!, v)).match(/class="stamp"/g) ?? []).length;
+
+  it.each(IDS)('%s: 고른 쪽에만 회사 이름과 직인이 들어간다', (id) => {
+    const tpl = getTemplate(id)!;
+    const sides = sidesOf(tpl);
+    expect(sides).toHaveLength(2);
+    sides.forEach((s, i) => {
+      const other = sides[1 - i].map.name;
+      expect(tpl.fields.map((f) => f.id)).toContain(s.map.name);
+      const v = chooseSide(tpl, {}, String(i), co);
+      expect(v[s.map.name]).toBe('새벽솔루션');
+      expect(v[other]).toBeUndefined();
+      // 돈을 빌려준 쪽이 서명하지 않는 차용증에는 도장도 없다
+      expect(stamps(id, v)).toBe(/loan-note$/.test(id) && i === 0 ? 0 : 1);
+      // 쪽을 바꾸면 먼저 넣은 이름은 빠진다
+      const w = chooseSide(tpl, v, String(1 - i), co);
+      expect(w[s.map.name]).toBeUndefined();
+      expect(w[other]).toBe('새벽솔루션');
+    });
+    expect(stamps(id, chooseSide(tpl, {}, 'none', co))).toBe(0);
+  });
+
+  it('고르지 않으면 어느 쪽에도 찍지 않는다', () => {
+    const v = applyCompany(getTemplate('lease-contract')!, {}, co);
+    expect(v.lessor).toBeUndefined();
+    expect(v.lessee).toBeUndefined();
+    expect(stamps('lease-contract', v)).toBe(0);
   });
 });
 

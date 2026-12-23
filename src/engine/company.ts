@@ -1,4 +1,5 @@
 import type { Block, DocBrand, DocLayout, TemplateDef, Values } from './types';
+import { NO_SIDE, SIDE_KEY, sideAt, sidesOf } from './sides';
 
 /**
  * 회사 정보(한 번 저장해 두면 모든 문서에 들어가는 우리 회사 정보)와 문서 모양 고르기.
@@ -29,9 +30,12 @@ const IMG = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/;
 export const MAX_IMAGE_CHARS = 200_000;
 export const okImage = (s: unknown): s is string => typeof s === 'string' && s.length <= MAX_IMAGE_CHARS && IMG.test(s);
 
-/** 우리 회사 쪽 칸을 찾는다: 명시한 칸 → 고용주 → 공급자 → 발주자 → 위임인 → 제안사 → 회사 */
-export function companyFieldMap(tpl: TemplateDef): Partial<Record<CompanyKey, string>> {
+/** 우리 회사 쪽 칸을 찾는다: 고른 쪽(양쪽이 서명하는 문서) → 명시한 칸 → 고용주 → 공급자 → 발주자 → 위임인 → 제안사 → 회사 */
+export function companyFieldMap(tpl: TemplateDef, values: Values = {}): Partial<Record<CompanyKey, string>> {
   const has = new Set(tpl.fields.map((f) => f.id));
+  const at = sideAt(tpl, values);
+  if (at === NO_SIDE) return {};
+  if (at !== undefined) return Object.fromEntries(Object.entries(sidesOf(tpl)[at].map).filter(([, id]) => id && has.has(id)));
   if (tpl.company) return Object.fromEntries(Object.entries(tpl.company).filter(([, id]) => id && has.has(id)));
   const prefixes: Array<[string, string]> = [
     ['employer', 'employer'],
@@ -64,7 +68,7 @@ export function companyFieldMap(tpl: TemplateDef): Partial<Record<CompanyKey, st
 export function applyCompany(tpl: TemplateDef, values: Values, co: CompanyProfile | null, overwrite = false): Values {
   if (!co) return values;
   const out: Values = { ...values };
-  for (const [key, field] of Object.entries(companyFieldMap(tpl)) as Array<[CompanyKey, string]>) {
+  for (const [key, field] of Object.entries(companyFieldMap(tpl, values)) as Array<[CompanyKey, string]>) {
     const v = String(co[key] ?? '').trim();
     if (!v) continue;
     if (overwrite || !String(out[field] ?? '').trim()) out[field] = v;
@@ -81,11 +85,16 @@ export function removeCompany(tpl: TemplateDef, values: Values, co: CompanyProfi
   const out: Values = { ...values };
   delete out[BRAND_KEY];
   if (!co) return out;
-  for (const [key, field] of Object.entries(companyFieldMap(tpl)) as Array<[CompanyKey, string]>) {
+  for (const [key, field] of Object.entries(companyFieldMap(tpl, values)) as Array<[CompanyKey, string]>) {
     const v = String(co[key] ?? '').trim();
     if (v && String(out[field] ?? '').trim() === v) delete out[field];
   }
   return out;
+}
+
+/** 우리 회사 쪽을 바꾼다: 전에 고른 쪽에 넣었던 회사 정보를 빼고 새로 고른 쪽의 빈 칸에 넣는다 */
+export function chooseSide(tpl: TemplateDef, values: Values, side: string, co: CompanyProfile | null): Values {
+  return applyCompany(tpl, { ...removeCompany(tpl, values, co), [SIDE_KEY]: side }, co);
 }
 
 export function brandOf(values: Values): DocBrand | undefined {

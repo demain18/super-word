@@ -45,9 +45,12 @@ import { SAMPLE_VALUES } from '@/engine/samples';
 import type { CategoryId, ItemRow, Values } from '@/engine/types';
 import { REGION_KEY, type Jurisdiction } from '@/engine/regions';
 import { EXTRA_KEY, OVERRIDE_KEY, extrasOf, overridesOf } from '@/engine/custom';
-import { applyCompany, removeCompany, type CompanyProfile } from '@/engine/company';
+import { applyCompany, chooseSide, removeCompany, type CompanyProfile } from '@/engine/company';
+import { SIDE_KEY, sideAt, sidesOf } from '@/engine/sides';
+import SidePicker from '@/components/detail/SidePicker';
 import CompanyDialog, { loadCompany } from '@/components/CompanyDialog';
 import { useI18n } from '@/i18n/I18nProvider';
+import { pageView, track } from '@/lib/analytics';
 import type { Messages } from '@/i18n/messages';
 import { countryOf } from '@/engine/templates';
 
@@ -107,6 +110,9 @@ const Meta = styled.div`
   align-items: center;
   gap: 4px;
 `;
+
+/** 예시를 넣거나 비워도 우리 회사가 어느 쪽인지는 남긴다 */
+const keepSide = (v: Values): Values => (v[SIDE_KEY] ? { [SIDE_KEY]: v[SIDE_KEY] } : {});
 
 const FormActions = styled.div`
   display: flex;
@@ -391,6 +397,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     setChat({ tplId: templateId, msgs: [], undo: null });
     setAiMarks(null);
     window.scrollTo({ top: 0 });
+    track('template_open', { template: templateId });
   }, [withRegion, resetConsent]);
 
   /** 다른 나라 양식을 고르면 그 나라로 바꾸고 바로 연다 */
@@ -817,6 +824,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     else window.history.pushState(null, '', url);
   }, [desiredSearch, navReady]);
 
+  // 방문 통계에는 양식과 단계만 알린다(검색어, 문서 번호는 뺀다)
+  const viewForm = engine?.templateId;
+  useEffect(() => {
+    const st = state.currentStep;
+    pageView(st === 1 ? '/' : `/?${viewForm ? `form=${viewForm}&` : ''}step=${STEP_PARAM[st as 2 | 3]}`);
+  }, [state.currentStep, viewForm]);
+
   // 뒤로/앞으로 가기: 주소를 읽어 화면을 맞춘다. 같은 문서면 입력값은 그대로 둔다
   const stateRef = useRef(state);
   useEffect(() => {
@@ -1051,6 +1065,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         }
         if (!res.ok) throw new Error(data.error || t.detail.downloadFailed);
         triggerBlobDownload(data.signedUrl, data.filename);
+        track('document_download', { template: engineRef.current?.templateId ?? 'custom', consumed: !!data.consumed });
         // 받은 버전은 고정. 이후 고치면 다음 버전에 저장된다
         setEngine((prev) => (prev ? { ...prev, versions: prev.versions.map((v) => (v.reportId === reportId ? { ...v, locked: true } : v)) } : prev));
         const remaining = typeof data.creditsRemaining === 'number' ? data.creditsRemaining : null;
@@ -1273,7 +1288,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                     <TextLink
                       type="button"
                       onClick={() => {
-                        setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, { ...SAMPLE_VALUES[tpl.id] }) } : prev));
+                        setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, { ...SAMPLE_VALUES[tpl.id], ...keepSide(prev.values) }) } : prev));
                         setTouched(new Set(Object.keys(SAMPLE_VALUES[tpl.id])));
                       }}
                     >
@@ -1286,7 +1301,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                   <TextLink
                     type="button"
                     onClick={() => {
-                      setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, {}) } : prev));
+                      setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, keepSide(prev.values)) } : prev));
                       setTouched(new Set());
                       setShowAllIssues(false);
                     }}
@@ -1294,6 +1309,13 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                     {t.detail.clear}
                   </TextLink>
                 </FormActions>
+                {company && sidesOf(tpl).length > 0 && (
+                  <SidePicker
+                    sides={sidesOf(tpl)}
+                    value={sideAt(tpl, engine.values)}
+                    onChange={(v) => setEngine((prev) => (prev ? { ...prev, values: chooseSide(tpl, prev.values, v, companyRef.current) } : prev))}
+                  />
+                )}
                 <FieldForm tpl={tpl} values={engine.values} issues={visibleIssues} onChange={setValue} onFocusField={focusByUser} />
               </>
             )}
@@ -1449,6 +1471,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             setPurchaseDialog({ open: false });
             setCredits(total);
             setDone({ charged: { added, total } });
+            track('credits_purchase', { credits: added });
             // 충전 완료를 잠깐 보여 준 뒤 이어서 1장 차감하고 받는다
             if (pendingReport) setTimeout(() => void requestDownload(pendingReport), 1500);
           }}

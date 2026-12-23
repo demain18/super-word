@@ -9,6 +9,7 @@ import Icon from '@/components/ui/Icon';
 import { Breadcrumb, Divider, TextLink } from '@/components/ui/amz';
 import { TextArea } from '@/components/ui/form';
 import DocSheet from '@/components/doc/DocSheet';
+import CookieSettingsLink from '@/components/CookieSettingsLink';
 import { STICKY_TOP } from '@/components/layout/WorkBar';
 import Intro from './Intro';
 import TemplateRequest from './TemplateRequest';
@@ -677,6 +678,7 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
             <a href="/legal-notice">{t.nav.legalNotice}</a>
             <a href="/privacy">{t.nav.privacy}</a>
             <a href="/refund">{t.nav.refund}</a>
+            <CookieSettingsLink label={t.cookie.settings} />
             <span>© 2026 SuperWord</span>
           </Legal>
         </Side>
