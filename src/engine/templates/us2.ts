@@ -286,6 +286,8 @@ export const usOfferLetter: TemplateDef = {
       ),
       para(ctx, 'close', 'This letter is the complete offer and supersedes any prior discussions. To accept, please sign and return it by {{respondBy|the reply date}}. We are excited to have you on the team.\n\nSincerely,'),
       { ...signature(ctx, null, [{ title: '', self: true, lines: [['', 'signer'], ['', 'company']] }]), gaps: [0, 1] } as Block,
+      // 수락 문장이 서명과 함께 넘어가서 둘째 쪽에 서명만 남지 않는다
+      para(ctx, 'accept', 'By signing below, I accept this offer on the terms stated in this letter.'),
       { ...signature(ctx, null, [{ title: 'ACCEPTED AND AGREED', lines: [['Name', 'candidate'], ['Date', '']] }]), id: 'accept-sign' },
     ];
   },

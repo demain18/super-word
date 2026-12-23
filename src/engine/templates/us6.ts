@@ -593,8 +593,8 @@ export const usPackingSlip: TemplateDef = {
       table('parties', ['Ship from', 'Ship to'], [[stack(ctx, 'fromName', 'fromAddr', 'fromTel'), stack(ctx, 'toName', 'toAddr')]], { widths: [50, 50], top: true }),
       itemsTable(ctx, 'items', 'items', {
         fill: true,
-        extra: [{ label: 'Backordered', width: 14, value: (r) => (trim(r.ordered) && trim(r.shipped) ? String(Math.max(0, num(r.ordered) - num(r.shipped))) : '') }],
-        foot: [{ label: `Total units (ordered ${units('ordered')}, shipped ${units('shipped')})`, value: [{ text: `${left} to follow`, bold: true }] }],
+        extra: [{ label: 'Backordered', width: 17, value: (r) => (trim(r.ordered) && trim(r.shipped) ? String(Math.max(0, num(r.ordered) - num(r.shipped))) : '') }],
+        foot: [{ label: `Total units: ordered ${units('ordered')}, shipped ${units('shipped')}, to follow`, value: [{ text: `${left}`, bold: true }] }],
       }),
       form('pack', [formGroup('', [[['Packages', val(ctx, 'packages')], ['Total weight', val(ctx, 'weight')]], [['Packed by', val(ctx, 'packedBy')], ['Checked by', [{ text: '' }]]], [bodyCell(ctx, 'Message or\nreturns', 'message', 18, '')]])]),
       note(ctx, 'check', 'Please check the contents against this slip and report missing or damaged items to the sender within 5 business days. Backordered items ship separately. This is not an invoice.'),

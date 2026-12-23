@@ -123,10 +123,21 @@ describe('스타일 네 가지', () => {
     expect(gov.font).toBe('바탕');
     expect(gov.look).toMatchObject({ titleRule: 'double', grid: 'sides' });
   });
-  it.each(STYLES)('%s: 나라가 달라도 글꼴과 제목 자간 말고는 같다', (n) => {
-    const bare = (id: 'ko' | 'en' | 'ja') => ({ ...docStyle(n, localePack(id)), font: '', titleGap: 0 });
+  it.each(STYLES)('%s: 나라가 달라도 색, 선, 배치는 같고 조판만 다르다', (n) => {
+    const bare = (id: 'ko' | 'en' | 'ja') => {
+      const s = docStyle(n, localePack(id));
+      // 조판(글꼴, 크기, 줄 높이, 자간, 표 머리와 칸 이름의 정렬)은 언어가 정한다
+      return { ...s, font: '', bodyPt: 0, titleGap: 0, line: 0, prose: 0, look: { ...lookOf(s), labelAlign: '' }, skin: { ...skinOf(s), headAlign: '' } };
+    };
     expect(bare('en')).toEqual(bare('ko'));
     expect(bare('ja')).toEqual(bare('ko'));
+  });
+  it('계약서는 미국과 일본에서 명조 계열로 쓰고, 사용자가 만든 스타일은 정한 크기를 지킨다', () => {
+    expect(docStyle(null, localePack('en'), 'contract').font).toBe('Times New Roman');
+    expect(docStyle(null, localePack('ja'), 'contract').font).toBe('Yu Mincho');
+    expect(docStyle(null, localePack('ko'), 'contract').font).toBe('맑은 고딕');
+    expect(docStyle(null, localePack('en'), 'trade').font).toBe('Arial');
+    expect(docStyle({ ...resolveStyle(null), bodyPt: 9 } as never, localePack('en')).bodyPt).toBe(9);
   });
   it('대기업은 표 머리가 짙은 색에 흰 글자, 스타트업은 바탕을 칠하지 않는다', () => {
     const head = skinOf(corp).head;

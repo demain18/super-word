@@ -3,8 +3,8 @@ import { rowSpans } from './compose';
 import { docStyle, lookOf, skinOf, type DocStyle, type Look, type StyleArg, type Tone } from './style';
 import { localePack, type LocalePack } from './locale';
 import {
-  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
-  coverMm, fitDoc, formWidths, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
+  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
+  coverMm, fitDoc, formWidths, lineOf, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
 } from './fit';
 
 /**
@@ -150,7 +150,7 @@ function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: D
     case 'list':
       if (b.circled)
         return `<ol class="list circ"${id}>${b.items.map((it, i) => `<li><span class="mk">${circledNum((b.start ?? 1) + i)}</span>${inlines(it)}</li>`).join('')}</ol>`;
-      return `<ul class="list mk"${id}>${b.items.map((it, i) => `<li${markAttr(b.ordered ? `${i + 1}.` : '-')}>${inlines(it)}</li>`).join('')}</ul>`;
+      return `<ul class="list mk"${id}>${b.items.map((it, i) => `<li${markAttr(b.ordered ? `${i + 1}.` : L.bullet)}>${inlines(it)}</li>`).join('')}</ul>`;
     case 'form':
       return formHtml(b.groups, s, L, brand, `class="form${keepsWhole(b, s, lookOf(s)) ? ' whole' : ''}"${id}`);
     case 'signature': {
@@ -235,11 +235,11 @@ function css(s: DocStyle, watermark: string | undefined, root: string, guides: b
   // 1px보다 굵은 테두리는 double로 준다(아래 설명)
   const box = `border:${sk.outer.sz > 6 ? '2px double' : '1px solid'} #${outer}`;
   const tone = (t: Tone) => `background:${t.fill ? `#${t.fill}` : 'none'};color:#${t.color};font-weight:${t.bold ? 700 : 400}`;
-  const prose = proseOf(layout);
+  const prose = proseOf(s, layout);
   // 새 표 모양: 바깥 테두리는 진하게, 안쪽 선은 옅게. 행 높이는 fit.ts의 어림과 같은 값을 쓴다.
   // 화면을 줄이면 두 선이 모두 1px이 되는데, 그때도 표 테두리가 칸 선을 이기도록 double로 준다(3px 아래에서는 한 줄로 그려진다)
   const form = `
-.page.fx,.page.fx *{line-height:${LINE}}
+.page.fx,.page.fx *{line-height:${lineOf(s)}}
 .page.fx .para,.page.fx .para *,.page.fx .list li,.page.fx .list li *{line-height:${prose}}
 .page.fx .para{margin:0 0 ${PARA_GAP}mm}
 .page.fx .para.note{margin:0 0 ${PARA_GAP}mm}
@@ -335,7 +335,7 @@ ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : 
 .page.fx .plan.frame .head strong{font-weight:${sk.head.bold ? 700 : 400}}
 .page.fx .plan.frame td{border-color:#${inner}}
 .page.fx .signature:not(.issuer)+.note{margin-top:7mm}
-.page.fx .cover,.page.fx .cover *{line-height:${LINE}}
+.page.fx .cover,.page.fx .cover *{line-height:${lineOf(s)}}
 .cv-t{font-weight:700;color:#${s.titleColor};text-align:${k.titleAlign};letter-spacing:.1em;padding:8mm 0;border-top:2px solid #${outer};border-bottom:2px solid #${outer};word-break:keep-all}
 .cv-s{font-size:${pt(s.bodyPt + 4)};text-align:${k.titleAlign};margin-top:3mm;height:7mm;color:#333}
 .page.fx .cv-m{width:62%;margin-left:${k.titleAlign === 'left' ? '0' : 'auto'};margin-right:auto;margin-bottom:0;border:none}
@@ -354,7 +354,7 @@ ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : 
   return `
 :where(${root} *){margin:0;padding:0;box-sizing:border-box}
 ${root}{background:#e9ebee;display:flex;justify-content:center;padding:16px}
-.page{position:relative;flex:none;width:${L.paper.w}mm;min-height:${L.paper.h}mm;background:#fff;padding:${L.paper.my}mm ${L.paper.mx}mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
+.page{position:relative;flex:none;width:${L.paper.w}mm;min-height:${L.paper.h}mm;background:#fff;padding:${L.paper.my}mm ${L.paper.mx}mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${s.font === L.fonts.serif ? L.serifFallback : L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
 .title{text-align:center;font-size:${pt(s.titlePt)};color:#${s.titleColor};font-weight:700;letter-spacing:.2em;margin:0 0 8mm}
 .heading{font-size:${pt(s.headingPt)};color:#${s.headingColor};font-weight:700;margin:7mm 0 3mm;break-after:avoid}
 .heading.h1{text-align:center;font-size:${pt(s.headingPt + 1)};letter-spacing:.08em;margin:10mm 0 4mm;padding-bottom:2mm;border-bottom:1px solid #${s.borderColor}}
@@ -402,13 +402,13 @@ function pageHtml(doc: DocModel, s: DocStyle, L: LocalePack): string {
       return block(b, s, L, doc.brand, doc.layout, !!prev && 'join' in prev && !!prev.join);
     })
     .join('\n');
-  return `<div class="page l-${doc.layout ?? 'standard'} fx" data-template="${esc(doc.templateId)}" data-paper="${L.paper.w}x${L.paper.h}x${L.paper.my}">\n${brandBar(doc.brand)}${body}\n</div>`;
+  return `<div class="page l-${doc.layout ?? 'standard'} fx" lang="${L.lang}" data-webfont="${s.font === L.fonts.serif ? L.webFonts.serif : L.webFonts.sans}" data-pn="${L.pageNo.join('|')}" data-template="${esc(doc.templateId)}" data-paper="${L.paper.w}x${L.paper.h}x${L.paper.my}">\n${brandBar(doc.brand)}${body}\n</div>`;
 }
 
 /** 화면에 바로 꽂는 조각(그림자 DOM용). root 선택자 아래에 .page 하나가 들어간다 */
 export function renderHtmlParts(doc: DocModel, opts: HtmlOptions & { root?: string } = {}): { css: string; html: string } {
   const L = localePack(doc.locale);
-  const s = docStyle(opts.style, L);
+  const s = docStyle(opts.style, L, doc.layout);
   const fit = fitDoc(doc, s);
   return { css: css(s, opts.watermark, opts.root ?? '.sw-root', !!opts.pageGuides, L, doc.layout ?? 'standard', fit.look), html: pageHtml(fit.doc, s, L) };
 }

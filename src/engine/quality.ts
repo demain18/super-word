@@ -96,7 +96,7 @@ function lonelySign(tpl: TemplateDef, v: Values): string[] {
   const doc = buildDoc(tpl, v);
   if (doc.layout !== 'form' || doc.blocks.some((b) => b.type === 'break' || b.type === 'cover')) return [];
   return STYLES.flatMap((name) => {
-    const s = docStyle(name, localePack(doc.locale));
+    const s = docStyle(name, localePack(doc.locale), doc.layout);
     if (fitDoc(doc, s).single) return [];
     const blocks = compose(doc).blocks;
     const mm = (b: Block) => blockMm(b, s, lookOf(s), doc.layout);

@@ -1,5 +1,6 @@
 import type { Block, CellPara, DocModel, FormCell, FormGroup, FormRow, GridCell, GridRow, Inline, KvRow, SignDrawn, SignatureParty } from './types';
 import { localePack, type LocalePack } from './locale';
+import { typeset } from './typeset';
 
 /**
  * 렌더러 앞 단계. 양식이 만든 블록을 문서 관행에 맞는 모양으로 다시 짠다.
@@ -52,21 +53,21 @@ function partyGroup(p: SignatureParty, L: LocalePack): FormGroup {
     at = 0;
   }
   lines[at].seal = p.self ? true : 'text';
-  const m = /^(.+?)(\(.+\))$/.exec(p.title);
+  const m = /^(.+?)([(（].+[)）])$/.exec(p.title);
   return { label: m ? `${m[1]}\n${m[2]}` : p.title, rows: pack(lines) };
 }
 
 const para = (runs: Inline[], mark?: string): CellPara => ({ runs, mark });
 
-function one(b: Block): Block {
+function one(b: Block, L: LocalePack): Block {
   switch (b.type) {
     case 'kv':
       return { id: b.id, type: 'form', groups: [{ rows: pack(b.rows, b.cols) }] };
     case 'callout':
       // 이름 칸이 좁으니 괄호 앞에서 줄을 바꾼다
-      return b.label.length > 9 ? { ...b, label: b.label.replace(/\s*(\([^)]*\))$/, '\n$1') } : b;
+      return b.label.length > 9 ? { ...b, label: b.label.replace(/\s*([(（][^)）]*[)）])$/, '\n$1') } : b;
     case 'summary':
-      return { id: b.id, type: 'form', groups: [{ rows: [[{ label: b.label, value: [], paras: b.items.map((it) => para(it, '-')) }]] }] };
+      return { id: b.id, type: 'form', groups: [{ rows: [[{ label: b.label, value: [], paras: b.items.map((it) => para(it, L.bullet)) }]] }] };
     case 'stats':
       return {
         id: b.id,
@@ -131,7 +132,7 @@ function tocItems(blocks: Block[]): Array<{ text: string; range?: string }> {
   let first = '';
   let last = '';
   const close = () => {
-    if (out.length && first) out[out.length - 1].range = first === last ? first : `${first} ~ ${last}`;
+    if (out.length && first) out[out.length - 1].range = first === last ? first : `${first} ${/条$/.test(first) ? '〜' : '~'} ${last}`;
     first = last = '';
   };
   for (const b of blocks) {
@@ -154,7 +155,7 @@ function tocItems(blocks: Block[]): Array<{ text: string; range?: string }> {
 
 export function compose(doc: DocModel): DocModel {
   const L = localePack(doc.locale);
-  const src = doc.blocks;
+  const src = typeset(doc.blocks, L);
   const out: Block[] = [];
   const ap = src.find((b) => b.type === 'approval');
   const hasTitle = src.some((b) => b.type === 'title');
@@ -168,7 +169,7 @@ export function compose(doc: DocModel): DocModel {
       out.push({ ...b, items: b.items?.length ? b.items : tocItems(src) });
       continue;
     }
-    out.push(b.type === 'signature' && !b.issuer ? { ...b, drawn: drawSign(b.parties, L) } : one(b));
+    out.push(b.type === 'signature' && !b.issuer ? { ...b, drawn: drawSign(b.parties, L) } : one(b, L));
   }
   return { ...doc, blocks: out };
 }

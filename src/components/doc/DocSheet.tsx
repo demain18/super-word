@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** 용지 크기와 위아래 여백(mm). 엔진이 .page에 data-paper로 적어 준다(A4 또는 레터) */
 const paperOf = (el: Element | null | undefined): [number, number, number] => {
@@ -277,14 +277,29 @@ function paginate(root: HTMLElement): number {
   }
   const body = pages.filter((p) => !p.classList.contains('front'));
   if (body.length > 1) {
+    // 쪽 번호 모양은 나라마다 다르다(locale.ts의 pageNo)
+    const [before, mid, after] = (body[0].dataset.pn ?? '| / |').split('|');
     body.forEach((p, i) => {
       const pn = document.createElement('div');
       pn.className = 'pn';
-      pn.textContent = `${i + 1} / ${body.length}`;
+      pn.textContent = `${before}${i + 1}${mid}${body.length}${after}`;
       p.appendChild(pn);
     });
   }
   return pages.length;
+}
+
+/**
+ * 화면과 워드는 같은 글꼴을 쓰지만, 휴대폰처럼 그 글꼴이 없는 기기가 있다. 그때 쓸 웹 글꼴(locale.ts의 webFonts)을 받쳐 둔다.
+ * 글꼴 파일은 기기에 글꼴이 없을 때만 브라우저가 내려받는다.
+ */
+function loadWebFont(name: string) {
+  const href = `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, '+')}:wght@400;700&display=swap`;
+  if (document.querySelector(`link[href="${href}"]`)) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.appendChild(link);
 }
 
 /**
@@ -295,6 +310,16 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLStyleElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // 웹 글꼴이 늦게 도착하면 글자 폭이 달라져 쪽을 다시 나눈다
+  const [fontTick, setFontTick] = useState(0);
+  const webFont = /data-webfont="([^"]+)"/.exec(html)?.[1];
+  useEffect(() => {
+    if (!webFont) return;
+    loadWebFont(webFont);
+    const again = () => setFontTick((n) => n + 1);
+    document.fonts.addEventListener('loadingdone', again);
+    return () => document.fonts.removeEventListener('loadingdone', again);
+  }, [webFont]);
 
   useIsoLayoutEffect(() => {
     const host = hostRef.current;
@@ -334,7 +359,7 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
       measure.remove();
       onPages(n);
     }
-  }, [html, styles, variant]);
+  }, [html, styles, variant, fontTick]);
 
   const pickable = !!onPick;
   useIsoLayoutEffect(() => {
@@ -343,7 +368,7 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
     root.classList.toggle('pick', pickable);
     const on = new Set(picked ?? []);
     root.querySelectorAll(UNITS).forEach((el, i) => el.classList.toggle('picked', on.has(i)));
-  }, [html, styles, variant, picked, pickable]);
+  }, [html, styles, variant, picked, pickable, fontTick]);
 
   const pickRef = useRef(onPick);
   useEffect(() => {

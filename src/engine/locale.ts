@@ -50,9 +50,31 @@ export interface LocalePack {
   titleGap: number;
   /** 용지(mm). 좌우 여백 mx는 본문 폭이 언제나 166mm가 되게 정한다. my는 위아래 여백 */
   paper: { w: number; h: number; mx: number; my: number };
+  /**
+   * 문서 글꼴. 화면과 워드가 같은 글꼴을 쓰도록 오피스가 어느 나라에서나 제공하는 것만 고른다.
+   * https://support.microsoft.com/en-us/office/cloud-fonts-in-office-f7b009fe-037f-45ed-a556-b5fe6ede6adb
+   */
   fonts: { sans: string; serif: string };
+  /** 기기에 글꼴이 없을 때 화면에서 대신 쓰는 구글 웹 글꼴. 폭이 같거나 가장 가까운 것. 비우면 앱이 이미 불러온 글꼴을 쓴다 */
+  webFonts: { sans: string; serif: string };
   /** HTML 폰트 대체 목록 */
   fontFallback: string;
+  serifFallback: string;
+  /** 조판 관행. 스타일의 색, 선, 배치와 상관없이 언어가 정한다 */
+  type: {
+    /** 본문 크기(pt). 스타일이 정한 크기를 그 나라 문서에서 흔한 크기로 */
+    body: (pt: number, serif: boolean) => number;
+    /** 글자 크기 대비 줄 높이: 표 안, 표 밖 */
+    line: number;
+    prose: number;
+    /** 클래식 스타일의 계약서를 명조 계열로 쓴다 */
+    serifContract: boolean;
+    /** 표 머리와 칸 이름을 가운데 두지 않고 왼쪽(숫자 열은 오른쪽)에 맞춘다 */
+    flush: boolean;
+  };
+  bullet: string;
+  /** 쪽 번호의 앞, 사이, 뒤 글자 */
+  pageNo: [string, string, string];
   wordBreak: 'keep-all' | 'normal';
   msg: LocaleMessages;
 }
@@ -121,7 +143,12 @@ const ko: LocalePack = {
   titleGap: 0.2,
   paper: A4,
   fonts: { sans: '맑은 고딕', serif: '바탕' },
-  fontFallback: "'Malgun Gothic','맑은 고딕',sans-serif",
+  webFonts: { sans: '', serif: 'Noto Serif KR' },
+  fontFallback: "'Malgun Gothic','Noto Sans KR',sans-serif",
+  serifFallback: "Batang,'Noto Serif KR',serif",
+  type: { body: (pt) => pt, line: 1.55, prose: 1.7, serifContract: false, flush: false },
+  bullet: '-',
+  pageNo: ['', ' / ', ''],
   wordBreak: 'keep-all',
   msg: {
     required: (l) => `${l}을(를) 입력하세요`,
@@ -157,8 +184,15 @@ const en: LocalePack = {
   cellDate: (iso) => `${iso.slice(5, 7)}/${iso.slice(8)}/${iso.slice(0, 4)}`,
   titleGap: 0.03,
   paper: LETTER,
-  fonts: { sans: 'Calibri', serif: 'Times New Roman' },
-  fontFallback: "Calibri,Arial,'Helvetica Neue',sans-serif",
+  fonts: { sans: 'Arial', serif: 'Times New Roman' },
+  // Arimo와 Tinos는 Arial, Times New Roman과 글자 폭이 똑같다
+  webFonts: { sans: 'Arimo', serif: 'Tinos' },
+  fontFallback: "Arimo,'Helvetica Neue',sans-serif",
+  serifFallback: "Tinos,Times,serif",
+  // Arial은 글자가 커서 10pt, Times New Roman은 11pt가 흔하다. 받침이 없는 글자라 줄은 한글보다 좁힌다
+  type: { body: (_, serif) => (serif ? 11 : 10), line: 1.35, prose: 1.4, serifContract: true, flush: true },
+  bullet: '•',
+  pageNo: ['Page ', ' of ', ''],
   wordBreak: 'normal',
   msg: {
     required: (l) => `${l} is required`,
@@ -195,7 +229,14 @@ const ja: LocalePack = {
   titleGap: 0.2,
   paper: A4,
   fonts: { sans: 'Yu Gothic', serif: 'Yu Mincho' },
-  fontFallback: "'Yu Gothic','Hiragino Sans','Meiryo',sans-serif",
+  webFonts: { sans: 'Noto Sans JP', serif: 'Noto Serif JP' },
+  // 맥은 같은 글꼴을 YuGothic, YuMincho라는 이름으로 갖고 있다
+  fontFallback: "YuGothic,'Noto Sans JP',sans-serif",
+  serifFallback: "YuMincho,'Noto Serif JP',serif",
+  // 10.5pt는 일본어 워드의 기본 크기
+  type: { body: (pt) => Math.max(pt, 10.5), line: 1.55, prose: 1.7, serifContract: true, flush: false },
+  bullet: '・',
+  pageNo: ['', '/', ''],
   wordBreak: 'normal',
   msg: {
     required: (l) => `${l}を入力してください`,

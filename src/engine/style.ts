@@ -1,4 +1,5 @@
 import type { CustomStyleSpec, StyleType } from '@/types';
+import type { DocLayout } from './types';
 import { fontFor, type LocalePack } from './locale';
 
 export type StyleArg = StyleType | CustomStyleSpec | null | undefined;
@@ -20,6 +21,9 @@ export interface DocStyle {
   skin?: Partial<Skin>;
   /** 가운데 제목의 자간(em). 언어가 정한다 */
   titleGap?: number;
+  /** 글자 크기 대비 줄 높이(표 안, 표 밖). 언어가 정한다 */
+  line?: number;
+  prose?: number;
 }
 
 /** 칸 이름이나 표 머리 한 종류의 모양. fill이 없으면 바탕을 칠하지 않는다 */
@@ -109,7 +113,7 @@ const BASE_LOOK: Look = { titleAlign: 'center', titleRule: 'none', headingMark: 
 /** 기본 배치 위에 스타일의 변주를 얹는다 */
 export const lookOf = (s: DocStyle): Look => ({ ...BASE_LOOK, ...(s.look ?? {}) });
 
-/** 스타일 네 가지. 나라와 상관없이 같고, 글꼴만 언어에 맞는 것으로 바뀐다(docStyle) */
+/** 스타일 네 가지. 나라와 상관없이 같고, 조판만 언어에 맞게 바뀐다(docStyle) */
 const PRESETS: Record<StyleType | 'default', DocStyle> = {
   // 클래식: 색 없이, 가늘고 또렷한 선과 벌려 쓴 칸 이름. 굵은 글씨는 제목과 합계에만
   default: {
@@ -215,8 +219,19 @@ export function resolveStyle(arg: StyleArg): DocStyle {
   };
 }
 
-/** 문서 언어에 맞춘 스타일: 글꼴과 제목 자간만 바뀐다 */
-export function docStyle(arg: StyleArg, L: LocalePack): DocStyle {
+/**
+ * 문서 언어에 맞춘 스타일. 색, 선, 여백은 그대로 두고 조판(글꼴, 크기, 줄 높이, 표 머리 정렬)만 locale.ts의 값으로 바꾼다.
+ * 사용자가 만든 스타일은 정한 크기를 지킨다.
+ */
+export function docStyle(arg: StyleArg, L: LocalePack, layout?: DocLayout): DocStyle {
   const s = resolveStyle(arg);
-  return { ...s, font: fontFor(s.font, L), titleGap: L.titleGap };
+  const T = L.type;
+  const serif = T.serifContract && layout === 'contract' && s === PRESETS.default;
+  const out: DocStyle = { ...s, font: serif ? L.fonts.serif : fontFor(s.font, L), titleGap: L.titleGap, line: T.line, prose: T.prose };
+  if (!arg || typeof arg === 'string') out.bodyPt = T.body(s.bodyPt, out.font === L.fonts.serif);
+  if (T.flush) {
+    out.look = { ...s.look, labelAlign: 'left' };
+    out.skin = { ...s.skin, headAlign: 'col' };
+  }
+  return out;
 }

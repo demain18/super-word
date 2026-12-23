@@ -32,8 +32,8 @@ import { docStyle, lookOf, skinOf, type DocStyle, type Look, type Skin, type Sty
 import { localePack, type LocalePack } from './locale';
 import { circledNum } from './render-html';
 import {
-  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, LINE, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
-  coverMm, fitDoc, formWidths, linesIn, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
+  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
+  coverMm, fitDoc, formWidths, lineOf, linesIn, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
 } from './fit';
 
 /** 문서 모델 → DOCX. 미리보기(render-html)와 같은 모델에서 나오므로 내용이 일치한다. */
@@ -106,7 +106,7 @@ const mmT = (mm: number) => convertMillimetersToTwip(mm);
 /** 표 사이 간격. 빈 문단의 기본 줄 높이가 끼지 않게 높이를 고정한다 */
 const gapPara = (mm: number) => asGap(new Paragraph({ spacing: { before: 0, after: 0, line: mmT(mm), lineRule: LineRuleType.EXACT }, children: [] }));
 /** 줄 높이 고정. 맑은 고딕은 워드 기본 줄 높이가 커서 자동에 맡기면 한 장을 넘긴다 */
-const exact = (size: number, ratio = LINE) => ({ line: Math.round(size * ratio * 20), lineRule: LineRuleType.EXACT });
+const exact = (s: DocStyle, size: number, ratio = lineOf(s)) => ({ line: Math.round(size * ratio * 20), lineRule: LineRuleType.EXACT });
 const formOuter = (s: RS) => s.sk.outer.color;
 
 interface Edge { top?: boolean; bottom?: boolean; left?: boolean; right?: boolean }
@@ -181,7 +181,7 @@ function formCell(c: FCell, s: RS): TableCell {
   const right = c.head && c.align !== 'right' ? 60 : 120;
   return new TableCell({
     children: c.paras ?? [
-      new Paragraph({ keepNext: c.keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(c.size ?? s.bodyPt) }, children: c.children }),
+      new Paragraph({ keepNext: c.keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, c.size ?? s.bodyPt) }, children: c.children }),
     ],
     borders: formBorders(s, c.edge, c.closed, c.rule),
     columnSpan: c.span,
@@ -242,7 +242,7 @@ function groupCells(g: FormGroup, ws: number[], s: RS, L: LocalePack, brand: Doc
     r.forEach((c, j) => {
       const first = !g.label && j === 0;
       const paras = c.paras?.map((p, n) => {
-        const spacing = { after: n === c.paras!.length - 1 ? 0 : mmT(CELL_GAP), ...exact(s.bodyPt) };
+        const spacing = { after: n === c.paras!.length - 1 ? 0 : mmT(CELL_GAP), ...exact(s, s.bodyPt) };
         return p.mark ? markPara(p.mark, runs(p.runs, s), s, spacing, { keepNext: keep }) : new Paragraph({ keepNext: keep, widowControl: true, spacing: { before: 0, ...spacing }, children: runs(p.runs, s) });
       });
       const body = { children: paras ? [] : valueRuns(c, s, L, brand), paras: paras?.length ? paras : undefined, keep, top: !!c.tall };
@@ -288,7 +288,7 @@ function gridCell(c: GridCell, w: number, s: RS, keep: boolean, frame?: Edge, mo
   const empty = more || !c.runs?.length;
   const list = c.kind === 'head' && frame ? (c.runs ?? []).map((r) => ({ ...r, bold: s.sk.head.bold })) : (c.runs ?? []);
   return new TableCell({
-    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(empty ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
+    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, empty ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
     borders: frame ? formBorders(s, frame) : { top: on('t'), right: on('r'), bottom: on('b'), left: on('l') },
     columnSpan: c.span,
     verticalMerge: more ? VerticalMergeType.CONTINUE : (c.rows ?? 1) > 1 ? VerticalMergeType.RESTART : undefined,
@@ -349,7 +349,7 @@ interface Near {
 function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, joined: boolean, layout: DocLayout, near: Near): (Paragraph | Table)[] {
   const tail = 'join' in b && b.join ? [] : [gapPara(BLOCK_GAP)];
   const bottomEdge = !('join' in b && b.join);
-  const prose = proseOf(layout);
+  const prose = proseOf(s, layout);
   const nt = near.next?.type;
   // 서명란만 다음 쪽에 남지 않게 앞 글을 붙여 보낸다
   const stick = nt === 'signature' || nt === 'table' || nt === 'form' || nt === 'callout' || nt === 'grid';
@@ -364,7 +364,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         new Paragraph({
           alignment: align,
           keepNext: true,
-          spacing: { before: 0, after: b.sub ? 0 : after, ...exact(size) },
+          spacing: { before: 0, after: b.sub ? 0 : after, ...exact(s, size) },
           border:
             rule === 'double'
               ? { bottom: { style: BorderStyle.DOUBLE, size: 6, color: '333333', space: 6 } }
@@ -374,7 +374,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
           children: [new TextRun({ text: titleOf(b.text, s.k), font: s.font, size: half(size), bold: true, color: s.titleColor, characterSpacing: Math.round(size * (left ? 0 : (s.titleGap ?? 0.2)) * 20) })],
         }),
         ...(b.sub
-          ? [new Paragraph({ alignment: align, keepNext: true, spacing: { before: 0, after, ...exact(s.bodyPt + 1) }, children: [new TextRun({ text: b.sub, font: s.font, size: half(s.bodyPt + 1), color: '444444', characterSpacing: 16 })] })]
+          ? [new Paragraph({ alignment: align, keepNext: true, spacing: { before: 0, after, ...exact(s, s.bodyPt + 1) }, children: [new TextRun({ text: b.sub, font: s.font, size: half(s.bodyPt + 1), color: '444444', characterSpacing: 16 })] })]
           : []),
       ];
       if (!b.roles) return out;
@@ -403,7 +403,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
           keepNext: true,
           keepLines: true,
           alignment: lv === 1 ? AlignmentType.CENTER : undefined,
-          spacing: { before: apart ? 0 : gap, after: mmT(after), ...exact(size) },
+          spacing: { before: apart ? 0 : gap, after: mmT(after), ...exact(s, size) },
           indent: mark === 'bar' ? { left: mmT(2.6) } : undefined,
           border:
             mark === 'bar' ? { left: { style: BorderStyle.SINGLE, size: 18, color: s.headingColor, space: 6 } } : undefined,
@@ -420,7 +420,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
           keepLines: (!b.note && nt === 'signature') || undefined,
           widowControl: true,
           alignment: b.align ? ALIGN[b.align] : undefined,
-          spacing: { before: b.note && near.prev?.type === 'signature' && !near.prev.issuer ? mmT(7) : 0, after: mmT(PARA_GAP), ...exact(size, prose) },
+          spacing: { before: b.note && near.prev?.type === 'signature' && !near.prev.issuer ? mmT(7) : 0, after: mmT(PARA_GAP), ...exact(s, size, prose) },
           children: runs(b.runs, s, { size, color: b.note ? '555555' : undefined }),
         }),
       ];
@@ -430,7 +430,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
       const inner = !b.circled && near.prev?.type === 'list' && near.prev.circled;
       const n = b.items.length;
       return b.items.map((it, i) =>
-        markPara(b.circled ? circledNum(start + i) : b.ordered ? `${i + 1}.` : '-', runs(it, s), s, { after: mmT(i === n - 1 ? 3 : 1), ...exact(s.bodyPt, prose) }, { mm: b.circled ? 6 : undefined, left: inner ? 6 : 0, keepNext: i === n - 1 && nt === 'signature' })
+        markPara(b.circled ? circledNum(start + i) : b.ordered ? `${i + 1}.` : L.bullet, runs(it, s), s, { after: mmT(i === n - 1 ? 3 : 1), ...exact(s, s.bodyPt, prose) }, { mm: b.circled ? 6 : undefined, left: inner ? 6 : 0, keepNext: i === n - 1 && nt === 'signature' })
       );
     }
     case 'form':
@@ -440,7 +440,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
       const right = 100 - wide;
       const ws = MAST_COLS.map((w) => (w * right) / 100);
       const seal = b.from ? imageOf(brand?.seal) : null;
-      const textLine = (l: Inline[], stamp = false) => new Paragraph({ spacing: { after: mmT(0.8), ...exact(s.bodyPt) }, children: [...runs(l, s), ...(stamp && seal ? [stampRun(seal, 18, [1, -6])] : [])] });
+      const textLine = (l: Inline[], stamp = false) => new Paragraph({ spacing: { after: mmT(0.8), ...exact(s, s.bodyPt) }, children: [...runs(l, s), ...(stamp && seal ? [stampRun(seal, 18, [1, -6])] : [])] });
       const rows = b.from
         ? [[new TableCell({ borders: NO_BORDERS, verticalAlign: VerticalAlign.TOP, width: { size: twipOf(right), type: WidthType.DXA }, margins: { top: 0, bottom: 0, left: 0, right: 0 }, children: b.from.map((l, i) => textLine(l, i === b.from!.findIndex((x) => x[0]?.bold))) })]]
         : groupCells(b.party, ws, s, L, brand, { top: true, bottom: true });
@@ -452,7 +452,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         margins: { top: 0, bottom: 0, left: 0, right: mmT(4) },
         children: [
           new Paragraph({
-            spacing: { after: mmT(2), ...exact(s.bodyPt + 4) },
+            spacing: { after: mmT(2), ...exact(s, s.bodyPt + 4) },
             border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: formOuter(s), space: 2 } },
             children: runs(b.to, s, { bold: true, size: s.bodyPt + 4 }),
           }),
@@ -520,7 +520,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         );
       });
       const cap = b.cap
-        ? [new Paragraph({ keepNext: true, alignment: AlignmentType.RIGHT, spacing: { before: 0, after: mmT(0.6), ...exact(s.bodyPt - 1) }, children: runs([{ text: b.cap }], s, { size: s.bodyPt - 1, color: '444444' }) })]
+        ? [new Paragraph({ keepNext: true, alignment: AlignmentType.RIGHT, spacing: { before: 0, after: mmT(0.6), ...exact(s, s.bodyPt - 1) }, children: runs([{ text: b.cap }], s, { size: s.bodyPt - 1, color: '444444' }) })]
         : [];
       return [...cap, formTable(ws, [head, ...body, ...footRows]), ...tail];
     }
@@ -532,14 +532,14 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
       const m = coverMm(b, s, L.id);
       const align = s.k.titleAlign === 'left' ? AlignmentType.LEFT : AlignmentType.CENTER;
       const rule = { style: BorderStyle.SINGLE, size: 12, color: formOuter(s), space: 22 };
-      const line = (runsOf: TextRun[], size: number, before = 0) => new Paragraph({ alignment: align, spacing: { before: mmT(before), after: 0, ...exact(size) }, children: runsOf });
+      const line = (runsOf: TextRun[], size: number, before = 0) => new Paragraph({ alignment: align, spacing: { before: mmT(before), after: 0, ...exact(s, size) }, children: runsOf });
       const low = { style: BorderStyle.SINGLE, size: 4, color: s.sk.inner.color };
       const cellOf = (kids: TextRun[], mm: number) =>
-        new TableCell({ borders: { ...NO_BORDERS, bottom: low }, verticalAlign: VerticalAlign.CENTER, width: { size: mmT(mm), type: WidthType.DXA }, margins: { left: 60, right: 60 }, children: [new Paragraph({ spacing: { before: 0, after: 0, ...exact(s.bodyPt + 1) }, children: kids })] });
+        new TableCell({ borders: { ...NO_BORDERS, bottom: low }, verticalAlign: VerticalAlign.CENTER, width: { size: mmT(mm), type: WidthType.DXA }, margins: { left: 60, right: 60 }, children: [new Paragraph({ spacing: { before: 0, after: 0, ...exact(s, s.bodyPt + 1) }, children: kids })] });
       const w = PAGE_MM.w * 0.62;
       return [
         gapPara(m.top),
-        new Paragraph({ alignment: align, border: { top: rule, bottom: rule }, spacing: { before: 0, after: 0, ...exact(m.pt) }, children: [new TextRun({ text: b.title, font: s.font, size: half(m.pt), bold: true, color: s.titleColor, characterSpacing: Math.round(m.pt * 2) })] }),
+        new Paragraph({ alignment: align, border: { top: rule, bottom: rule }, spacing: { before: 0, after: 0, ...exact(s, m.pt) }, children: [new TextRun({ text: b.title, font: s.font, size: half(m.pt), bold: true, color: s.titleColor, characterSpacing: Math.round(m.pt * 2) })] }),
         ...(b.sub ? [line(runs(b.sub, s, { size: s.bodyPt + 4, color: '333333' }), s.bodyPt + 4, 11)] : []),
         gapPara(m.gap1 + (b.sub ? 0 : 10)),
         new Table({
@@ -555,12 +555,12 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
     }
     case 'toc':
       return [
-        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(4), after: mmT(12), ...exact(s.titlePt + 2) }, children: [new TextRun({ text: L.toc, font: s.font, size: half(s.titlePt + 2), bold: true, color: s.titleColor })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(4), after: mmT(12), ...exact(s, s.titlePt + 2) }, children: [new TextRun({ text: L.toc, font: s.font, size: half(s.titlePt + 2), bold: true, color: s.titleColor })] }),
         ...(b.items ?? []).map(
           (it) =>
             new Paragraph({
               tabStops: [{ type: TabStopType.RIGHT, position: CONTENT_TWIP, leader: LeaderType.DOT }],
-              spacing: { before: 0, after: mmT(4.5), ...exact(s.bodyPt + 1) },
+              spacing: { before: 0, after: mmT(4.5), ...exact(s, s.bodyPt + 1) },
               children: [new TextRun({ text: it.text, font: s.font, size: half(s.bodyPt + 1) }), new TextRun({ children: [new Tab(), it.range ?? ''], font: s.font, size: half(s.bodyPt), color: '444444' })],
             })
         ),
@@ -570,7 +570,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         const [g1, g2, g3 = 10] = b.gaps ?? [10, 10];
         const seal = b.issuer.plain ? null : imageOf(brand?.seal);
         const line = (size: number, children: (TextRun | ImageRun)[], before = 0, last = false) =>
-          new Paragraph({ alignment: AlignmentType.CENTER, keepNext: !last, keepLines: true, spacing: { before: mmT(before), after: 0, ...exact(size) }, children });
+          new Paragraph({ alignment: AlignmentType.CENTER, keepNext: !last, keepLines: true, spacing: { before: mmT(before), after: 0, ...exact(s, size) }, children });
         return [
           ...(b.date ? [line(s.bodyPt + 1, runs(b.date, s, { size: s.bodyPt + 1 }), g1)] : []),
           line(s.titlePt, runs(b.issuer.name, s, { bold: true, size: s.titlePt }), g2),
@@ -584,7 +584,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
       const d = b.drawn;
       if (!d) return [];
       const out: (Paragraph | Table)[] = [];
-      if (b.date) out.push(new Paragraph({ keepNext: true, alignment: AlignmentType.CENTER, spacing: { before: mmT(g1), after: 0, ...exact(s.bodyPt + 1) }, children: runs(b.date, s, { size: s.bodyPt + 1 }) }));
+      if (b.date) out.push(new Paragraph({ keepNext: true, alignment: AlignmentType.CENTER, spacing: { before: mmT(g1), after: 0, ...exact(s, s.bodyPt + 1) }, children: runs(b.date, s, { size: s.bodyPt + 1 }) }));
       if ('lines' in d) {
         const at = (PAGE_MM.w * SIGN.left) / 100;
         const ls = d.lines;
@@ -593,7 +593,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
             new Paragraph({
               keepNext: i < ls.length - 1 || !!b.to,
               keepLines: true,
-              spacing: { before: i ? 0 : mmT(g2), after: mmT(1), ...exact(s.bodyPt) },
+              spacing: { before: i ? 0 : mmT(g2), after: mmT(1), ...exact(s, s.bodyPt) },
               indent: { left: mmT(at + SIGN.label + 2), hanging: mmT(SIGN.label + 2) },
               children: [...labelRuns(l.label, s, { ...s.sk.label, color: s.sk.label.fill ? '222222' : s.sk.label.color }, SIGN.label), new TextRun({ children: [new Tab()] }), ...valueRuns(l, s, L, brand)],
             })
@@ -604,7 +604,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         out.push('cols' in d ? gridTable(d, s, true, true, brand) : groupsTable(d.groups, s, L, brand, { top: true, bottom: true }, true));
         if (!b.to) out.push(gapPara(BLOCK_GAP));
       }
-      if (b.to) out.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(g3), after: 0, ...exact(s.bodyPt + 5) }, children: [...runs(b.to, s, { bold: true, size: s.bodyPt + 5 })] }));
+      if (b.to) out.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: mmT(g3), after: 0, ...exact(s, s.bodyPt + 5) }, children: [...runs(b.to, s, { bold: true, size: s.bodyPt + 5 })] }));
       return out;
     }
     case 'approval': {
@@ -623,7 +623,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
 
 export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
   const L = localePack(src.locale);
-  const base = docStyle(opts.style, L);
+  const base = docStyle(opts.style, L, src.layout);
   const s: RS = { ...base, sk: skinOf(base), k: lookOf(base) };
   const fit = fitDoc(src, s);
   const doc = fit.doc;
@@ -663,13 +663,13 @@ export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
   const pn = { font: s.font, size: 16, color: '808080' };
   const total = fronts.length ? PageNumber.TOTAL_PAGES_IN_SECTION : PageNumber.TOTAL_PAGES;
   const footer = new Footer({
-    children: [new Paragraph({ alignment: AlignmentType.CENTER, children: fit.single ? [] : [new TextRun({ ...pn, children: [PageNumber.CURRENT, ' / ', total] })] })],
+    children: [new Paragraph({ alignment: AlignmentType.CENTER, children: fit.single ? [] : [new TextRun({ ...pn, children: [L.pageNo[0], PageNumber.CURRENT, L.pageNo[1], total, L.pageNo[2]].filter((x) => x !== '') })] })],
   });
   const blank = new Footer({ children: [new Paragraph({ children: [] })] });
   return new Document({
     creator: 'SuperWord',
-    // 언어를 적어야 워드가 일본어 금칙(문장부호가 줄 앞에 오지 않게)과 한자 모양, 영어 맞춤법을 바르게 고른다
-    styles: L.id === 'ko' ? undefined : { default: { document: { run: { language: L.id === 'ja' ? { value: 'ja-JP', eastAsia: 'ja-JP' } : { value: 'en-US' } } } } },
+    // 언어를 적어야 워드가 일본어 금칙(문장부호가 줄 앞에 오지 않게)과 한자 모양, 영어 맞춤법을 바르게 고른다. 글꼴도 적어야 빈칸에 한국어 워드의 기본 글꼴이 섞이지 않는다
+    styles: L.id === 'ko' ? undefined : { default: { document: { run: { font: s.font, language: L.id === 'ja' ? { value: 'ja-JP', eastAsia: 'ja-JP' } : { value: 'en-US' } } } } },
     title: doc.title,
     sections: [
       ...fronts.map((kids) => ({ properties: { page }, footers: { default: blank }, children: kids })),

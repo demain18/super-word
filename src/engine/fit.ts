@@ -19,9 +19,9 @@ export const pageH = (locale?: Locale) => {
 };
 const PT = 0.3528;
 /** 글자 크기 대비 줄 높이. 글꼴마다 기본 줄 높이가 달라 두 렌더러 모두 이 값으로 고정한다 */
-export const LINE = 1.55;
+export const lineOf = (s: DocStyle) => s.line ?? 1.55;
 /** 표 밖 글의 줄 높이. 조항과 보고서 본문은 표 안보다 넉넉하게 */
-export const proseOf = (layout?: DocLayout) => (layout === 'form' ? LINE : 1.7);
+export const proseOf = (s: DocStyle, layout?: DocLayout) => (layout === 'form' ? lineOf(s) : (s.prose ?? 1.7));
 /** 어림이 빗나가도 두 장으로 넘어가지 않게 남겨 두는 자리 */
 const SAFETY = 4;
 /** 일본 글꼴은 표가 많을수록 어림보다 조금씩 더 길어져 여유를 늘린다 */
@@ -44,14 +44,14 @@ export const MAST_TEXT = 56;
 /** 표 안쪽 위아래 여백(mm) */
 export const padY = (k: Look) => (k.density === 'compact' ? 0.8 : k.density === 'airy' ? 1.5 : 1.2);
 /** 한 줄짜리 행의 높이(mm). 두 렌더러 모두 이 높이를 최소 높이로 준다 */
-export const rowMm = (s: DocStyle, k: Look) => Math.round((s.bodyPt * LINE * PT + padY(k) * 2 + 0.3) * 10) / 10;
+export const rowMm = (s: DocStyle, k: Look) => Math.round((s.bodyPt * lineOf(s) * PT + padY(k) * 2 + 0.3) * 10) / 10;
 
 const text = (runs: Inline[]) => runs.map((r) => r.text).join('');
 
 /** 글자 폭(em). 맑은 고딕 기준 어림 */
 function charEm(ch: string): number {
   if (ch === ' ') return 0.35;
-  if (/[-.,:;/()'|!]/.test(ch)) return 0.4;
+  if (/[-.,:;/()'|!\u2018\u2019\u201c\u201d]/.test(ch)) return 0.4;
   if (/[A-Z@%&]/.test(ch)) return 0.7;
   if (/[a-z]/.test(ch)) return 0.52;
   if (/[\u0000-\u00ff]/.test(ch)) return 0.56;
@@ -68,20 +68,20 @@ export function linesIn(str: string, widthMm: number, pt: number): number {
   }, 0);
 }
 
-const lineMm = (pt: number) => pt * LINE * PT;
+const lineMm = (pt: number, s: DocStyle) => pt * lineOf(s) * PT;
 
 /** 내어쓰기 폭(mm). 두 렌더러가 같이 쓴다 */
-export const markMm = (mark: string) => (mark === '-' ? 3.4 : mark.length > 2 ? 6.6 : 5.2);
+export const markMm = (mark: string) => (mark === '-' ? 3.4 : /^[•・]$/.test(mark) ? 4.2 : mark.length > 2 ? 6.6 : 5.2);
 /** 칸 안 문단 사이 */
 export const CELL_GAP = 0.8;
 
 const parasMm = (ps: CellPara[], w: number, s: DocStyle) =>
-  ps.reduce((a, p) => a + linesIn(text(p.runs), w - (p.mark ? markMm(p.mark) : 0), s.bodyPt) * lineMm(s.bodyPt), 0) + Math.max(0, ps.length - 1) * CELL_GAP;
+  ps.reduce((a, p) => a + linesIn(text(p.runs), w - (p.mark ? markMm(p.mark) : 0), s.bodyPt) * lineMm(s.bodyPt, s), 0) + Math.max(0, ps.length - 1) * CELL_GAP;
 
 /** cells: [글이나 문단들, 폭, 칸 이름인지]. 칸 이름은 좌우 여백이 좁다 */
 function cellRow(cells: Array<[string | CellPara[], number, boolean?]>, s: DocStyle, k: Look): number {
-  const h = Math.max(lineMm(s.bodyPt), ...cells.map(([t, w, head]) => (typeof t === 'string' ? linesIn(t, w - (head ? 2.6 : 4.8), s.bodyPt) * lineMm(s.bodyPt) : parasMm(t, w - 4.8, s))));
-  return rowMm(s, k) + EDGE_MM + h - lineMm(s.bodyPt);
+  const h = Math.max(lineMm(s.bodyPt, s), ...cells.map(([t, w, head]) => (typeof t === 'string' ? linesIn(t, w - (head ? 2.6 : 4.8), s.bodyPt) * lineMm(s.bodyPt, s) : parasMm(t, w - 4.8, s))));
+  return rowMm(s, k) + EDGE_MM + h - lineMm(s.bodyPt, s);
 }
 
 function groupMm(g: FormGroup, widthMm: number, cols: number[], s: DocStyle, k: Look): number {
@@ -98,7 +98,7 @@ function groupMm(g: FormGroup, widthMm: number, cols: number[], s: DocStyle, k: 
     }
     return a + Math.max(tall + EDGE_MM, cellRow(r.flatMap((c, i): Array<[string | CellPara[], number, boolean?]> => [[c.label, mm(lw), true], [body(c), mm(i ? v2 : v1)]]), s, k));
   }, 0);
-  return Math.max(rows, g.label ? g.label.split('\n').length * lineMm(s.bodyPt) + padY(k) * 2 : 0);
+  return Math.max(rows, g.label ? g.label.split('\n').length * lineMm(s.bodyPt, s) + padY(k) * 2 : 0);
 }
 
 /**
@@ -154,7 +154,7 @@ export const SIGN = { left: 52, label: 24 };
 /** 표지 치수(mm). 두 렌더러가 같은 자리에 쓴다 */
 export function coverMm(b: { title: string; lines: unknown[] }, s: DocStyle, locale?: Locale) {
   const pt = s.titlePt + 12;
-  const titleMm = linesIn(b.title, PAGE_MM.w - 10, pt * 1.12) * lineMm(pt);
+  const titleMm = linesIn(b.title, PAGE_MM.w - 10, pt * 1.12) * lineMm(pt, s);
   // 치수는 A4 기준. 본문이 짧은 용지(레터)에서는 회사 이름이 다음 쪽으로 밀리지 않게 그만큼 당긴다
   const less = Math.max(0, pageH('ko') - pageH(locale)) * 1.5;
   const top = 58;
@@ -176,21 +176,21 @@ function gridRowMm(r: GridRow, cols: number[], s: DocStyle, dense = false): numb
     const w = (cols.slice(at, at + (c.span ?? 1)).reduce((a, x) => a + x, 0) / total) * PAGE_MM.w;
     at += c.span ?? 1;
     const pt = c.small ? smallPt(s, dense) : s.bodyPt;
-    return (c.rows ?? 1) > 1 ? h : Math.max(h, linesIn(text(c.runs ?? []), w - 2.2, pt) * lineMm(pt) + (dense ? 0.3 : 1.2));
+    return (c.rows ?? 1) > 1 ? h : Math.max(h, linesIn(text(c.runs ?? []), w - 2.2, pt) * lineMm(pt, s) + (dense ? 0.3 : 1.2));
   }, 0);
 }
 
 /** 블록 높이 어림(mm) */
 export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'form'): number {
   const W = PAGE_MM.w;
-  const prose = (pt: number) => pt * proseOf(layout) * PT;
+  const prose = (pt: number) => pt * proseOf(s, layout) * PT;
   switch (b.type) {
     case 'title': {
-      const h = titlePtOf(b, s, layout) * LINE * PT + (b.sub ? lineMm(s.bodyPt + 1) : 0);
+      const h = lineMm(titlePtOf(b, s, layout), s) + (b.sub ? lineMm(s.bodyPt + 1, s) : 0);
       return Math.max(h, b.roles ? APPROVAL.head + APPROVAL.sign : 0) + (b.roles ? 8.5 : TITLE_GAP) + (k.titleRule === 'none' || b.roles ? 0 : k.titleRule === 'frame' ? 5 : 3);
     }
     case 'heading':
-      return lineMm(s.headingPt) + 8;
+      return lineMm(s.headingPt, s) + 8;
     case 'paragraph':
       return linesIn(text(b.runs), W, b.note ? s.bodyPt - 1 : s.bodyPt) * prose(b.note ? s.bodyPt - 1 : s.bodyPt) + PARA_GAP;
     case 'list':
@@ -201,12 +201,12 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
     }
     case 'masthead': {
       const lw = (W * (b.from ? MAST_TEXT : MAST_LEFT)) / 100 - 4;
-      const left = linesIn(text(b.to), lw, s.bodyPt + 4) * lineMm(s.bodyPt + 4) + 4 + b.lines.reduce((a, l) => a + linesIn(text(l), lw, s.bodyPt) * lineMm(s.bodyPt) + 0.8, 0);
-      if (b.from) return Math.max(left, b.from.reduce((a, l) => a + linesIn(text(l), (W * (100 - MAST_TEXT)) / 100, s.bodyPt) * lineMm(s.bodyPt) + 0.8, 0)) + BLOCK_GAP + 1;
+      const left = linesIn(text(b.to), lw, s.bodyPt + 4) * lineMm(s.bodyPt + 4, s) + 4 + b.lines.reduce((a, l) => a + linesIn(text(l), lw, s.bodyPt) * lineMm(s.bodyPt, s) + 0.8, 0);
+      if (b.from) return Math.max(left, b.from.reduce((a, l) => a + linesIn(text(l), (W * (100 - MAST_TEXT)) / 100, s.bodyPt) * lineMm(s.bodyPt, s) + 0.8, 0)) + BLOCK_GAP + 1;
       return Math.max(left, groupMm(b.party, (W * (100 - MAST_LEFT)) / 100, MAST_COLS, s, k)) + BLOCK_GAP + 1;
     }
     case 'callout':
-      return rowMm(s, k) + (b.label.includes('\n') ? lineMm(s.bodyPt) - 1 : 0) + 3 + (b.join ? 0 : BLOCK_GAP);
+      return rowMm(s, k) + (b.label.includes('\n') ? lineMm(s.bodyPt, s) - 1 : 0) + 3 + (b.join ? 0 : BLOCK_GAP);
     case 'table': {
       const ws = b.widths ?? b.head.map(() => 1);
       const total = ws.reduce((a, x) => a + x, 0) || 1;
@@ -216,12 +216,12 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
     case 'grid':
       return b.rows.reduce((a, r) => a + Math.max(r.mm ?? rowMm(s, k), b.frame ? gridRowMm(r, b.cols, s, b.dense) : 0) + EDGE_MM, 0) + BLOCK_GAP;
     case 'signature': {
-      const date = b.date ? lineMm(s.bodyPt + 1) : 0;
-      if (b.issuer) return date + lineMm(s.titlePt) + lineMm(s.bodyPt + 4) + (b.issuer.info ? linesIn(text(b.issuer.info), W, s.bodyPt - 1) * lineMm(s.bodyPt - 1) + 5 : 0) + (b.to ? lineMm(s.bodyPt + 5) : 0) + 6;
-      const to = b.to ? lineMm(s.bodyPt + 5) : 0;
+      const date = b.date ? lineMm(s.bodyPt + 1, s) : 0;
+      if (b.issuer) return date + lineMm(s.titlePt, s) + lineMm(s.bodyPt + 4, s) + (b.issuer.info ? linesIn(text(b.issuer.info), W, s.bodyPt - 1) * lineMm(s.bodyPt - 1, s) + 5 : 0) + (b.to ? lineMm(s.bodyPt + 5, s) : 0) + 6;
+      const to = b.to ? lineMm(s.bodyPt + 5, s) : 0;
       const d = b.drawn;
       if (!d) return date + to;
-      if ('lines' in d) return date + to + d.lines.length * (lineMm(s.bodyPt) + 1);
+      if ('lines' in d) return date + to + d.lines.length * (lineMm(s.bodyPt, s) + 1);
       if ('cols' in d) return date + to + d.rows.reduce((a, r) => a + (r.mm ?? 0) + EDGE_MM, 0) + BLOCK_GAP;
       const ws = formWidths(d.groups, s);
       return date + to + d.groups.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
