@@ -37,6 +37,10 @@ export default async function RootLayout({
   const [prefs, jar] = await Promise.all([getPrefs(), cookies()]);
   return (
     <html lang={prefs.lang}>
+      <head>
+        {/* 네이버 서치어드바이저 소유 확인. 지우면 확인이 풀린다 */}
+        <meta name="naver-site-verification" content="44c5ffc3647f0f48be54aeffc399d1eb627c0936" />
+      </head>
       <body>
         <I18nProvider initial={prefs}>
           <EmotionRegistry>
