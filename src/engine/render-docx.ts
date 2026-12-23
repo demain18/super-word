@@ -277,7 +277,8 @@ function groupsTable(groups: FormGroup[], s: RS, L: LocalePack, brand: DocBrand 
   return formTable(ws[0] > 0 ? ws : ws.slice(1), rows);
 }
 
-function gridCell(c: GridCell, w: number, s: RS, keep: boolean, frame?: Edge, more = false, brand?: DocBrand, rules = false, dense = false): TableCell {
+/** mm: 행 높이. 빈 칸에 글 한 줄이 들어갈 만한지 볼 때 쓴다 */
+function gridCell(c: GridCell, w: number, s: RS, keep: boolean, mm: number, frame?: Edge, more = false, brand?: DocBrand, rules = false, dense = false): TableCell {
   const pad = dense ? 0.15 : 0.6;
   const edge = c.edge ?? (c.kind && c.kind !== 'none' ? 'trbl' : '');
   const line = { style: BorderStyle.SINGLE, size: 4, color: formOuter(s) };
@@ -286,16 +287,22 @@ function gridCell(c: GridCell, w: number, s: RS, keep: boolean, frame?: Edge, mo
   const size = c.small ? (rules ? s.bodyPt - 1 : smallPt(s, dense)) : s.bodyPt;
   const seal = c.seal ? imageOf(brand?.seal) : null;
   const empty = more || !c.runs?.length;
+  const lineMm = (pt: number) => (pt * lineOf(s) * 25.4) / 72;
+  // 선이 있는 빈 칸은 받은 사람이 워드에서 채우는 자리다. 줄 높이가 낮으면 쓴 글이 잘리므로 본문과 같게 둔다
+  const blank = empty && !more && c.kind !== 'head' && c.kind !== 'bar' && (!!frame || edge.includes('b')) && mm >= lineMm(s.bodyPt) + pad * 2;
+  const bare = empty && !blank;
+  // 줄이 높아져 문단이 위로 올라간 만큼 도장을 내린다
+  const drop = blank ? lineMm(s.bodyPt) - lineMm(2) + pad : 0;
   const list = c.kind === 'head' && frame ? (c.runs ?? []).map((r) => ({ ...r, bold: s.sk.head.bold })) : (c.runs ?? []);
   return new TableCell({
-    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, empty ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
+    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, bare ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5 + drop])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
     borders: frame ? formBorders(s, frame) : { top: on('t'), right: on('r'), bottom: on('b'), left: on('l') },
     columnSpan: c.span,
     verticalMerge: more ? VerticalMergeType.CONTINUE : (c.rows ?? 1) > 1 ? VerticalMergeType.RESTART : undefined,
     verticalAlign: rules ? VerticalAlign.BOTTOM : VerticalAlign.CENTER,
     shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
     width: { size: twipOf(w), type: WidthType.DXA },
-    margins: { top: empty ? 0 : mmT(pad), bottom: empty ? 0 : mmT(pad), left: c.small || empty || rules ? 0 : 60, right: c.small || empty || rules ? 0 : 60 },
+    margins: { top: bare ? 0 : mmT(pad), bottom: bare ? 0 : mmT(pad), left: c.small || bare || rules ? 0 : 60, right: c.small || bare || rules ? 0 : 60 },
   });
 }
 
@@ -317,7 +324,7 @@ function gridTable(b: { cols: number[]; rows: GridRow[]; frame?: boolean; dense?
       const rest = (up ? up.left : (c.rows ?? 1)) - 1;
       const w = ws.slice(at, at + span).reduce((a, x) => a + x, 0);
       const edge = b.frame ? { top: n === 0, bottom: n === b.rows.length - 1, left: at === 0, right: at + span >= ws.length } : undefined;
-      cells.push(gridCell(c, w, s, keep, edge, !!up, brand, rules, b.dense));
+      cells.push(gridCell(c, w, s, keep, r.mm ?? rowMm(s, s.k), edge, !!up, brand, rules, b.dense));
       if (rest > 0) held.set(at, { c, left: rest });
       else held.delete(at);
       at += span;

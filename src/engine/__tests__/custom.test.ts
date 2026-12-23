@@ -134,6 +134,22 @@ describe('양쪽이 서명하는 문서의 우리 회사 쪽', () => {
   });
 });
 
+describe('빈 서명 칸', () => {
+  it('워드에서 서명 밑줄 위에 글을 써도 잘리지 않게 본문 줄 높이를 둔다', async () => {
+    const { renderDocxBuffer } = await import('../render-docx');
+    const { default: JSZip } = await import('jszip');
+    for (const id of ['us-termination-letter', 'us-nda', 'us-promissory-note']) {
+      for (const style of [null, 'corporate', 'global-startup', 'government'] as const) {
+        const zip = await JSZip.loadAsync(await renderDocxBuffer(buildDoc(getTemplate(id)!, {}), { style }));
+        const xml = await zip.file('word/document.xml')!.async('string');
+        const cells = (xml.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).filter((c) => /<w:bottom w:val="single"/.test(c) && !/<w:t[ >]/.test(c));
+        expect(cells.length).toBeGreaterThan(0);
+        for (const c of cells) expect(Number(/w:line="(\d+)"/.exec(c)![1])).toBeGreaterThan(240);
+      }
+    }
+  });
+});
+
 describe('회사 정보 초기화', () => {
   it('회사 정보로 채운 칸과 직인만 빼고, 직접 고친 칸은 남긴다', () => {
     const tpl = getTemplate('quotation')!;
