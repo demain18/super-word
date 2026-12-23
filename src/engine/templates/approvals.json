@@ -108,6 +108,15 @@
         "us-work-order",
         "us-packing-slip"
       ]
+    },
+    {
+      "date": "2026-12-24",
+      "approval": "검사 결과와 확인하지 못한 법 기준, SEO 보고를 보여준 뒤 사용자가 승인함(\"ㅇㅇ 그러고작업종료\")",
+      "evidence": "미국 법률 서식 사이트 4곳 중 3곳의 인기 목록, 구글 트렌드 12개월. docs/TEMPLATES.md 6절부터 8절",
+      "ids": [
+        "us-lease-agreement",
+        "us-eviction-notice"
+      ]
     }
   ]
 }

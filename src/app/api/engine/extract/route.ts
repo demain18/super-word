@@ -27,6 +27,8 @@ export async function POST(req: NextRequest) {
     const text = String(body.text ?? '').trim().slice(0, 4000);
     if (!tpl || !text) return NextResponse.json({ error: 'BAD_REQUEST' }, { status: 400 });
 
+    // 직인, 브랜드 색 같은 숨은 값(__)은 Google에 보내지 않는다(개인정보처리방침 5항)
+    const plain = Object.fromEntries(Object.entries(body.values ?? {}).filter(([k]) => !k.startsWith('__')));
     const prompt = [
       `한국어 업무 문서 "${tpl.name}"의 입력 칸을 채운다. 오늘은 ${todayKst()}이다.`,
       '사용자 문장에 나온 정보만 뽑아 JSON 객체로 답한다. 문장에 없는 칸은 넣지 않는다. 추측하지 않는다.',
@@ -37,7 +39,7 @@ export async function POST(req: NextRequest) {
       'items 배열은 사용자 문장에 나온 행 전체를 적는다(기존 행을 고치는 요청이면 고친 전체 배열).',
       '칸 목록:',
       ...tpl.fields.map(describeField),
-      `현재 값: ${JSON.stringify(body.values ?? {}).slice(0, 3000)}`,
+      `현재 값: ${JSON.stringify(plain).slice(0, 3000)}`,
       `사용자 문장: ${text}`,
       '응답 형식: {"values": {...}, "message": "무엇을 채웠는지 한 문장"}',
     ].join('\n');

@@ -65,7 +65,7 @@ function runs(list: Inline[], s: RS, extra: { bold?: boolean; size?: number; col
         new TextRun({
           text: p,
           font: s.font,
-          size: half(extra.size ?? s.bodyPt),
+          size: half(r.pt ?? extra.size ?? s.bodyPt),
           bold: extra.bold || r.bold,
           color: r.placeholder ? '808080' : extra.color,
           break: i > 0 ? 1 : undefined,

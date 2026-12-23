@@ -36,6 +36,7 @@ function inlinesRaw(runs: Inline[]): string {
     .map((r) => {
       let html = esc(r.text).replace(/\n/g, '<br>');
       if (r.bold) html = `<strong>${html}</strong>`;
+      if (r.pt) html = `<span style="font-size:${pt(r.pt)}">${html}</span>`;
       if (r.placeholder) return `<span class="ph" data-field="${esc(r.field ?? '')}">${html}</span>`;
       if (r.field) return `<span class="fv" data-field="${esc(r.field)}">${html}</span>`;
       return html;

@@ -9,6 +9,34 @@ export const metadata = {
 const h2: React.CSSProperties = { fontSize: 18, fontWeight: 700, marginBottom: 8 };
 const section: React.CSSProperties = { marginBottom: 24 };
 
+/** 국외 이전 고지 항목(개인정보 보호법 제28조의8). 위탁 업체나 서버 지역이 바뀌면 여기도 고친다 */
+const TRANSFERS = [
+  {
+    to: 'Railway Corporation',
+    contact: 'privacy@railway.com',
+    country: '싱가포르(서버와 데이터 보관), 미국(운영사)',
+    items: '회원 정보, 입력한 내용과 문서, 이용권과 다운로드 이력, 접속 기록',
+    purpose: '서비스 운영과 데이터 보관',
+    keep: '3항의 보유 기간까지',
+  },
+  {
+    to: 'Google LLC',
+    contact: 'https://support.google.com/policies/contact/general_privacy_form',
+    country: '미국과 Google이 시설을 둔 국가',
+    items: '소셜 로그인 정보, AI 기능에서 보낸 요청과 문서 내용, 글꼴을 내려받을 때의 IP 주소와 브라우저 정보',
+    purpose: '로그인 인증, AI 답변 생성, 웹 글꼴 제공',
+    keep: 'AI 요청과 답변은 55일, 그 밖의 정보는 Google 개인정보처리방침에 따름',
+  },
+  {
+    to: 'Paddle.com Market Limited',
+    contact: 'privacy@paddle.com',
+    country: '영국과 Paddle 계열사가 있는 미국, 아일랜드, 캐나다',
+    items: '이메일 주소, 결제와 환불 정보',
+    purpose: '결제, 환불, 세금 처리(판매 대행)',
+    keep: 'Paddle 개인정보처리방침에 따름',
+  },
+];
+
 export default function PrivacyPage() {
   return (
     <DocPage lang="ko" title="개인정보처리방침" date="시행일: 2026년 12월 23일" top={<BackButton />}>
@@ -36,9 +64,18 @@ export default function PrivacyPage() {
               이력, 이용권 보유 및 차감 내역, 법적 고지 동의 기록(동의 시각, 고지 버전)
             </li>
             <li>
+              <strong>AI 기능 이용 시:</strong> 이용자가 AI에 보낸 요청 문장, 그때 작성하던 문서의 입력값과 본문,
+              문서에서 선택한 부분. 이 내용은 답을 만들기 위해 Google에 전송됩니다(5항 참고). 회사는 AI 사용 기록으로
+              기능 종류, 사용량, 이용 시각을 남기며 이 기록에 요청 문장은 넣지 않습니다.
+            </li>
+            <li>
               <strong>자동 수집:</strong> 접속 로그, 쿠키, 기기·브라우저 정보(서비스 제공 및 부정 이용 방지 목적)
             </li>
           </ul>
+          <p style={{ marginTop: 8 }}>
+            &lsquo;회사 정보&rsquo;에 저장한 상호, 주소, 직인 이미지는 이용자의 브라우저에만 보관됩니다. 문서에 넣은
+            회사 정보는 그 문서의 일부로 저장됩니다.
+          </p>
         </section>
 
         <section style={section}>
@@ -46,6 +83,7 @@ export default function PrivacyPage() {
           <ul style={{ paddingLeft: 18 }}>
             <li>회원 식별 및 로그인, 본인 확인</li>
             <li>문서 생성·다운로드 등 서비스 제공 및 이용권 관리</li>
+            <li>AI를 이용한 입력값 정리, 문서 초안 작성과 수정</li>
             <li>결제 처리, 환불 및 청구 관련 업무</li>
             <li>고객 문의 응대 및 분쟁 처리</li>
             <li>부정 이용 방지 및 서비스 개선</li>
@@ -56,6 +94,7 @@ export default function PrivacyPage() {
           <h2 style={h2}>3. 보유 및 이용 기간</h2>
           <ul style={{ paddingLeft: 18 }}>
             <li>회원 정보: 회원 탈퇴 시 지체 없이 파기. 단, 관계 법령에 따라 보존이 필요한 경우 해당 기간 동안 보관합니다.</li>
+            <li>작업한 문서: 이용자(브라우저)마다 최근 작업 99건까지 보관하며, 넘으면 오래된 것부터 삭제합니다.</li>
             <li>전자상거래법에 따른 보존:
               <ul style={{ paddingLeft: 18, marginTop: 6 }}>
                 <li>계약 또는 청약철회 등에 관한 기록: 5년</li>
@@ -81,12 +120,43 @@ export default function PrivacyPage() {
           <ul style={{ paddingLeft: 18, marginTop: 6 }}>
             <li><strong>Paddle:</strong> 결제, 환불, 세금 처리 및 결제 도용 방지(판매 대행사)</li>
             <li><strong>Railway Corporation:</strong> 서비스 운영 및 데이터 보관(클라우드 인프라)</li>
-            <li><strong>Google LLC:</strong> 소셜 로그인(인증) 처리</li>
+            <li><strong>Google LLC:</strong> 소셜 로그인(인증) 처리, AI 기능(Gemini API) 처리</li>
+          </ul>
+          <p style={{ marginTop: 14 }}><strong>AI 기능에서 Google로 전송되는 정보</strong></p>
+          <ul style={{ paddingLeft: 18, marginTop: 6 }}>
+            <li>AI에 보낸 요청과 최근 대화, 작성 중인 문서의 입력값과 본문이 전송됩니다. 문서에 이름, 주소, 급여 같은 개인정보를 적었다면 함께 전송됩니다.</li>
+            <li>회원의 로그인 이름과 이메일, 결제 정보, 직인 이미지는 AI 요청에 붙여 보내지 않습니다.</li>
+            <li>Google은 부정 사용을 막기 위해 요청과 답변을 55일 동안 보관합니다. 그 밖의 이용 범위는 <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>Gemini API 이용약관</a>을 따릅니다.</li>
+            <li>주민등록번호, 계좌번호, 건강 정보처럼 민감한 내용은 AI에 보내지 마세요. AI를 쓰지 않고 입력 칸을 직접 채우면 Gemini로 전송되는 내용이 없습니다.</li>
           </ul>
         </section>
 
         <section style={section}>
-          <h2 style={h2}>6. 정보주체의 권리와 행사 방법</h2>
+          <h2 style={h2}>6. 개인정보의 국외 이전</h2>
+          <p>
+            회사는 이용자와의 계약을 이행하기 위해 아래와 같이 개인정보를 국외에서 처리하거나 보관합니다. 모두 서비스를
+            이용하는 시점에 암호화된 통신망(HTTPS)으로 전송됩니다.
+          </p>
+          {TRANSFERS.map((t) => (
+            <div key={t.to} style={{ marginTop: 14 }}>
+              <p><strong>{t.to}</strong> ({t.contact})</p>
+              <ul style={{ paddingLeft: 18, marginTop: 6 }}>
+                <li>이전 국가: {t.country}</li>
+                <li>이전 항목: {t.items}</li>
+                <li>이용 목적: {t.purpose}</li>
+                <li>보유 기간: {t.keep}</li>
+              </ul>
+            </div>
+          ))}
+          <p style={{ marginTop: 14 }}>
+            국외 이전을 원하지 않으면 해당 기능을 쓰지 않거나 9항의 문의처로 거부 의사를 알려 주시면 됩니다. AI 이전을
+            거부하면 AI 기능만, Paddle 이전을 거부하면 결제만 이용할 수 없습니다. Railway는 서비스 운영과 문서 보관에
+            꼭 필요해, 거부하면 서비스를 이용할 수 없습니다.
+          </p>
+        </section>
+
+        <section style={section}>
+          <h2 style={h2}>7. 정보주체의 권리와 행사 방법</h2>
           <p>
             이용자는 언제든지 본인의 개인정보에 대한 열람·정정·삭제·처리정지를 요청할 수 있으며, 회원 탈퇴를
             통해 개인정보 수집·이용 동의를 철회할 수 있습니다. 요청은 아래 문의처로 접수해 주시면 지체 없이
@@ -95,7 +165,7 @@ export default function PrivacyPage() {
         </section>
 
         <section style={section}>
-          <h2 style={h2}>7. 개인정보의 파기</h2>
+          <h2 style={h2}>8. 개인정보의 파기</h2>
           <p>
             개인정보는 보유기간이 경과하거나 처리 목적이 달성되면 지체 없이 파기합니다. 전자적 파일은 복구가
             불가능한 방법으로 영구 삭제하며, 출력물 등은 분쇄 또는 소각합니다.
@@ -103,7 +173,7 @@ export default function PrivacyPage() {
         </section>
 
         <section style={section}>
-          <h2 style={h2}>8. 개인정보 보호책임자</h2>
+          <h2 style={h2}>9. 개인정보 보호책임자</h2>
           <ul style={{ paddingLeft: 18 }}>
             <li>성명: {COMPANY_INFO.ceo}</li>
             <li>상호: {COMPANY_INFO.name}</li>

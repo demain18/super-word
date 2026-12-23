@@ -16,6 +16,7 @@ import { JP3_SAMPLES } from './templates/jp3';
 import { US4_SAMPLES } from './templates/us4';
 import { US5_SAMPLES } from './templates/us5';
 import { US6_SAMPLES } from './templates/us6';
+import { US7_SAMPLES } from './templates/us7';
 import { JP4_SAMPLES } from './templates/jp4';
 
 /**
@@ -40,6 +41,7 @@ export const SAMPLE_VALUES: Record<string, Values> = {
   ...US4_SAMPLES,
   ...US5_SAMPLES,
   ...US6_SAMPLES,
+  ...US7_SAMPLES,
   ...JP4_SAMPLES,
   'employment-contract': {
     employer: '새벽솔루션', employerCeo: '박서준', employerBizNo: '220-81-62517', employerAddr: '서울특별시 마포구 월드컵로 12, 5층',

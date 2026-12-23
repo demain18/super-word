@@ -2,7 +2,7 @@
 
 `npm test`가 자동으로 다시 쓰는 파일입니다. 직접 고치지 마세요. 기준은 `src/lib/seo-audit.ts`에 있습니다.
 
-소개 페이지 94개 중 이상 없음 78개, 확인할 것 16개, 오류 0개.
+소개 페이지 96개 중 이상 없음 79개, 확인할 것 17개, 오류 0개.
 
 페이지 주소는 `/templates/{id}`이고, 모두 `sitemap.xml`에 들어갑니다.
 
@@ -83,6 +83,8 @@
 | us-business-plan | en | Business Plan Template for Word (docx) \| SuperWord | Business Plan Template. Business plan in the SBA order: executive summary, market analysis, organization, marketing, funding request and 3-year projections. | 같은 분야의 다른 양식 링크가 없음 |
 | us-work-order | en | Work Order Template for Word (docx) \| SuperWord | Work Order Template. Work order with customer, job location, work requested, labor and materials totals, authorization and completion sign-off. | 이상 없음 |
 | us-packing-slip | en | Packing Slip Template for Word (docx) \| SuperWord | Packing Slip Template. Packing slip with quantities ordered, shipped and backordered, tracking, package count and return instructions. | 이상 없음 |
+| us-lease-agreement | en | Residential Lease Agreement Template for Word (docx) \| SuperWord | Residential Lease Agreement Template. Lease with rent, deposit, repair and entry terms, state notices, lead paint disclosure and move-in checklist. | 제목이 길어 잘릴 수 있음(64/60) |
+| us-eviction-notice | en | Eviction Notice Template for Word (docx) \| SuperWord | Eviction Notice Template. Notice for unpaid rent, a lease violation or ending a tenancy, with state notice periods and proof of service. | 이상 없음 |
 | jp-invoice | ja | 請求書 テンプレート Word(docx) \| SuperWord | 請求書 テンプレート。適格請求書(インボイス)の記載事項を満たす請求書。登録番号、税率ごとの合計と消費税額、軽減税率の表示まで自動。入力してWordで受け取れます。 | 이상 없음 |
 | jp-quotation | ja | 御見積書 テンプレート Word(docx) \| SuperWord | 御見積書 テンプレート。有効期限、納期、支払条件を入れた見積書。税率ごとの小計と消費税、税込合計を自動計算。入力してWordで受け取れます。 | 이상 없음 |
 | jp-meeting-minutes | ja | 議事録 テンプレート Word(docx) \| SuperWord | 議事録 テンプレート。会議名、日時、出席者、議題、議事内容、決定事項、担当と期限つきのToDoを1枚にまとめる議事録。入力してWordで受け取れます。 | 이상 없음 |

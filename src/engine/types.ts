@@ -71,6 +71,8 @@ export interface Inline {
   bold?: boolean;
   field?: string;
   placeholder?: boolean;
+  /** 글자 크기를 법이 정한 고지문에만 쓴다(캘리포니아 12포인트 등). 없으면 스타일의 본문 크기 */
+  pt?: number;
 }
 
 export type Align = 'left' | 'center' | 'right';

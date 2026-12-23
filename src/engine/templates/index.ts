@@ -13,6 +13,7 @@ import { JP3 } from './jp3';
 import { US4 } from './us4';
 import { US5 } from './us5';
 import { US6 } from './us6';
+import { US7 } from './us7';
 import { JP4 } from './jp4';
 import { US } from './us';
 import { US2 } from './us2';
@@ -39,7 +40,7 @@ export const CATEGORIES: CategoryInfo[] = [
 ];
 
 /** 내린 양식(retired)까지 모두. 저장된 문서를 열 때 쓴다 */
-export const TEMPLATES: TemplateDef[] = [...HR, ...ORG, ...OPS, ...BIZ, ...TRADE, ...REPORT, ...WORK, ...KR2, ...KR3, ...US, ...US2, ...US3, ...US4, ...US5, ...US6, ...JP, ...JP2, ...JP3, ...JP4];
+export const TEMPLATES: TemplateDef[] = [...HR, ...ORG, ...OPS, ...BIZ, ...TRADE, ...REPORT, ...WORK, ...KR2, ...KR3, ...US, ...US2, ...US3, ...US4, ...US5, ...US6, ...US7, ...JP, ...JP2, ...JP3, ...JP4];
 
 export const countryOf = (t: TemplateDef): Country => t.country ?? 'KR';
 
