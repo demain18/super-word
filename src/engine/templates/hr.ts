@@ -4,8 +4,11 @@ import {
   F,
   approval,
   articles,
+  bodyCell,
   chapter,
   col,
+  form,
+  formGroup,
   heading,
   itemsTable,
   kv,
@@ -15,7 +18,6 @@ import {
   para,
   section,
   signature,
-  stats,
   table,
   textOf,
   title,
@@ -173,15 +175,16 @@ export const employmentContract: TemplateDef = {
     return [
       title('근로계약서'),
       para(ctx, 'intro', '{{employer|사업주}}(이하 "사업주"라 한다)와 {{employee|근로자}}(이하 "근로자"라 한다)는 다음과 같이 근로계약을 체결하고, 성실히 이행할 것을 약정한다.'),
-      table(
-        'parties',
-        ['구분', '상호(성명)', '대표자(생년월일)', '소재지(주소)'],
-        [
-          ['사업주', val(ctx, 'employer', '사업체명'), val(ctx, 'employerCeo', '대표자'), val(ctx, 'employerAddr', '소재지')],
-          ['근로자', val(ctx, 'employee', '성명'), val(ctx, 'employeeBirth', '생년월일'), val(ctx, 'employeeAddr', '주소')],
-        ],
-        { widths: [10, 24, 22, 44], align: ['center', 'left', 'left', 'left'] }
-      ),
+      form('parties', [
+        formGroup('사업주', [
+          [['사업체명', val(ctx, 'employer', '사업체명')], ['대표자', val(ctx, 'employerCeo', '대표자')]],
+          [['소재지', val(ctx, 'employerAddr', '소재지')]],
+        ]),
+        formGroup('근로자', [
+          [['성명', val(ctx, 'employee', '성명')], ['생년월일', val(ctx, 'employeeBirth', '생년월일')]],
+          [['주소', val(ctx, 'employeeAddr', '주소')]],
+        ]),
+      ]),
 
       ...art('term', '근로계약기간', [
         fixed ? '근로계약기간은 {{start}}부터 {{end|종료일}}까지로 한다.' : '근로계약기간은 {{start}}부터 기간의 정함이 없는 것으로 한다.',
@@ -223,20 +226,10 @@ export const employmentContract: TemplateDef = {
       table('wage-table', ['항목', '월 금액', '비고'], wageRows, {
         widths: [26, 26, 48],
         align: ['center', 'right', 'left'],
-        foot: [{ label: '월 임금 총액', value: total > 0 ? [{ text: formatWon(total), bold: true }] : [{ text: '[자동 계산]', placeholder: true }] }],
+        foot: [{ label: '월 임금 총액', at: 1, value: total > 0 ? [{ text: formatWon(total), bold: true }] : [{ text: '[자동 계산]', placeholder: true }] }],
       }),
       ...(hourly > 0
-        ? [
-            stats('wage-stats', [
-              { label: '월 임금 총액', value: formatWon(total), accent: true },
-              { label: part ? '시급' : '통상시급(환산)', value: formatWon(hourly), sub: `월 ${mh}시간 기준` },
-              {
-                label: '2026년 최저임금 대비',
-                value: hourly >= MIN_WAGE_2026 ? `+${formatWon(hourly - MIN_WAGE_2026)}` : `${formatWon(MIN_WAGE_2026 - hourly)} 부족`,
-                sub: `최저 시급 ${formatWon(MIN_WAGE_2026)}`,
-              },
-            ]),
-          ]
+        ? [note(ctx, 'wage-note', `※ ${part ? '시급' : '통상시급 환산액'} ${formatWon(hourly)}(월 ${mh}시간 기준), 2026년 최저시급 ${formatWon(MIN_WAGE_2026)}`)]
         : []),
       ...(() => {
         // 표 뒤에 ②항부터 이어 쓴다
@@ -300,7 +293,7 @@ export const employmentContract: TemplateDef = {
       ...(ctx.has('extra') ? [...art('extra', '특약 사항', []), lines(ctx, 'c-extra-list', 'extra', true)] : []),
       ...art('etc', '기타', '이 계약에 정하지 않은 사항은 근로기준법 등 관계 법령과 사업주의 취업규칙에 따른다.'),
 
-      note(ctx, 'copies', '※ 이 계약서는 2부를 작성하여 사업주와 근로자가 서명 또는 날인한 후 각 1부씩 보관한다.'),
+      para(ctx, 'copies', '이 계약의 성립을 증명하기 위하여 계약서 2부를 작성하여 사업주와 근로자가 서명 또는 날인한 후 각 1부씩 보관한다.'),
       signature(ctx, 'signDate', [
         { title: '사업주', self: true, lines: [['사업체명', 'employer'], ['대표자', 'employerCeo'], ['소재지', 'employerAddr']] },
         { title: '근로자', lines: [['성명', 'employee'], ['생년월일', 'employeeBirth'], ['주소', 'employeeAddr']] },
@@ -415,15 +408,20 @@ export const nda: TemplateDef = {
           ? '{{partyA|갑}}(이하 "갑"이라 한다)과 {{partyB|을}}(이하 "을"이라 한다)은 {{purpose}}(이하 "본 목적"이라 한다)와 관련하여 서로 제공하는 비밀정보를 보호하기 위하여 다음과 같이 계약을 체결한다.'
           : '{{partyA|갑}}(이하 "갑"이라 한다)과 {{partyB|을}}(이하 "을"이라 한다)은 {{purpose}}(이하 "본 목적"이라 한다)와 관련하여 갑이 을에게 제공하는 비밀정보를 보호하기 위하여 다음과 같이 계약을 체결한다.'
       ),
-      table(
-        'parties',
-        ['구분', '상호', '대표자', '주소'],
-        [
-          ['갑', val(ctx, 'partyA', '상호'), val(ctx, 'partyACeo', '대표자'), val(ctx, 'partyAAddr', '주소')],
-          ['을', val(ctx, 'partyB', '상호'), val(ctx, 'partyBCeo', '대표자'), val(ctx, 'partyBAddr', '주소')],
-        ],
-        { widths: [8, 26, 16, 50], align: ['center', 'left', 'left', 'left'] }
-      ),
+      form('parties', [
+        formGroup(mutual ? '갑' : '갑\n(제공자)', [
+          [['상호', val(ctx, 'partyA', '상호')], ['대표자', val(ctx, 'partyACeo', '대표자')]],
+          [['주소', val(ctx, 'partyAAddr', '주소')]],
+        ]),
+        formGroup(mutual ? '을' : '을\n(수령자)', [
+          [['상호', val(ctx, 'partyB', '상호')], ['대표자', val(ctx, 'partyBCeo', '대표자')]],
+          [['주소', val(ctx, 'partyBAddr', '주소')]],
+        ]),
+        formGroup('계약\n개요', [
+          [['제공 목적', val(ctx, 'purpose')]],
+          [['계약기간', [{ text: `계약일부터 ${ctx.s('term') || '2년'}`, field: 'term' }]], ['종료 후 유지', [{ text: ctx.s('survival') || '3년', field: 'survival' }]]],
+        ]),
+      ]),
       ...art('purpose', '목적', `이 계약은 본 목적을 위하여 ${mutual ? '각 당사자가 상대방에게' : '갑이 을에게'} 제공하는 비밀정보의 보호와 사용에 관한 사항을 정함을 목적으로 한다.`),
       ...art('def', '비밀정보의 정의', [
         `이 계약에서 "비밀정보"란 서면, 구두, 전자적 형태 등 제공 방법과 관계없이 ${discloser}${mutual ? '가' : '이'} ${recipient}에게 제공하는 정보로서 다음 각 호의 것을 말한다.`,
@@ -539,52 +537,36 @@ export const jobDescription: TemplateDef = {
     return [
       title('직무기술서'),
       approval(['작성', '검토', '승인']),
-      heading('h-1', '1. 직무 개요'),
-      kv(ctx, 'overview', [
-        ['직무명', 'jobTitle'],
-        ['소속 부서', 'dept'],
-        ['직급', 'grade'],
-        ['보고 대상', 'reportsTo'],
-        ['고용 형태', 'workType'],
-        ['근무시간', 'hours'],
+      section('h-1', '1. 직무 개요'),
+      form('overview', [
+        formGroup('', [
+          [['직무명', val(ctx, 'jobTitle')], ['소속 부서', val(ctx, 'dept')]],
+          [['직급', val(ctx, 'grade')], ['보고 대상', val(ctx, 'reportsTo')]],
+          [['고용 형태', val(ctx, 'workType')], ['근무시간', val(ctx, 'hours')]],
+          [['출장', val(ctx, 'travel')], ['협업 부서', val(ctx, 'collab')]],
+          [bodyCell(ctx, '직무 목적', 'purpose', 18)],
+        ]),
       ]),
-      heading('h-2', '2. 직무 목적'),
-      textOf(ctx, 'purpose-b', 'purpose'),
-      heading('h-3', '3. 주요 책임과 과업'),
+      section('h-3', '2. 주요 책임과 과업'),
       itemsTable(ctx, 'duties-table', 'duties', {
         numbered: true,
-        foot: [{ label: '비중 합계', value: [{ text: sum > 0 ? `${formatNumber(sum)}%` : '[자동 계산]', bold: sum > 0, placeholder: sum === 0 || undefined }] }],
+        foot: [{ label: '비중 합계', at: 3, value: [{ text: sum > 0 ? `${formatNumber(sum)}%` : '[자동 계산]', bold: sum > 0, placeholder: sum === 0 || undefined }] }],
       }),
       note(ctx, 'duties-note', '※ 비중은 연간 업무시간 기준이며 합계가 100%가 되도록 작성한다. 성과 지표는 측정할 수 있는 기준으로 적는다.'),
-      heading('h-4', '4. 자격 요건'),
-      kv(
-        ctx,
-        'qual',
-        [
-          ['학력', 'edu'],
-          ['경력', 'career'],
-          ['자격 및 면허', 'certs'],
-          ['우대 사항', 'prefer'],
-        ],
-        1
-      ),
-      heading('h-5', '5. 필요 역량'),
-      lines(ctx, 'skills-list', 'skills'),
-      heading('h-6', '6. 근무 조건과 협업'),
-      kv(
-        ctx,
-        'cond',
-        [
-          ['출장', 'travel'],
-          ['주요 협업 부서', 'collab'],
-        ],
-        1
-      ),
-      heading('h-8', '7. 확인'),
+      section('h-4', '3. 자격 요건과 역량'),
+      form('qual', [
+        formGroup('자격\n요건', [
+          [['학력', val(ctx, 'edu')]],
+          [['경력', val(ctx, 'career')]],
+          [['자격, 면허', val(ctx, 'certs')]],
+          [bodyCell(ctx, '우대 사항', 'prefer', 12)],
+        ]),
+        formGroup('역량', [[bodyCell(ctx, '필요 역량', 'skills', 20)]]),
+      ]),
       para(ctx, 'confirm', '위 직무 내용을 확인하였으며, 직무 내용이 바뀌는 경우 이 기술서를 개정한다.'),
       signature(ctx, 'writeDate', [
         { title: '작성자', lines: [['성명', 'writer'], ['소속', 'dept']] },
-        { title: '직무 담당자', lines: [['직무', 'jobTitle']] },
+        { title: '직무\n담당자', lines: [['직무', 'jobTitle']] },
       ]),
     ];
   },
@@ -661,8 +643,19 @@ export const workRules: TemplateDef = {
           : '회사는 확정기여형 퇴직연금제도를 설정하며, 매년 연간 임금 총액의 12분의 1 이상을 근로자의 계정에 납입한다.';
 
     return [
+      {
+        id: 'cover',
+        type: 'cover',
+        title: '취 업 규 칙',
+        lines: [
+          { label: '시행일', value: [ctx.v('effectiveDate', '시행일')] },
+          { label: '관리 부서', value: [ctx.v('hrDept', '관리 부서')] },
+          ...(ctx.has('ceo') ? [{ label: '대표자', value: [ctx.v('ceo', '대표자')] }] : []),
+        ],
+        org: [ctx.v('company', '회사명')],
+      },
+      { id: 'toc', type: 'toc' },
       title('취업규칙'),
-      para(ctx, 'sub', '{{company|회사}}', 'center'),
 
       chapter('ch1', '제1장 총칙'),
       ...art('purpose', '목적', '이 규칙은 {{company|회사}}(이하 "회사"라 한다)에 근무하는 근로자의 근로조건과 복무에 관한 사항을 정함을 목적으로 한다.'),
@@ -737,7 +730,7 @@ export const workRules: TemplateDef = {
       ]),
       ...art('promote', '연차휴가 사용 촉진', '회사는 근로기준법 제61조에 따라 연차휴가 사용을 촉진할 수 있으며, 촉진 조치에도 사용하지 않은 휴가에 대하여는 보상하지 않는다.'),
       ...art('special', '경조휴가', ['근로자가 다음 경조사에 해당하는 경우 유급 경조휴가를 준다.']),
-      table('special-table', ['구분', '대상', '휴가 일수'], SPECIAL_LEAVE.map((r) => [...r]), { widths: [18, 62, 20], align: ['center', 'left', 'center'] }),
+      table('special-table', ['구분', '대상', '휴가 일수'], SPECIAL_LEAVE.map((r) => [...r]), { merge: 1, widths: [18, 62, 20], align: ['center', 'left', 'center'] }),
       ...art('maternity', '출산전후휴가 및 유산, 사산 휴가', [
         '임신 중인 여성 근로자에게 출산 전과 출산 후를 통하여 90일(한 번에 둘 이상 자녀를 임신한 경우 120일)의 출산전후휴가를 주며, 출산 후에 45일(둘 이상 자녀의 경우 60일) 이상이 되도록 한다.',
         '유산이나 사산한 근로자가 청구하면 임신 기간에 따라 법령이 정한 기간의 휴가를 준다.',

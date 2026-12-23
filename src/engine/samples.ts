@@ -10,6 +10,7 @@ import { OPS_SAMPLES } from './templates/ops';
 import { ORG_SAMPLES } from './templates/org';
 import { TRADE_SAMPLES } from './templates/trade';
 import { KR2_SAMPLES } from './templates/kr2';
+import { KR3_SAMPLES } from './templates/kr3';
 import { US3_SAMPLES } from './templates/us3';
 import { JP3_SAMPLES } from './templates/jp3';
 
@@ -29,6 +30,7 @@ export const SAMPLE_VALUES: Record<string, Values> = {
   ...ORG_SAMPLES,
   ...TRADE_SAMPLES,
   ...KR2_SAMPLES,
+  ...KR3_SAMPLES,
   ...US3_SAMPLES,
   ...JP3_SAMPLES,
   'employment-contract': {

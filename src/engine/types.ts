@@ -76,7 +76,8 @@ export interface Inline {
 export type Align = 'left' | 'center' | 'right';
 
 export type Block =
-  | { id: string; type: 'title'; text: string }
+  /** sub: 제목 아래 작은 글. roles: 제목 옆에 붙는 결재란(compose.ts가 approval 블록을 합친다) */
+  | { id: string; type: 'title'; text: string; sub?: string; roles?: { id: string; names: string[] } }
   /** level 1: 장(가운데, 크게), 2: 절(기본), 3: 조항 제목(본문보다 조금 크게) */
   | { id: string; type: 'heading'; text: string; level?: 1 | 2 | 3 }
   /** note: 작은 회색 안내 문구(※ 등) */
@@ -92,18 +93,91 @@ export type Block =
       align?: Align[];
       rows: Inline[][][];
       foot?: KvRow[];
+      /** 남는 자리만큼 빈 행을 깔아 A4 한 장을 채운다(fit.ts) */
+      fill?: boolean;
+      /** 다음 표와 간격 없이 붙여 한 틀로 보이게 한다 */
+      join?: boolean;
+      /** 앞에서부터 이 수만큼의 열은 같은 값이 이어지면 세로로 합친다 */
+      merge?: number;
+      /** 표 오른쪽 위 작은 글. (단위: 원) 등 */
+      cap?: string;
     }
-  | { id: string; type: 'callout'; label: string; value: Inline[] }
+  /** 자유 칸 그림: 조직도, 일정 막대표. 선과 바탕을 칸마다 정한다(diagram.ts) */
+  | { id: string; type: 'grid'; cols: number[]; rows: GridRow[]; /** 표처럼 바깥 선을 굵게, 안쪽 선을 옅게 그린다(일정표) */ frame?: boolean }
+  /** 표지. 혼자 한 쪽을 쓴다 */
+  | { id: string; type: 'cover'; title: string; sub?: Inline[]; lines: KvRow[]; org: Inline[] }
+  /** 목차. items를 비워 두면 문서의 장, 절 제목으로 채운다. 혼자 한 쪽을 쓴다 */
+  | { id: string; type: 'toc'; items?: Array<{ text: string; range?: string }> }
+  /** 묶음 표: 왼쪽에 세로로 합친 묶음 이름(인적 사항, 재직 사항)이 있는 정보표 */
+  | { id: string; type: 'form'; groups: FormGroup[] }
+  /** 거래 서류 머리: 왼쪽은 받는 곳과 문서 정보, 오른쪽은 도장이 찍히는 공급자 표 */
+  | { id: string; type: 'masthead'; to: Inline[]; lines: Inline[][]; party: FormGroup }
+  | { id: string; type: 'callout'; label: string; value: Inline[]; join?: boolean }
   | { id: string; type: 'approval'; roles: string[] }
   /** 회색 바탕 요약 상자(보고서 맨 앞 핵심 요약, 계약 요약 등) */
   | { id: string; type: 'summary'; label: string; items: Inline[][] }
   /** 숫자 칸 여러 개를 한 줄로(완료 건수, 평균 진척 등) */
   | { id: string; type: 'stats'; items: StatItem[] }
-  | { id: string; type: 'signature'; date?: Inline[]; parties: SignatureParty[] };
+  | {
+      id: string;
+      type: 'signature';
+      date?: Inline[];
+      parties: SignatureParty[];
+      /** 증명서처럼 회사 이름과 대표자를 가운데 크게 쓰고 도장을 겹쳐 찍는 모양 */
+      /** plain: 저장된 직인을 넣지 않고 (인)만 쓴다 */
+      issuer?: { name: Inline[]; rep: Inline[]; info?: Inline[]; plain?: boolean };
+      /** 맨 아래 크게 쓰는 받는 곳(○○ 대표이사 귀하) */
+      to?: Inline[];
+      /** 날짜 위, 이름 위, 받는 곳 위 여백(mm). 남는 자리에 맞춰 fit.ts가 정한다 */
+      gaps?: [number, number, number?];
+    };
+
+/** none: 선과 바탕 없음, head: 진한 이름 칸, box: 테두리 칸, bar: 색을 채운 막대 */
+export interface GridCell {
+  runs?: Inline[];
+  span?: number;
+  rows?: number;
+  kind?: 'none' | 'head' | 'box' | 'bar';
+  /** 선을 그을 변(t, r, b, l). head와 box는 비우면 네 변 모두 */
+  edge?: string;
+  align?: Align;
+  /** 본문보다 작은 글씨 */
+  small?: boolean;
+}
+export interface GridRow {
+  cells: GridCell[];
+  /** 행 높이(mm). 없으면 보통 행 */
+  mm?: number;
+}
+
+/** 묶음 표의 한 줄. 칸이 하나면 끝까지 늘리고, 이름이 비면 값만 쓴다 */
+export type FormRow = FormCell[];
+export interface FormCell extends KvRow {
+  /** 값 뒤에 (인)을 붙인다. true면 직인까지 찍고, 'text'면 글자만 쓴다 */
+  seal?: boolean | 'text';
+  /** 여러 문단짜리 본문. 있으면 value 대신 쓴다 */
+  paras?: CellPara[];
+  /** 최소 높이(mm). 글을 위에서부터 쓰고, 한 장에 자리가 남으면 늘어난다 */
+  tall?: number;
+  /** 줄 전체를 차지하는 소제목 띠 */
+  bar?: boolean;
+}
+/** 칸 안의 문단. mark(1., -)가 있으면 내어쓴다 */
+export interface CellPara {
+  runs: Inline[];
+  mark?: string;
+}
+export interface FormGroup {
+  /** 줄바꿈(\n)으로 세로 배치를 정한다. 비우면 묶음 칸 없이 그린다 */
+  label?: string;
+  rows: FormRow[];
+}
 
 export interface KvRow {
   label: string;
   value: Inline[];
+  /** 표 합계 줄에서 값이 놓일 열 번호. 없으면 마지막 열 */
+  at?: number;
 }
 
 export interface SignatureParty {
@@ -122,8 +196,8 @@ export interface StatItem {
   accent?: boolean;
 }
 
-/** 문서 모양. contract: 조항형 계약서, trade: 견적서 같은 거래 서류, report: 보고서, standard: 그 밖 */
-export type DocLayout = 'contract' | 'trade' | 'report' | 'standard';
+/** 문서 모양. contract: 조항형 계약서, trade: 견적서 같은 거래 서류, report: 보고서, form: 칸을 채우는 한 장짜리 서식, standard: 그 밖 */
+export type DocLayout = 'contract' | 'trade' | 'report' | 'form' | 'standard';
 
 /** 회사 로고와 직인(data URL) */
 export interface DocBrand {
@@ -181,6 +255,8 @@ export interface TemplateDef {
   summary: string;
   /** 문서 상세의 "이 문서 정보" 목록 */
   about: string[];
+  /** 소개 페이지의 '문서 구성'. 절 제목이나 묶음 이름이 없는 양식만 적는다(있으면 문서에서 뽑는다) */
+  parts?: string[];
   /** 검증 수준. high면 관할과 법적 요건 검토가 필요한 문서 */
   risk: 'low' | 'high';
   /** 문서 언어. 없으면 ko */

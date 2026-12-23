@@ -1,5 +1,6 @@
 import type { Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
 import { formatNumber, formatWon, parseNumber } from '../format';
+import { barText, orgGrid, type OrgNode } from '../diagram';
 import {
   F,
   approval,
@@ -7,9 +8,10 @@ import {
   chapter,
   circled,
   col,
+  form,
+  formGroup,
   itemsTable,
   kv,
-  kvRows,
   note,
   numOf,
   section,
@@ -104,28 +106,38 @@ export const orgChart: TemplateDef = {
     ]);
     for (let i = body.length; i < 6; i++) body.push([[{ text: '' }], [{ text: '' }], [{ text: '' }], [{ text: '' }]]);
 
+    // 최상위가 하나면 그 조직이 꼭대기, 여럿이면 회사 이름 아래에 나란히 둔다
+    const node = (n: Unit): OrgNode => ({ name: trim(n.row.name), sub: [trim(n.row.leader), trim(n.row.count) ? `${formatNumber(parseNumber(n.row.count))}명` : ''].filter(Boolean).join(' / '), children: n.children.filter((c) => c.depth > n.depth).map(node) });
+    const blank = (n: number, children: OrgNode[] = []): OrgNode[] => Array.from({ length: n }, () => ({ name: ' ', children }));
+    const top: OrgNode = !roots.length
+      ? { name: '대표이사', children: blank(4, blank(3)) }
+      : roots.length === 1 && roots[0].children.length
+        ? node(roots[0])
+        : { name: ctx.s('company') || '회사명', sub: ctx.s('ceo') || undefined, children: roots.map(node) };
+
     return [
       title('조 직 도'),
-      kvRows('meta', [
-        ['회사명', [ctx.v('company')]],
-        ['대표자', [ctx.v('ceo')]],
-        ['기준일', [ctx.v('baseDate')]],
-        ['총원', total > 0 ? [{ text: `${formatNumber(total)}명`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]],
+      form('meta', [
+        formGroup('', [
+          [['회사명', [ctx.v('company')]], ['대표자', [ctx.v('ceo')]]],
+          [['기준일', [ctx.v('baseDate')]], ['총원', total > 0 ? [{ text: `${formatNumber(total)}명`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]]],
+        ]),
       ]),
+      orgGrid('chart', top, 'units'),
       section('tree-h', '1. 조직 구성'),
-      { id: 'tree', type: 'table', head: ['조직', '책임자', '주요 기능', '인원'], widths: [30, 16, 42, 12], align: ['left', 'left', 'left', 'right'], rows: body, foot: [{ label: '총원', value: [{ text: `${formatNumber(total)}명`, bold: true }] }] },
-      note(ctx, 'tree-note', '※ └ 표시는 바로 위 조직에 속한 하위 조직입니다. 인원은 해당 조직에 직접 속한 인원입니다.'),
-      section('div-h', '2. 부문별 인원'),
+      { id: 'tree', type: 'table', head: ['조직', '책임자', '주요 기능', '인원'], widths: [30, 16, 42, 12], align: ['left', 'center', 'left', 'right'], rows: body, foot: [{ label: '총원', value: [{ text: `${formatNumber(total)}명`, bold: true }] }] },
+      note(ctx, 'tree-note', '※ 인원은 해당 조직에 직접 속한 인원이며, 하위 조직까지 더한 인원은 아래 표에 정리하였다.'),
+      section('div-h', '2. 부문별 인원(하위 조직 포함)'),
       table(
         'divisions',
-        ['부문', '책임자', '하위 조직 수', '인원(하위 포함)', '구성비'],
+        ['부문', '책임자', '하위 조직', '인원', '구성비'],
         divisions.length
           ? divisions.map((d) => {
               const hc = headcount(d);
-              return [trim(d.row.name), trim(d.row.leader), `${d.children.length}개`, `${formatNumber(hc)}명`, total > 0 ? `${Math.round((hc / total) * 100)}%` : ''];
+              return [trim(d.row.name), trim(d.row.leader), `${d.children.length}개`, `${formatNumber(hc)}명`, total > 0 ? `${barText((hc / total) * 100)} ${Math.round((hc / total) * 100)}%` : ''];
             })
           : [['', '', '', '', '']],
-        { widths: [28, 18, 16, 20, 18], align: ['left', 'left', 'center', 'right', 'right'] }
+        { widths: [24, 18, 14, 14, 30], align: ['left', 'center', 'center', 'right', 'left'] }
       ),
     ];
   },
@@ -180,24 +192,25 @@ export const roleMatrix: TemplateDef = {
   ],
   build(ctx) {
     const rows = ctx.items('tasks');
-    const load = new Map<string, { main: number; sub: number }>();
+    const load = new Map<string, { main: string[]; sub: string[] }>();
     for (const r of rows) {
       for (const k of ['main', 'sub'] as const) {
         const name = trim(r[k]);
         if (!name) continue;
-        const cur = load.get(name) ?? { main: 0, sub: 0 };
-        cur[k] += 1;
+        const cur = load.get(name) ?? { main: [], sub: [] };
+        cur[k].push(trim(r.task));
         load.set(name, cur);
       }
     }
-    const loadRows = [...load.entries()].sort((a, b) => b[1].main - a[1].main || b[1].sub - a[1].sub);
+    const loadRows = [...load.entries()].sort((a, b) => b[1].main.length - a[1].main.length || b[1].sub.length - a[1].sub.length);
     return [
       approval(['담당', '부서장']),
       title('업 무 분 장 표'),
-      kv(ctx, 'meta', [
-        ['부서', 'dept'],
-        ['부서장', 'manager'],
-        ['시행일', 'date'],
+      form('meta', [
+        formGroup('', [
+          [['부서', [ctx.v('dept')]], ['부서장', [ctx.v('manager')]]],
+          [['시행일', [ctx.v('date')]], ['업무 수', rows.length ? [{ text: `${rows.length}건` }] : [{ text: '[자동 계산]', placeholder: true }]]],
+        ]),
       ]),
       section('h-1', '1. 업무 분장'),
       itemsTable(ctx, 'tasks', 'tasks', { numbered: true }),
@@ -205,8 +218,10 @@ export const roleMatrix: TemplateDef = {
       table(
         'load',
         ['담당자', '정 담당 업무', '부 담당 업무', '합계'],
-        loadRows.length ? loadRows.map(([n, c]) => [n, `${c.main}건`, `${c.sub}건`, `${c.main + c.sub}건`]) : [['', '', '', '']],
-        { widths: [28, 24, 24, 24], align: ['left', 'center', 'center', 'center'] }
+        loadRows.length
+          ? loadRows.map(([n, c]) => [n, c.main.join('\n'), c.sub.join('\n'), `정 ${c.main.length}, 부 ${c.sub.length}`])
+          : Array.from({ length: 3 }, () => ['', '', '', '']),
+        { widths: [16, 34, 34, 16], align: ['center', 'left', 'left', 'center'] }
       ),
       section('h-3', '3. 운영 원칙'),
       circled(ctx, 'rules', [
@@ -365,6 +380,13 @@ export const travelPolicy: TemplateDef = {
     const art = articles(ctx, 't');
     return [
       title('출장 및 여비 규정'),
+      approval(['작성', '검토', '승인']),
+      form('meta', [
+        formGroup('', [
+          [['회사명', [ctx.v('company')]], ['시행일', [ctx.v('effective', '시행일')]]],
+          [['정산 기한', [{ text: `복귀 후 ${ctx.s('settleDays') || '7'}일 이내`, field: 'settleDays' }]], ['자가용 유류비', [ctx.v('mileage'), { text: ' / km' }]]],
+        ]),
+      ]),
       chapter('ch1', '제1장 총칙'),
       ...art('purpose', '목적', '이 규정은 {{company|회사}} 임직원의 국내 출장 절차와 여비 지급 기준을 정하여 출장 업무를 효율적으로 수행하게 함을 목적으로 한다.'),
       ...art('def', '정의', [
@@ -401,6 +423,11 @@ export const travelPolicy: TemplateDef = {
       ...art('except', '예외 승인', '기준을 넘는 비용이 불가피한 경우 사전에 대표이사의 승인을 받아야 하며, 사후에는 사유서를 첨부한다.'),
       chapter('ch4', '부칙'),
       ...art('effective', '시행일', '이 규정은 {{effective|시행일}}부터 시행한다.'),
+      section('rev-h', '제정 및 개정 이력'),
+      table('revisions', ['차수', '시행일', '주요 내용', '승인'], [['제정', [ctx.v('effective', '시행일')], '규정 제정', ''], ['', '', '', ''], ['', '', '', '']], {
+        widths: [14, 26, 44, 16],
+        align: ['center', 'center', 'left', 'center'],
+      }),
     ];
   },
   validate(v) {
@@ -451,6 +478,13 @@ export const expensePolicy: TemplateDef = {
     const art = articles(ctx, 'e');
     return [
       title('경비 지출 규정'),
+      approval(['작성', '검토', '승인']),
+      form('meta', [
+        formGroup('', [
+          [['회사명', [ctx.v('company')]], ['시행일', [ctx.v('effective', '시행일')]]],
+          [['사전 품의', [ctx.v('preApproveOver'), { text: ' 이상' }]], ['적격증빙', [ctx.v('receiptOver'), { text: ' 초과' }]]],
+        ]),
+      ]),
       chapter('ch1', '제1장 총칙'),
       ...art('purpose', '목적', '이 규정은 {{company|회사}}의 경비 지출 기준과 절차를 정하여 예산을 투명하고 효율적으로 집행함을 목적으로 한다.'),
       ...art('scope', '적용 범위', '이 규정은 임직원이 업무 수행을 위하여 지출하는 모든 경비에 적용한다. 출장 여비는 출장 및 여비 규정을 따른다.'),
@@ -479,6 +513,11 @@ export const expensePolicy: TemplateDef = {
       ...art('misuse', '부당 지출의 처리', '이 규정을 위반한 지출은 회사가 환수할 수 있으며, 고의나 반복적인 위반은 취업규칙에 따라 징계할 수 있다.'),
       chapter('ch4', '부칙'),
       ...art('effective', '시행일', '이 규정은 {{effective|시행일}}부터 시행한다.'),
+      section('rev-h', '제정 및 개정 이력'),
+      table('revisions', ['차수', '시행일', '주요 내용', '승인'], [['제정', [ctx.v('effective', '시행일')], '규정 제정', ''], ['', '', '', ''], ['', '', '', '']], {
+        widths: [14, 26, 44, 16],
+        align: ['center', 'center', 'left', 'center'],
+      }),
     ];
   },
   validate(v) {

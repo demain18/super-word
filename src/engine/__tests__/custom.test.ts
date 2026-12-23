@@ -28,7 +28,8 @@ const html = (id: string, v: Record<string, unknown>) => renderHtml(buildDoc(get
 describe('문서 모양', () => {
   it('계약서, 거래 서류, 보고서로 나뉜다', () => {
     expect(buildDoc(getTemplate('employment-contract')!, {}).layout).toBe('contract');
-    expect(buildDoc(getTemplate('quotation')!, {}).layout).toBe('trade');
+    expect(buildDoc(getTemplate('purchase-order')!, {}).layout).toBe('form');
+    expect(buildDoc(getTemplate('quotation')!, {}).layout).toBe('form');
     expect(buildDoc(getTemplate('weekly-monthly')!, {}).layout).toBe('report');
   });
   it('스타일마다 배치가 다르다', () => {

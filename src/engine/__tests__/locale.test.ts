@@ -78,7 +78,7 @@ import { TEMPLATES } from '../templates';
 
 describe('custom edits', () => {
   it('extras go before signature, overrides replace fixed text', () => {
-    const tpl = TEMPLATES.find((t) => t.id === 'quotation')!;
+    const tpl = TEMPLATES.find((t) => t.id === 'service-contract')!;
     const base = buildDoc(tpl, {});
     const para = base.blocks.find((b) => b.type === 'paragraph')!;
     const doc = buildDoc(tpl, {

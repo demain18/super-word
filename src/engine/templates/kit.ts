@@ -1,8 +1,9 @@
 /** 템플릿 작성 도구. 블록 id는 템플릿 안에서 의미 있는 고정 키로 준다(편집기와 AI 부분 수정이 이 id로 위치를 찾는다). */
-import type { Block, BuildCtx, FieldDef, Inline, ItemColumn, KvRow } from '../types';
+import type { Block, BuildCtx, CellPara, FieldDef, FormCell, FormGroup, Inline, ItemColumn, KvRow } from '../types';
 import { cellText } from '../build';
 import { localePack } from '../locale';
-import { amountInWords, formatNumber, formatWon, parseNumber } from '../format';
+import { pack } from '../compose';
+import { amountInWords, formatNumber, formatWon, parseDate, parseNumber } from '../format';
 
 /* ── 필드 ─────────────────────────────────────── */
 
@@ -50,7 +51,7 @@ export const col = (
 
 /* ── 블록 ─────────────────────────────────────── */
 
-export const title = (text: string): Block => ({ id: 'title', type: 'title', text });
+export const title = (text: string, sub?: string): Block => ({ id: 'title', type: 'title', text, sub });
 export const heading = (id: string, text: string): Block => ({ id, type: 'heading', text });
 
 export const para = (ctx: BuildCtx, id: string, text: string, align?: 'left' | 'center' | 'right'): Block => ({
@@ -106,12 +107,15 @@ export const clauses = (ctx: BuildCtx, prefix: string, list: Array<[string, stri
     return [head, para(ctx, `${prefix}-${n}-b`, body)];
   });
 
+/** 표 안 날짜는 칸이 좁아 2026.12.22로 쓴다(한국어 문서) */
+const dateCell = (ctx: BuildCtx, type: string, raw?: string) => (type === 'date' && ctx.locale === 'ko' ? parseDate(raw ?? '')?.replace(/-/g, '.') : undefined);
+
 /** 반복 행 표. 빈 행은 emptyRows만큼 채워 양식 모양을 유지한다 */
 export const itemsTable = (
   ctx: BuildCtx,
   id: string,
   field: string,
-  o: { numbered?: boolean; foot?: KvRow[]; extra?: Array<{ label: string; width?: number; align?: 'left' | 'center' | 'right'; value: (row: Record<string, string>) => string }> } = {}
+  o: { numbered?: boolean; foot?: KvRow[]; fill?: boolean; join?: boolean; merge?: number; cap?: string; extra?: Array<{ label: string; width?: number; align?: 'left' | 'center' | 'right'; value: (row: Record<string, string>) => string }> } = {}
 ): Block => {
   const def = ctx.field(field);
   const cols = def?.columns ?? [];
@@ -125,12 +129,12 @@ export const itemsTable = (
   ];
   const body: Inline[][][] = rows.map((r, i) => [
     ...(o.numbered ? [[{ text: String(i + 1) }]] : []),
-    ...cols.map((c) => [{ text: cellText(c.type, r[c.id], localePack(ctx.locale)), field }]),
+    ...cols.map((c) => [{ text: dateCell(ctx, c.type, r[c.id]) ?? cellText(c.type, r[c.id], localePack(ctx.locale)), field }]),
     ...(o.extra ?? []).map((e) => [{ text: e.value(r) }]),
   ]);
   const empty = Math.max(0, (def?.emptyRows ?? 3) - body.length);
   for (let i = 0; i < empty; i++) body.push(head.map(() => [{ text: '' }]));
-  return { id, type: 'table', head, widths, align: [...align], rows: body, foot: o.foot };
+  return { id, type: 'table', head, widths, align: [...align], rows: body, foot: o.foot, fill: o.fill, join: o.join, merge: o.merge, cap: o.cap };
 };
 
 export const approval = (roles: string[] = ['담당', '팀장', '대표']): Block => ({ id: 'approval', type: 'approval', roles });
@@ -140,13 +144,60 @@ export const callout = (id: string, label: string, value: Inline[]): Block => ({
 export const signature = (
   ctx: BuildCtx,
   dateField: string | null,
-  parties: Array<{ title: string; lines: Array<[string, string]>; self?: boolean }>
+  parties: Array<{ title: string; lines: Array<[string, string]>; self?: boolean }>,
+  to?: Inline[]
 ): Block => ({
   id: 'signature',
   type: 'signature',
   date: dateField ? [ctx.v(dateField)] : undefined,
   parties: parties.map((p) => ({ title: p.title, self: p.self, lines: p.lines.map(([label, f]) => ({ label, value: [ctx.v(f, label)] })) })),
+  to,
 });
+
+/** 회사 이름을 가운데 크게 쓰는 발급, 청구 서명란 */
+export const issuerSignature = (ctx: BuildCtx, dateField: string, company: string, ceo: string, info?: Inline[]): Block => ({
+  id: 'signature',
+  type: 'signature',
+  date: [ctx.v(dateField)],
+  parties: [{ title: '', self: true, lines: [] }],
+  issuer: { name: [ctx.v(company, '상호')], rep: [{ text: `${repTitle(ctx.s(company))} ` }, ctx.v(ceo, '대표자')], info },
+});
+
+/** 묶음 표. 줄마다 [이름, 값] 한 쌍 또는 두 쌍. 본문 칸은 bodyCell, longCell로 만든 것을 그대로 넣는다 */
+export type Pair = [string, Inline[], 'seal'?];
+export const formGroup = (label: string, rows: Array<Array<Pair | FormCell>>): FormGroup => ({
+  label: label || undefined,
+  rows: rows.map((r) => r.map((c) => (Array.isArray(c) ? { label: c[0], value: c[1], seal: c[2] === 'seal' || undefined } : c))),
+});
+/** [이름, 입력 칸] 목록을 묶음 표로. 짧은 값은 둘씩, 주소처럼 긴 값은 한 줄 */
+export const pairRows = (ctx: BuildCtx, pairs: Array<[string, string]>): FormCell[][] => pack(pairs.map(([label, f]) => ({ label, value: [ctx.v(f, label)] })));
+
+/** 여러 줄 입력을 칸 안 문단으로. 앞에 번호나 -가 있으면 그대로 내어쓰고, 없으면 mark를 붙인다 */
+export const parasOf = (ctx: BuildCtx, field: string, mark: '-' | '1.' | '' = '-'): CellPara[] => {
+  const raw = ctx.s(field).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!raw.length) return [{ runs: [ctx.v(field)] }];
+  return raw.map((l, i) => {
+    const m = /^([-*•]|\d+[.)])\s*(.*)$/.exec(l);
+    const text = m ? m[2] : l;
+    const own = m ? (/\d/.test(m[1]) ? m[1].replace(')', '.') : '-') : mark === '1.' ? `${i + 1}.` : mark;
+    return { runs: [{ text, field }], mark: raw.length > 1 || m ? own || undefined : undefined };
+  });
+};
+/** 본문을 쓰는 큰 칸. tall은 최소 높이(mm)이고, 한 장에 자리가 남으면 늘어난다 */
+export const bodyCell = (ctx: BuildCtx, label: string, field: string, tall?: number, mark: '-' | '1.' | '' = '-'): FormCell => ({ label, value: [], paras: parasOf(ctx, field, mark), tall });
+export const textCell = (ctx: BuildCtx, label: string, texts: string[], o: { tall?: number; mark?: '-' | '1.' | '' } = {}): FormCell => ({
+  label,
+  value: [],
+  paras: texts.map((t, i) => ({ runs: ctx.t(t), mark: o.mark === '1.' ? `${i + 1}.` : o.mark || undefined })),
+  tall: o.tall,
+});
+/** 줄 전체를 차지하는 소제목 띠 */
+export const barRow = (text: string): FormCell[] => [{ label: '', value: [{ text }], bar: true }];
+
+export const form = (id: string, groups: FormGroup[]): Block => ({ id, type: 'form', groups });
+
+/** 회사 이름에 맞는 대표자 호칭. 주식회사와 유한회사만 대표이사라고 쓴다 */
+export const repTitle = (company: string) => (/주식회사|유한회사|\(주\)|㈜|\(유\)/.test(company) ? '대표이사' : '대표');
 
 /** 숫자 칸 줄 */
 export const stats = (id: string, items: Array<{ label: string; value: Inline[] | string; sub?: string; accent?: boolean }>): Block => ({
@@ -298,7 +349,7 @@ export const table = (
   id: string,
   head: string[],
   rows: Array<Array<string | Inline[]>>,
-  o: { widths?: number[]; align?: Array<'left' | 'center' | 'right'>; foot?: KvRow[] } = {}
+  o: { widths?: number[]; align?: Array<'left' | 'center' | 'right'>; foot?: KvRow[]; merge?: number; cap?: string; join?: boolean } = {}
 ): Block => ({
   id,
   type: 'table',
@@ -307,6 +358,9 @@ export const table = (
   align: o.align,
   rows: rows.map((r) => r.map((c) => (typeof c === 'string' ? [{ text: c }] : c))),
   foot: o.foot,
+  merge: o.merge,
+  cap: o.cap,
+  join: o.join,
 });
 
 /* ── 값 도우미(모든 분야 공용) ──────────────────── */

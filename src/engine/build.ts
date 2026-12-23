@@ -1,5 +1,5 @@
 import type { BuildCtx, DocModel, FieldDef, Inline, ItemRow, TemplateDef, Values } from './types';
-import { formatBizNo, formatNumber, formatPhone, parseNumber } from './format';
+import { formatBizNo, formatDecimal, formatNumber, formatPhone, parseNumber } from './format';
 import { localePack, type LocalePack } from './locale';
 import { applyCustom } from './custom';
 import { brandOf, layoutOf } from './company';
@@ -21,7 +21,7 @@ export function displayValue(field: FieldDef | undefined, raw: unknown, L: Local
     case 'number': {
       const n = parseNumber(s);
       if (!Number.isFinite(n)) return s;
-      return L.id === 'ko' ? formatNumber(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      return formatDecimal(n);
     }
     case 'bizno':
       return formatBizNo(s);
@@ -114,7 +114,7 @@ export function cellText(type: string, raw: string | undefined, L: LocalePack = 
   if (type === 'number') {
     const n = parseNumber(s);
     if (!Number.isFinite(n)) return s;
-    return L.id === 'ko' ? formatNumber(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    return formatDecimal(n);
   }
   if (type === 'date') return L.formatDate(s);
   return s;

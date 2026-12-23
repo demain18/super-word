@@ -1,12 +1,16 @@
 import type { Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
 import { amountInWords, daysBetween, formatDateKo, formatNumber, formatWon, parseNumber } from '../format';
+import { barText, ganttGrid } from '../diagram';
 import {
   F,
   VAT_OPTIONS,
   amountCallout,
   approval,
+  bodyCell,
   circled,
   col,
+  form,
+  formGroup,
   itemsTable,
   kv,
   kvRows,
@@ -28,6 +32,8 @@ import {
 const rowsOf = (v: Values, id: string): ItemRow[] => (Array.isArray(v[id]) ? (v[id] as ItemRow[]) : []).filter((r) => Object.values(r).some((x) => String(x ?? '').trim()));
 const trim = (s: unknown) => String(s ?? '').trim();
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '');
+/** 막대와 비율을 함께 */
+const share = (a: number, b: number) => (b > 0 ? `${barText((a / b) * 100)} ${pct(a, b)}` : '');
 /** 입력이 있으면 목록, 없으면 자리 표시 문단 */
 const listOr = (ctx: Parameters<TemplateDef['build']>[0], id: string, field: string, ordered = false) => (ctx.has(field) ? lines(ctx, id, field, ordered) : textOf(ctx, id, field));
 
@@ -73,45 +79,47 @@ export const businessPlan: TemplateDef = {
     const fundTotal = sumCol(funds, 'amount');
     const mk = (n: number, field: string): Inline[] => (n > 0 ? [{ text: formatWon(n), field }] : [ctx.v(field)]);
     return [
-      title('사업계획서'),
-      kvRows('cover', [
-        ['회사명', [ctx.v('company')]],
-        ['대표자', [ctx.v('ceo')]],
-        ['사업 아이템', [ctx.v('item')]],
-        ['작성일', [ctx.v('date')]],
-      ]),
-      section('h-1', '1. 사업 개요'),
-      textOf(ctx, 'summary', 'summary'),
-      section('h-2', '2. 문제와 해결'),
-      table(
-        'ps',
-        ['구분', '내용'],
-        [
-          ['고객의 문제', ctx.has('problem') ? splitLines(ctx.s('problem')).map((t, i) => ({ text: `${i ? '\n' : ''}• ${t}`, field: 'problem' })) : [ctx.v('problem')]],
-          ['해결 방법', ctx.has('solution') ? splitLines(ctx.s('solution')).map((t, i) => ({ text: `${i ? '\n' : ''}• ${t}`, field: 'solution' })) : [ctx.v('solution')]],
+      {
+        id: 'cover',
+        type: 'cover',
+        title: '사 업 계 획 서',
+        sub: [ctx.v('item', '사업 아이템')],
+        lines: [
+          { label: '작성일', value: [ctx.v('date')] },
+          { label: '대표자', value: [ctx.v('ceo')] },
         ],
-        { widths: [20, 80], align: ['center', 'left'] }
-      ),
+        org: [ctx.v('company', '회사명')],
+      },
+      section('h-1', '1. 사업 개요'),
+      form('overview', [
+        formGroup('', [
+          [['회사명', [ctx.v('company')]], ['대표자', [ctx.v('ceo')]]],
+          [['사업 아이템', [ctx.v('item')]]],
+          [['목표 고객', [ctx.v('target')]]],
+          [bodyCell(ctx, '사업 개요', 'summary', 34, '')],
+        ]),
+      ]),
+      section('h-2', '2. 문제와 해결'),
+      form('ps', [formGroup('', [[bodyCell(ctx, '고객의 문제', 'problem', 24)], [bodyCell(ctx, '해결 방법', 'solution', 24)]])]),
       section('h-3', '3. 목표 시장'),
-      para(ctx, 'target', '목표 고객: {{target}}'),
       table(
         'market',
-        ['구분', '정의', '규모', 'TAM 대비'],
+        ['구분', '정의', '규모', '전체 시장 대비'],
         [
-          ['TAM', '전체 시장', mk(tam, 'tam'), tam > 0 ? '100%' : ''],
-          ['SAM', '우리가 닿을 수 있는 시장', mk(sam, 'sam'), pct(sam, tam)],
-          ['SOM', '3년 안에 확보할 목표 시장', mk(som, 'som'), pct(som, tam)],
+          ['TAM', '전체 시장', mk(tam, 'tam'), tam > 0 ? `${barText(100)} 100%` : ''],
+          ['SAM', '우리가 닿을 수 있는 시장', mk(sam, 'sam'), share(sam, tam)],
+          ['SOM', '3년 안에 확보할 목표 시장', mk(som, 'som'), share(som, tam)],
         ],
-        { widths: [14, 40, 28, 18], align: ['center', 'left', 'right', 'right'] }
+        { widths: [10, 31, 27, 32], align: ['center', 'left', 'right', 'left'] }
       ),
       section('h-4', '4. 수익 모델'),
-      listOr(ctx, 'revenue', 'revenue'),
+      form('revenue', [formGroup('', [[bodyCell(ctx, '', 'revenue', 20)]])]),
       section('h-5', '5. 실행 일정'),
-      itemsTable(ctx, 'milestones', 'milestones', { numbered: true }),
+      itemsTable(ctx, 'milestones', 'milestones'),
       section('h-6', '6. 자금 계획'),
       itemsTable(ctx, 'funds', 'funds', {
-        extra: [{ label: '구성비', width: 14, value: (r) => pct(parseNumber(r.amount) || 0, fundTotal) }],
-        foot: [{ label: '합계', value: [{ text: formatWon(fundTotal), bold: true }] }],
+        extra: [{ label: '구성비', width: 30, align: 'left', value: (r) => share(parseNumber(r.amount) || 0, fundTotal) }],
+        foot: [{ label: '합계', at: 1, value: [{ text: formatWon(fundTotal), bold: true }] }],
       }),
       section('h-7', '7. 팀 구성'),
       itemsTable(ctx, 'team', 'team'),
@@ -164,39 +172,48 @@ export const proposal: TemplateDef = {
     const mode = String(ctx.values.vat ?? 'separate');
     const t = totals(ctx.items('price'), 'qty', 'price', mode);
     return [
-      title('사업제안서'),
-      para(ctx, 'project', '{{projectName}}', 'center'),
-      kv(ctx, 'meta', [
-        ['제안 대상', 'client'],
-        ['제출일', 'date'],
-        ['제안사', 'proposer'],
-        ['담당자', 'contact'],
+      {
+        id: 'cover',
+        type: 'cover',
+        title: '사 업 제 안 서',
+        sub: [ctx.v('projectName')],
+        lines: [
+          { label: '제안 대상', value: [ctx.v('client', '고객사'), ...(ctx.has('client') ? [{ text: ' 귀중' }] : [])] },
+          { label: '제출일', value: [ctx.v('date')] },
+        ],
+        org: [ctx.v('proposer', '제안사')],
+      },
+      section('h-1', '1. 제안 개요'),
+      form('meta', [
+        formGroup('제안\n정보', [
+          [['제안명', [ctx.v('projectName')]]],
+          [['제안 대상', [ctx.v('client')]], ['유효기간', [{ text: '제출일로부터 30일' }]]],
+        ]),
+        formGroup('제안사', [
+          [['상호', [ctx.v('proposer')]], ['대표자', [ctx.v('proposerCeo')]]],
+          [['담당자', [ctx.v('contact')]]],
+        ]),
+        formGroup('제안\n내용', [[bodyCell(ctx, '배경', 'background', 30, '')], [bodyCell(ctx, '목표', 'goals', 22)]]),
       ]),
-      section('h-1', '1. 제안 배경'),
-      textOf(ctx, 'background', 'background'),
-      section('h-2', '2. 제안 목표'),
-      listOr(ctx, 'goals', 'goals'),
-      section('h-3', '3. 제안 범위'),
+      section('h-3', '2. 제안 범위'),
       listOr(ctx, 'scope', 'scope', true),
-      section('h-4', '4. 추진 일정'),
+      section('h-4', '3. 추진 일정'),
       itemsTable(ctx, 'schedule', 'schedule', { numbered: true }),
-      section('h-5', '5. 견적'),
+      section('h-5', '4. 견적'),
       amountCallout('amount', `제안 금액${mode === 'none' ? '(면세)' : '(부가세 포함)'}`, t.total),
       itemsTable(ctx, 'price', 'price', {
         numbered: true,
         extra: [{ label: '금액', width: 20, value: (r) => { const q = parseNumber(r.qty); const p = parseNumber(r.price); return Number.isFinite(p) ? formatNumber((Number.isFinite(q) ? q : 1) * p) : ''; } }],
         foot: totalsFoot(t, mode),
       }),
-      section('h-6', '6. 기대 효과'),
-      listOr(ctx, 'effects', 'effects'),
-      section('h-7', '7. 제안사 강점'),
-      listOr(ctx, 'strengths', 'strengths'),
-      section('h-8', '8. 제안 조건'),
+      section('h-6', '5. 기대 효과와 제안사 강점'),
+      form('effects', [formGroup('', [[bodyCell(ctx, '기대 효과', 'effects', 24)], [bodyCell(ctx, '제안사 강점', 'strengths', 24)]])]),
+      section('h-8', '6. 제안 조건'),
       circled(ctx, 'terms', [
-        '이 제안의 유효기간은 제출일로부터 30일입니다.',
-        '제안 범위에 없는 작업이나 요구사항 변경은 별도로 협의하여 정합니다.',
-        '추진 일정은 착수일과 고객사 자료 제공 시점에 따라 조정될 수 있습니다.',
-        '세부 조건은 계약 체결 시 계약서로 확정합니다.',
+        '이 제안의 유효기간은 제출일로부터 30일로 한다.',
+        '제안 범위에 없는 작업이나 요구사항 변경은 별도로 협의하여 정한다.',
+        '추진 일정은 착수일과 고객사 자료 제공 시점에 따라 조정될 수 있다.',
+        '세부 조건은 계약 체결 시 계약서로 확정한다.',
       ]),
       signature(ctx, 'date', [{ title: '제안사', lines: [['상호', 'proposer'], ['대표자', 'proposerCeo']] }]),
     ];
@@ -318,8 +335,8 @@ export const projectPlan: TemplateDef = {
         col('phase', '단계', 'text', { width: 14, align: 'center' }),
         col('task', '작업', 'text', { width: 28, required: true }),
         col('owner', '담당', 'text', { width: 12, align: 'center' }),
-        col('start', '시작일', 'date', { width: 15 }),
-        col('end', '종료일', 'date', { width: 15 }),
+        col('start', '시작일', 'date', { width: 17 }),
+        col('end', '종료일', 'date', { width: 17 }),
         col('output', '산출물', 'text', { width: 16 }),
       ],
       { required: true, group: '작업', emptyRows: 6 }
@@ -334,55 +351,39 @@ export const projectPlan: TemplateDef = {
     const last = ends.at(-1);
     const whole = first && last ? daysBetween(first, last) + 1 : NaN;
 
-    const phases = new Map<string, { s: string; e: string; n: number }>();
-    for (const r of rows) {
-      const k = trim(r.phase) || '기타';
-      const cur = phases.get(k) ?? { s: '', e: '', n: 0 };
-      cur.n += 1;
-      if (iso(r.start) && (!cur.s || iso(r.start) < cur.s)) cur.s = iso(r.start);
-      if (iso(r.end) && (!cur.e || iso(r.end) > cur.e)) cur.e = iso(r.end);
-      phases.set(k, cur);
-    }
-    const owners = new Map<string, { n: number; d: number }>();
+    const owners = new Map<string, { n: number; d: number; t: string[] }>();
     for (const r of rows) {
       const k = trim(r.owner) || '미지정';
-      const cur = owners.get(k) ?? { n: 0, d: 0 };
+      const cur = owners.get(k) ?? { n: 0, d: 0, t: [] };
       cur.n += 1;
+      cur.t.push(trim(r.task));
       const d = spanDays(r);
       if (Number.isFinite(d)) cur.d += d;
       owners.set(k, cur);
     }
     return [
       title('프로젝트 실행계획서'),
-      kvRows('meta', [
-        ['프로젝트명', [ctx.v('name')]],
-        ['PM', [ctx.v('pm')]],
-        ['작성일', [ctx.v('date')]],
-        ['작업 수', [{ text: rows.length ? `${rows.length}개` : '[자동 계산]', placeholder: !rows.length || undefined }]],
-        ['전체 기간', Number.isFinite(whole) ? [{ text: `${formatDateKo(first)} ~ ${formatDateKo(last)} (${whole}일)`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]],
+      form('meta', [
+        formGroup('', [
+          [['프로젝트명', [ctx.v('name')]]],
+          [['PM', [ctx.v('pm')]], ['작성일', [ctx.v('date')]]],
+          [['전체 기간', Number.isFinite(whole) ? [{ text: `${formatDateKo(first)} ~ ${formatDateKo(last)} (${whole}일)`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]]],
+          [bodyCell(ctx, '목표', 'goal', 20, '')],
+        ]),
       ]),
-      section('h-1', '1. 목표'),
-      textOf(ctx, 'goal', 'goal'),
-      section('h-2', '2. 작업 분류(WBS)'),
-      itemsTable(ctx, 'tasks', 'tasks', { numbered: true, extra: [{ label: '기간', width: 9, align: 'center', value: (r) => { const d = spanDays(r as ItemRow); return Number.isFinite(d) ? `${d}일` : ''; } }] }),
-      section('h-3', '3. 단계별 일정'),
-      table(
-        'phases',
-        ['단계', '시작일', '종료일', '기간', '작업 수'],
-        phases.size
-          ? [...phases.entries()].map(([k, p]) => [k, p.s ? formatDateKo(p.s) : '', p.e ? formatDateKo(p.e) : '', p.s && p.e ? `${daysBetween(p.s, p.e) + 1}일` : '', `${p.n}개`])
-          : [['', '', '', '', '']],
-        { widths: [20, 24, 24, 16, 16], align: ['center', 'center', 'center', 'center', 'center'] }
-      ),
-      section('h-4', '4. 담당자별 업무'),
+      section('h-2', '1. 작업 분류(WBS)'),
+      itemsTable(ctx, 'tasks', 'tasks', { merge: 1, extra: [{ label: '기간', width: 10, align: 'center', value: (r) => { const d = spanDays(r as ItemRow); return Number.isFinite(d) ? `${d}일` : ''; } }] }),
+      section('h-3', '2. 추진 일정'),
+      ganttGrid('gantt', rows.map((r) => ({ group: trim(r.phase) || '기타', name: trim(r.task), start: trim(r.start), end: trim(r.end) })), 'tasks'),
+      section('h-4', '3. 담당자별 업무량'),
       table(
         'owners',
-        ['담당', '작업 수', '총 작업일'],
-        owners.size ? [...owners.entries()].sort((a, b) => b[1].d - a[1].d).map(([k, o]) => [k, `${o.n}개`, `${o.d}일`]) : [['', '', '']],
-        { widths: [40, 30, 30], align: ['left', 'center', 'center'] }
+        ['담당', '맡은 작업', '작업 수', '총 작업일'],
+        owners.size ? [...owners.entries()].sort((a, b) => b[1].d - a[1].d).map(([k, o]) => [k, o.t.join('\n'), `${o.n}개`, `${o.d}일`]) : Array.from({ length: 3 }, () => ['', '', '', '']),
+        { widths: [18, 46, 18, 18], align: ['center', 'left', 'center', 'center'] }
       ),
-      note(ctx, 'owners-note', '※ 총 작업일은 작업 기간을 더한 값으로, 작업이 겹치면 실제 투입일보다 클 수 있습니다.'),
-      section('h-5', '5. 운영 방식'),
+      note(ctx, 'owners-note', '※ 총 작업일은 작업 기간을 더한 값으로, 작업이 겹치면 실제 투입일보다 클 수 있다.'),
+      section('h-5', '4. 운영 방식'),
       circled(ctx, 'ops', [
         '매주 정해진 요일에 진행 회의를 열어 지난주 실적, 이번 주 계획, 이슈를 공유한다.',
         '일정이 3일 이상 늦어질 것으로 보이면 담당자는 즉시 PM에게 알리고 만회 계획을 낸다.',

@@ -95,7 +95,9 @@ export function applyCustom(blocks: Block[], values: Values): Block[] {
       } else at += 1;
     } else {
       const sig = out.findIndex((b) => b.type === 'signature');
-      at = sig >= 0 ? sig : out.length;
+      // 서명란이 없는 서식은 맨 끝 ※ 안내 문구 앞에 넣는다
+      const last = out[out.length - 1];
+      at = sig >= 0 ? sig : last?.type === 'paragraph' && last.note ? out.length - 1 : out.length;
     }
     out = [...out.slice(0, at), ...add, ...out.slice(at)];
   });
@@ -108,7 +110,7 @@ export function outlineOf(blocks: Block[], max = 6000): string {
   let size = 0;
   for (const b of blocks) {
     if (!editable(b)) {
-      if (b.type === 'table' || b.type === 'kv') lines.push(`[${b.id}] (${b.type === 'table' ? '표' : '정보표'}, 칸 값으로만 수정)`);
+      if (b.type === 'table' || b.type === 'kv' || b.type === 'form' || b.type === 'masthead') lines.push(`[${b.id}] (${b.type === 'table' ? '표' : '정보표'}, 칸 값으로만 수정)`);
       continue;
     }
     const t = blockText(b).replace(/\s+\n/g, '\n').slice(0, 400);

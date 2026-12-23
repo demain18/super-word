@@ -15,6 +15,9 @@ export function formatNumber(n: number): string {
   return rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
+/** 소수가 있을 수 있는 수(시간, 수량). 둘째 자리까지 */
+export const formatDecimal = (n: number): string => (Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '');
+
 /** 1200000 → "1,200,000원" */
 export function formatWon(n: number): string {
   if (!Number.isFinite(n)) return '';

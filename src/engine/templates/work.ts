@@ -1,21 +1,22 @@
 import type { Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
+import { barText } from '../diagram';
 import { daysBetween, formatDateKo, formatNumber, formatWon, parseNumber } from '../format';
 import {
   F,
   approval,
+  bodyCell,
   col,
+  form,
+  formGroup,
   itemsTable,
   kvRows,
-  lines,
   note,
   numOf,
-  numbered,
+  para,
   section,
+  signature,
   splitLines,
-  stats,
   sumCol,
-  summary,
-  table,
   textOf,
   title,
 } from './kit';
@@ -23,7 +24,6 @@ import {
 const rowsOf = (v: Values, id: string): ItemRow[] => (Array.isArray(v[id]) ? (v[id] as ItemRow[]) : []).filter((r) => Object.values(r).some((x) => String(x ?? '').trim()));
 const trim = (s: unknown) => String(s ?? '').trim();
 type Ctx = Parameters<TemplateDef['build']>[0];
-const listOr = (ctx: Ctx, id: string, field: string, ordered = false) => (ctx.has(field) ? lines(ctx, id, field, ordered) : textOf(ctx, id, field));
 const label = (ctx: Ctx, id: string): Inline[] => [ctx.v(id)];
 
 /* ══════════════════════════════════════════════
@@ -127,6 +127,7 @@ export const businessTrip: TemplateDef = {
     F.area('results', '출장 성과', { required: true, group: '내용' }),
     F.area('remarks', '특이사항, 건의', { group: '내용' }),
     F.items('costs', '경비', [col('item', '항목', 'text', { width: 30, required: true }), col('detail', '내역', 'text', { width: 42 }), col('amount', '금액', 'money', { width: 28 })], { group: '경비', emptyRows: 4 }),
+    F.date('reportDate', '보고일', { group: '기본 정보' }),
     F.money('advance', '가지급금', { group: '경비', hint: '받지 않았으면 비워 두세요' }),
   ],
   build(ctx) {
@@ -146,23 +147,23 @@ export const businessTrip: TemplateDef = {
     return [
       approval(['출장자', '팀장', '대표']),
       title('출 장 보 고 서'),
-      kvRows('meta', [
-        ['출장자', label(ctx, 'name')],
-        ['소속', label(ctx, 'dept')],
-        ['동행자', label(ctx, 'companions')],
-        ['출장지', label(ctx, 'dest')],
-        ['기간', period],
+      form('meta', [
+        formGroup('', [
+          [['출장자', label(ctx, 'name')], ['소속', label(ctx, 'dept')]],
+          [['출장지', label(ctx, 'dest')], ['동행자', label(ctx, 'companions')]],
+          [['출장 기간', period]],
+          [bodyCell(ctx, '출장 목적', 'purpose', 16)],
+        ]),
       ]),
-      section('h-1', '1. 출장 목적'),
-      textOf(ctx, 'purpose', 'purpose'),
-      section('h-2', '2. 일정'),
+      section('h-2', '1. 일정'),
       itemsTable(ctx, 'schedule', 'schedule'),
-      section('h-3', '3. 출장 성과'),
-      listOr(ctx, 'results', 'results', true),
-      ...(ctx.has('remarks') ? [section('h-4', '4. 특이사항과 건의'), lines(ctx, 'remarks', 'remarks')] : []),
-      section('h-5', ctx.has('remarks') ? '5. 경비 정산' : '4. 경비 정산'),
+      section('h-3', '2. 출장 결과'),
+      form('result', [formGroup('', [[bodyCell(ctx, '성과', 'results', 30, '1.')], ...(ctx.has('remarks') ? [[bodyCell(ctx, '특이사항\n건의', 'remarks', 20)]] : [])])]),
+      section('h-5', '3. 경비 정산'),
       itemsTable(ctx, 'costs', 'costs', { numbered: true, foot }),
       note(ctx, 'cost-note', '※ 영수증, 탑승권 등 증빙을 첨부하며, 여비는 출장 및 여비 규정의 기준에 따라 정산합니다.'),
+      para(ctx, 'close', '위와 같이 출장 결과를 보고합니다.', 'center'),
+      signature(ctx, ctx.has('reportDate') ? 'reportDate' : null, [{ title: '출장자', lines: [['소속', 'dept'], ['성명', 'name']] }]),
     ];
   },
   validate(v) {
@@ -189,6 +190,7 @@ export const meetingMinutes: TemplateDef = {
     '담당이 빠진 실행 항목을 알려 줘요',
   ],
   risk: 'low',
+  layout: 'form',
   fields: [
     F.text('titleText', '회의명', { required: true, group: '회의 정보' }),
     F.text('when', '일시', { required: true, group: '회의 정보', placeholder: '2026-12-22 10:00 ~ 11:00' }),
@@ -197,36 +199,32 @@ export const meetingMinutes: TemplateDef = {
     F.text('attendees', '참석자', { required: true, group: '회의 정보', placeholder: '박서준, 이도윤, 김하늘' }),
     F.text('absent', '불참자', { group: '회의 정보' }),
     F.text('writer', '작성자', { group: '회의 정보' }),
+    F.select('approvalBox', '결재란', [['yes', '넣기'], ['no', '빼기']], { group: '회의 정보' }),
     F.area('agenda', '안건', { required: true, group: '내용' }),
     F.area('discussion', '논의 내용', { group: '내용' }),
     F.area('decisions', '결정 사항', { group: '내용' }),
-    F.items('actions', '실행 항목', [col('task', '할 일', 'text', { width: 56, required: true }), col('owner', '담당', 'text', { width: 18, align: 'center' }), col('due', '기한', 'date', { width: 26 })], { group: '실행', emptyRows: 3 }),
+    F.items('actions', '실행 항목', [col('task', '실행 항목', 'text', { width: 56, required: true }), col('owner', '담당', 'text', { width: 18, align: 'center' }), col('due', '기한', 'date', { width: 26 })], { group: '실행', emptyRows: 3 }),
     F.text('nextMeeting', '다음 회의', { group: '실행', placeholder: '2027-01-05 10:00, 같은 장소' }),
   ],
   build(ctx) {
     const n = countPeople(ctx.s('attendees'));
-    const agenda = splitLines(ctx.s('agenda'));
     return [
+      ...(ctx.values.approvalBox === 'no' ? [] : [approval(['작성', '검토', '승인'])]),
       title('회 의 록'),
-      kvRows('meta', [
-        ['회의명', label(ctx, 'titleText')],
-        ['일시', label(ctx, 'when')],
-        ['장소', label(ctx, 'where')],
-        ['주관', label(ctx, 'host')],
-        ['참석자', n ? [{ text: `${ctx.s('attendees')} (${n}명)`, field: 'attendees' }] : label(ctx, 'attendees')],
-        ['불참자', ctx.has('absent') ? label(ctx, 'absent') : [{ text: '없음' }]],
-        ['작성자', label(ctx, 'writer')],
+      form('meta', [
+        formGroup('', [
+          [['회의명', label(ctx, 'titleText')]],
+          [['일시', label(ctx, 'when')]],
+          [['장소', label(ctx, 'where')], ['주관', label(ctx, 'host')]],
+          [['참석자', n ? [{ text: `${ctx.s('attendees')} (${n}명)`, field: 'attendees' }] : label(ctx, 'attendees')]],
+          [['작성자', label(ctx, 'writer')], ['불참자', ctx.has('absent') ? label(ctx, 'absent') : [{ text: '없음' }]]],
+          [bodyCell(ctx, '안건', 'agenda', 20, '1.')],
+          [bodyCell(ctx, '논의 내용', 'discussion', 38)],
+          [bodyCell(ctx, '결정 사항', 'decisions', 26, '1.')],
+        ]),
       ]),
-      section('h-1', '1. 안건'),
-      agenda.length ? numbered(ctx, 'agenda', agenda) : textOf(ctx, 'agenda', 'agenda'),
-      section('h-2', '2. 논의 내용'),
-      listOr(ctx, 'discussion', 'discussion'),
-      section('h-3', '3. 결정 사항'),
-      listOr(ctx, 'decisions', 'decisions', true),
-      section('h-4', '4. 실행 항목'),
       itemsTable(ctx, 'actions', 'actions', { numbered: true }),
-      section('h-5', '5. 다음 회의'),
-      textOf(ctx, 'next', 'nextMeeting'),
+      form('next', [formGroup('', [[['다음 회의', label(ctx, 'nextMeeting')]]])]),
       note(ctx, 'confirm', '※ 회의록 내용에 이견이 있으면 배포 후 2영업일 안에 작성자에게 알려 주세요.'),
     ];
   },
@@ -243,9 +241,10 @@ export const weeklyReport: TemplateDef = {
   id: 'weekly-monthly',
   name: '업무보고서(주간, 월간)',
   category: 'work',
-  summary: '핵심 요약, 진척 현황 숫자, 업무별 실적과 다음 계획, 이슈 대응까지 한 장에 정리하는 정기 보고서',
+  summary: '핵심 요약, 진척 현황, 업무별 실적과 다음 계획, 이슈 대응까지 정리하는 정기 보고서',
   about: [
-    '맨 위에 핵심 요약과 진척 현황(완료 건수, 평균 진척, 지연 위험)을 숫자로 보여 줘요',
+    '맨 위 표에 핵심 요약과 진척 현황(완료 건수, 평균 진척, 지연 위험)을 모아 보여 줘요',
+    '업무마다 진척률을 막대로 그려 한눈에 비교할 수 있어요',
     '요약을 비워 두면 실적에서 자동으로 만들어요',
     '이슈는 영향, 대응, 상태로 나눠 표로 정리',
     '주간, 월간을 고르면 제목과 항목 이름이 맞춰 바뀌어요',
@@ -303,27 +302,27 @@ export const weeklyReport: TemplateDef = {
     return [
       approval(['작성', '팀장']),
       title(monthly ? '월간 업무보고서' : '주간 업무보고서'),
-      kvRows('meta', [
-        ['작성자', label(ctx, 'name')],
-        ['소속', label(ctx, 'dept')],
-        ['보고 기간', label(ctx, 'period')],
-        ['작성일', label(ctx, 'reportDate')],
-      ]),
-      summary('summary', '핵심 요약', summaryItems),
-      stats('stats', [
-        { label: `이번 ${unit} 업무`, value: done.length ? `${done.length}건` : '-', sub: finished ? `완료 ${finished}건` : undefined },
-        { label: '평균 진척', value: Number.isFinite(avg) ? `${avg}%` : '-', accent: true },
-        { label: '지연 주의', value: `${lagging.length}건`, sub: '진척 50% 미만' },
-        { label: '미해결 이슈', value: `${open}건` },
+      form('summary', [
+        formGroup('', [
+          [['작성자', label(ctx, 'name')], ['소속', label(ctx, 'dept')]],
+          [['보고 기간', label(ctx, 'period')], ['작성일', label(ctx, 'reportDate')]],
+          [{ label: '핵심 요약', value: [], paras: summaryItems.map((runs) => ({ runs, mark: '-' })), tall: 20 }],
+          [['업무 현황', [{ text: `${done.length}건 중 ${finished}건 완료` }]], ['평균 진척', [{ text: Number.isFinite(avg) ? `${avg}%` : '-', bold: true }]]],
+          [['지연 주의', [{ text: `${lagging.length}건 (진척 50% 미만)` }]], ['미해결 이슈', [{ text: `${open}건` }]]],
+        ]),
       ]),
       section('h-1', `1. 이번 ${unit} 실적`),
-      itemsTable(ctx, 'done', 'done', { numbered: true }),
+      itemsTable(ctx, 'done', 'done', {
+        numbered: true,
+        extra: [{ label: '진행 상태', width: 22, align: 'center', value: (r) => (Number.isFinite(parseNumber(r.progress)) ? barText(parseNumber(r.progress), 5) : '') }],
+      }),
       section('h-2', `2. 다음 ${unit} 계획`),
       itemsTable(ctx, 'plan', 'plan', { numbered: true }),
       section('h-3', '3. 이슈와 대응'),
       ...(risks.length || !ctx.has('issues') ? [itemsTable(ctx, 'risks', 'risks', { numbered: true })] : []),
-      ...(ctx.has('issues') ? [lines(ctx, 'issues', 'issues')] : []),
-      ...(ctx.has('request') ? [section('h-4', '4. 요청, 건의'), lines(ctx, 'request', 'request')] : []),
+      ...(ctx.has('issues') || ctx.has('request')
+        ? [form('etc', [formGroup('', [...(ctx.has('issues') ? [[bodyCell(ctx, '기타 이슈', 'issues')]] : []), ...(ctx.has('request') ? [[bodyCell(ctx, '요청, 건의', 'request')]] : [])])])]
+        : []),
     ];
   },
   validate(v) {
@@ -364,7 +363,8 @@ export const performanceReport: TemplateDef = {
   about: [
     '지표마다 달성률(%)과 달성, 미달 판정을 자동으로',
     '비용, 불량률처럼 낮을수록 좋은 지표도 바르게 계산',
-    '평균 달성률과 달성 지표 수를 요약표로',
+    '종합 달성률과 달성, 미달 지표 수를 맨 위 표에 정리',
+    '지표별 달성률을 막대로 함께 보여 줘요',
     '목표가 0이거나 비어 있으면 알려 줘요',
   ],
   risk: 'low',
@@ -403,33 +403,32 @@ export const performanceReport: TemplateDef = {
         [{ text: Number.isFinite(parseNumber(r.target)) ? formatNumber(parseNumber(r.target)) : '', field: 'kpis' }],
         [{ text: Number.isFinite(parseNumber(r.actual)) ? formatNumber(parseNumber(r.actual)) : '', field: 'kpis' }],
         [{ text: Number.isFinite(rate) ? `${Math.round(rate * 10) / 10}%` : '' }],
+        [{ text: Number.isFinite(rate) ? barText(Math.min(rate, 100), 5) : '' }],
         [{ text: Number.isFinite(rate) ? (rate >= 100 ? '달성' : '미달') : '', bold: (Number.isFinite(rate) && rate < 100) || undefined }],
       ];
     });
-    for (let i = body.length; i < 4; i++) body.push(Array.from({ length: 7 }, () => [{ text: '' }]));
+    for (let i = body.length; i < 4; i++) body.push(Array.from({ length: 8 }, () => [{ text: '' }]));
     return [
       approval(['작성', '팀장', '본부장']),
       title('실 적 보 고 서'),
-      kvRows('meta', [
-        ['작성자', label(ctx, 'name')],
-        ['소속', label(ctx, 'dept')],
-        ['기간', label(ctx, 'period')],
-        ['종합 달성률', Number.isFinite(avg) ? [{ text: `${avg}%`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]],
+      form('meta', [
+        formGroup('', [
+          [['작성자', label(ctx, 'name')], ['소속', label(ctx, 'dept')]],
+          [['기간', label(ctx, 'period')], ['종합 달성률', Number.isFinite(avg) ? [{ text: `${avg}%`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]]],
+          [['지표 수', [{ text: `${valid.length}개` }]], ['판정', [{ text: `달성 ${hit}개, 미달 ${valid.length - hit}개` }]]],
+        ]),
       ]),
       section('h-1', '1. 지표별 실적'),
-      { id: 'kpis', type: 'table', head: ['No', '지표', '단위', '목표', '실적', '달성률', '판정'], widths: [6, 28, 9, 15, 15, 14, 13], align: ['center', 'left', 'center', 'right', 'right', 'right', 'center'], rows: body },
+      { id: 'kpis', type: 'table', head: ['No', '지표', '단위', '목표', '실적', '달성률', '달성 정도', '판정'], widths: [6, 21, 9, 12, 12, 11, 18, 11], align: ['center', 'left', 'center', 'right', 'right', 'right', 'center', 'center'], rows: body },
       note(ctx, 'kpi-note', '※ 달성률 = 실적 ÷ 목표. 낮을수록 좋은 지표는 목표 ÷ 실적으로 계산하며, 종합 달성률은 지표별 달성률의 평균(지표당 200% 상한)입니다.'),
-      section('h-2', '2. 요약'),
-      table('summary', ['지표 수', '달성', '미달', '평균 달성률'], [[`${valid.length}개`, `${hit}개`, `${valid.length - hit}개`, Number.isFinite(avg) ? `${avg}%` : '']], {
-        widths: [25, 25, 25, 25],
-        align: ['center', 'center', 'center', 'center'],
-      }),
-      section('h-3', '3. 주요 성과'),
-      listOr(ctx, 'highlights', 'highlights'),
-      section('h-4', '4. 미달 원인과 대책'),
-      listOr(ctx, 'gaps', 'gaps'),
-      section('h-5', '5. 다음 기간 계획'),
-      listOr(ctx, 'next', 'next', true),
+      section('h-3', '2. 분석과 계획'),
+      form('analysis', [
+        formGroup('', [
+          [bodyCell(ctx, '주요 성과', 'highlights', 26)],
+          [bodyCell(ctx, '미달 원인과\n대책', 'gaps', 26)],
+          [bodyCell(ctx, '다음 기간\n계획', 'next', 24, '1.')],
+        ]),
+      ]),
     ];
   },
   validate(v) {
@@ -469,7 +468,7 @@ export const WORK_SAMPLES: Record<string, Values> = {
       { item: '숙박비', detail: '1박 2실', amount: '180000' },
       { item: '식비', detail: '2일 2인', amount: '96000' },
     ],
-    advance: '500000',
+    advance: '500000', reportDate: '2026-12-17',
   },
   'meeting-minutes': {
     titleText: '1분기 출시 준비 회의', when: '2026-12-22 10:00 ~ 11:00', where: '3층 회의실', host: '박서준', attendees: '박서준, 이도윤, 김하늘, 최유나', writer: '이도윤',

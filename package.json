@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seo": "vitest run src/lib/__tests__/seo.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",

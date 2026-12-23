@@ -269,10 +269,10 @@ const ko = {
     version: (v: number) => `버전 ${v}`,
   },
   styles: {
-    base: ['클래식', '문서 종류에 맞춘 정석 배치'],
-    corporate: ['대기업', '남색 제목, 촘촘한 표, 띠 소제목'],
-    startup: ['스타트업', '왼쪽 큰 제목, 가로선 표, 넉넉한 여백'],
-    government: ['공공기관', '가운데 제목, 두 줄 밑줄, 바탕체'],
+    base: ['클래식', '색 없는 단정한 표, 벌려 쓴 항목 이름'],
+    corporate: ['대기업', '남색 표 머리, 위아래 줄 제목, 촘촘한 칸'],
+    startup: ['스타트업', '왼쪽 큰 제목, 바탕 없는 표, 넉넉한 여백'],
+    government: ['공공기관', '바탕체, 두 줄 밑줄, 양옆이 트인 표'],
   } as Record<'base' | 'corporate' | 'startup' | 'government', [string, string]>,
   loading: {
     default: '문서를 만들고 있어요',

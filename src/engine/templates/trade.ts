@@ -3,29 +3,25 @@ import { amountInWords, daysBetween, formatNumber, formatWon } from '../format';
 import {
   F,
   VAT_OPTIONS,
-  amountCallout,
+  bodyCell,
   articles,
   callout,
-  circled,
   col,
+  form,
+  formGroup,
+  issuerSignature,
   itemsTable,
-  kv,
-  kvRows,
   lineAmount,
-  lines,
   note,
   numOf,
-  numbered,
   para,
-  section,
   signature,
   splitLines,
-  stats,
   table,
+  textCell,
   title,
   totals,
   totalsFoot,
-  val,
   won,
 } from './kit';
 
@@ -40,6 +36,14 @@ const itemCols = [
 ];
 
 const itemExtra = [{ label: '금액', width: 16, value: lineAmount('qty', 'price') }];
+
+/** 합계 금액 줄. 품목표 위에 붙인다 */
+const amountRow = (label: string, total: number, mode: string): Block =>
+  ({
+    ...callout('amount', label, total > 0 ? [{ text: `${amountInWords(total)}  ${mode === 'none' ? '면세' : '부가세 포함'}` }] : [{ text: '[품목을 넣으면 자동 계산]', placeholder: true }]),
+    join: true,
+  }) as Block;
+const tag = (label: string, runs: Inline[]): Inline[] => [{ text: `${label} : ` }, ...runs];
 
 const vatLabel = (mode: string) => VAT_OPTIONS.find(([v]) => v === mode)?.[1] ?? '부가세 별도(10%)';
 
@@ -62,10 +66,12 @@ export const quotation: TemplateDef = {
     '수량 × 단가, 할인, 공급가액, 부가세 10%, 합계를 자동 계산',
     '합계 금액을 "금 일백일십만원정" 형식으로 함께 표기',
     '선금, 잔금 비율을 고르면 회차별 금액을 바로 보여 줘요',
-    '수신처와 공급자를 나란히 두고, 회사 직인을 등록하면 공급자 서명란에 찍혀요',
+    '공급자 표가 오른쪽 위에 들어가고, 회사 직인을 등록하면 대표자 이름 옆에 찍혀요',
+    '품목이 적어도 빈 행을 깔아 A4 한 장을 채워요',
     '사업자등록번호 체크섬으로 오타를 잡고, 유효기간이 견적일보다 빠르면 알려 줘요',
   ],
   risk: 'low',
+  layout: 'form',
   fields: [
     F.date('date', '견적일', { required: true, group: '견적' }),
     F.text('docNo', '견적번호', { group: '견적', placeholder: 'Q-2026-001' }),
@@ -110,60 +116,49 @@ export const quotation: TemplateDef = {
     const split = String(v.paySplit ?? 'once');
     const parts: Array<[string, number]> =
       split === '3070' ? [['선금', 30], ['잔금', 70]] : split === '5050' ? [['선금', 50], ['잔금', 50]] : split === '306010' ? [['선금', 30], ['중도금', 60], ['잔금', 10]] : [];
-    const splitText = parts.length ? parts.map(([n, p]) => `${n} ${p}%`).join(', ') : '한 번에 지급';
-    const line = (label: string, id: string): Inline[] => (ctx.has(id) ? [{ text: `${label}  ` }, ctx.v(id), { text: '\n' }] : []);
-    const recipient: Inline[] = [
-      ctx.v('clientName', '고객사'),
-      { text: ' 귀하', bold: true },
-      ...(ctx.has('clientContact') ? [{ text: ' (' }, ctx.v('clientContact'), { text: ')' }] : []),
-      { text: '\n' },
-      { text: '견적번호  ' },
-      ctx.v('docNo'),
-      { text: '\n견적일  ' },
-      ctx.v('date'),
-      { text: '\n유효기간  ' },
-      ...ctx.t('{{validUntil|견적일로부터 30일}}'),
-      { text: '\n납기  ' },
-      ctx.v('delivery'),
-    ];
-    const supplier: Inline[] = [
-      ctx.v('supName', '상호'),
-      ...(ctx.has('supCeo') ? [{ text: '  대표 ' }, ctx.v('supCeo')] : []),
-      { text: '\n' },
-      ...line('등록번호', 'supBizNo'),
-      ...line('주소', 'supAddr'),
-      ...line('연락처', 'supTel'),
-      ...(ctx.has('supManager') || ctx.has('supEmail')
-        ? [{ text: '담당  ' }, ...(ctx.has('supManager') ? [ctx.v('supManager')] : []), ...(ctx.has('supEmail') ? [{ text: ctx.has('supManager') ? ', ' : '' }, ctx.v('supEmail')] : [])]
-        : []),
-    ];
-    if (supplier[supplier.length - 1]?.text === '\n') supplier.pop();
+    const splitText = parts.length
+      ? parts
+          .map(([n, p], i) => {
+            const rest = parts.slice(0, -1).reduce((a, [, q]) => a + Math.floor((t.total * q) / 100), 0);
+            const amt = i === parts.length - 1 ? t.total - rest : Math.floor((t.total * p) / 100);
+            const when = i === 0 ? '계약 시' : i === parts.length - 1 ? '완료 후' : '중간 검수 후';
+            return t.total > 0 ? `${n} ${p}% ${formatWon(amt)}(${when})` : `${n} ${p}%(${when})`;
+          })
+          .join(', ')
+      : '한 번에 지급';
+    const contact = ctx.has('clientContact');
+    const terms = [
+      [['납기', [ctx.v('delivery')]], ['부가세', [{ text: vatLabel(mode), field: 'vat' }]]],
+      [['대금 지급', [{ text: splitText, field: 'paySplit' }]]],
+      [['결제 조건', [ctx.v('payment')]]],
+      [['입금 계좌', [ctx.v('bank')]]],
+    ] as Array<Array<[string, Inline[]]>>;
     return [
       title('견 적 서'),
-      table('parties', ['수신', '공급자'], [[recipient, supplier]], { widths: [46, 54] }),
+      {
+        id: 'parties',
+        type: 'masthead',
+        // 회사 앞이면 귀중, 담당자 앞이면 귀하
+        to: [ctx.v('clientName', '고객사'), ...(contact ? [] : [{ text: ' 귀중' }])],
+        lines: [
+          ...(contact ? [[ctx.v('clientContact'), { text: ' 귀하' }]] : []),
+          tag('견적번호', [ctx.v('docNo')]),
+          tag('견 적 일', [ctx.v('date')]),
+          tag('유효기간', ctx.t('{{validUntil|견적일로부터 30일}}')),
+        ],
+        party: formGroup('공\n급\n자', [
+          [['등록번호', [ctx.v('supBizNo')]]],
+          [['상호', [ctx.v('supName', '상호')]], ['대표자', [ctx.v('supCeo')], 'seal']],
+          [['주소', [ctx.v('supAddr')]]],
+          [['담당', [ctx.v('supManager')]], ['연락처', [ctx.v('supTel')]]],
+          [['이메일', [ctx.v('supEmail')]]],
+        ]),
+      },
       para(ctx, 'greeting', '아래와 같이 견적합니다.'),
-      callout('amount', '합계 금액', t.total > 0 ? [{ text: `${amountInWords(t.total)}  ${mode === 'none' ? '면세' : '부가세 포함'}` }] : [{ text: '[품목을 넣으면 자동 계산]', placeholder: true }]),
-      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot }),
-      ...(parts.length && t.total > 0
-        ? [
-            stats(
-              'pay-split',
-              parts.map(([n, p], i) => {
-                const amt = i === parts.length - 1 ? t.total - parts.slice(0, -1).reduce((a, [, q]) => a + Math.floor((t.total * q) / 100), 0) : Math.floor((t.total * p) / 100);
-                return { label: `${n} ${p}%`, value: formatWon(amt), sub: i === 0 ? '계약 시' : i === parts.length - 1 ? '완료 후' : '중간 검수 후', accent: i === 0 };
-              })
-            ),
-          ]
-        : []),
-      kvRows('terms', [
-        ['대금 지급', [{ text: splitText, field: 'paySplit' }]],
-        ['결제 조건', [ctx.v('payment')]],
-        ['부가세', [{ text: vatLabel(mode), field: 'vat' }]],
-        ['입금 계좌', [ctx.v('bank')]],
-      ]),
+      amountRow('합계 금액', t.total, mode),
+      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot, fill: true, join: true }),
+      form('terms', [formGroup('견적\n조건', terms), ...(ctx.has('note') ? [formGroup('', [[['특기 사항', [ctx.v('note')]]]])] : [])]),
       note(ctx, 'terms-note', '※ 견적 범위에 없는 추가 작업이나 사양 변경은 별도로 협의하여 정합니다. 유효기간이 지나면 금액이 바뀔 수 있습니다.'),
-      ...(ctx.has('note') ? [section('note-h', '특기 사항'), lines(ctx, 'note', 'note')] : []),
-      signature(ctx, 'date', [{ title: '공급자', self: true, lines: [['상호', 'supName'], ['대표자', 'supCeo']] }]),
     ];
   },
   validate: (v) => [
@@ -182,14 +177,16 @@ export const purchaseOrder: TemplateDef = {
   id: 'purchase-order',
   name: '발주서',
   category: 'trade',
-  summary: '공급업체에 보내는 주문서. 거래처 표, 품목 금액 합산, 납기와 검수, 결제 조건까지 한 장에',
+  summary: '공급업체에 보내는 주문서. 발주처 정보, 품목 금액 합산, 납기와 납품 장소, 검수와 결제 조건까지',
   about: [
     '품목별 금액, 공급가액, 부가세, 합계를 자동 계산',
     '납기, 납품 장소, 검수, 결제 조건을 조항으로 정리',
     '불량과 납기 지연 때 처리 방법을 기본 문안으로 넣어 둡니다',
-    '공급업체에 바로 보낼 수 있게 한 장에 맞췄어요',
+    '발주처 표가 오른쪽 위에 들어가고, 회사 직인을 등록하면 대표자 이름 옆에 찍혀요',
   ],
   risk: 'low',
+  layout: 'form',
+  company: { name: 'buyName', ceo: 'buyCeo', bizNo: 'buyBizNo', addr: 'buyAddr', tel: 'buyTel' },
   fields: [
     F.date('date', '발주일', { required: true, group: '발주' }),
     F.text('docNo', '발주번호', { group: '발주', placeholder: 'PO-2026-014' }),
@@ -198,8 +195,13 @@ export const purchaseOrder: TemplateDef = {
     F.select('vat', '부가세', VAT_OPTIONS, { group: '발주' }),
 
     F.text('buyName', '발주처 상호', { required: true, group: '거래처' }),
+    F.bizno('buyBizNo', '발주처 사업자등록번호', { group: '거래처', placeholder: '123-45-67890' }),
+    F.text('buyCeo', '발주처 대표자', { group: '거래처' }),
+    F.text('buyAddr', '발주처 주소', { group: '거래처' }),
     F.text('buyManager', '발주 담당자', { group: '거래처' }),
+    F.phone('buyTel', '발주처 연락처', { group: '거래처' }),
     F.text('venName', '공급업체 상호', { required: true, group: '거래처' }),
+    F.text('venManager', '공급업체 담당자', { group: '거래처', placeholder: '최민재 과장' }),
     F.phone('venTel', '공급업체 연락처', { group: '거래처' }),
 
     F.items('items', '발주 품목', itemCols, { required: true, group: '품목', emptyRows: 3 }),
@@ -211,30 +213,39 @@ export const purchaseOrder: TemplateDef = {
   build(ctx) {
     const mode = String(ctx.values.vat ?? 'separate');
     const t = totals(ctx.items('items'), 'qty', 'price', mode);
+    const contact = ctx.has('venManager');
     return [
       title('발 주 서'),
-      para(ctx, 'intro', '{{venName|공급업체}} 귀중. 아래와 같이 발주하오니 납기 안에 납품하여 주시기 바랍니다.'),
-      kv(ctx, 'meta', [
-        ['발주번호', 'docNo'],
-        ['발주일', 'date'],
-        ['납기일', 'dueDate'],
-        ['납품 장소', 'place'],
-        ['발주처', 'buyName'],
-        ['담당자', 'buyManager'],
-        ['공급업체', 'venName'],
-        ['공급업체 연락처', 'venTel'],
-      ]),
-      amountCallout('amount', '발주 금액', t.total),
-      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot: totalsFoot(t, mode) }),
-      kvRows('terms', [
-        ['납기', [ctx.v('dueDate')]],
-        ['검수', [ctx.v('inspect')]],
-        ['결제 조건', [ctx.v('payment')]],
-        ['부가세', [{ text: vatLabel(mode), field: 'vat' }]],
+      {
+        id: 'parties',
+        type: 'masthead',
+        to: [ctx.v('venName', '공급업체'), ...(contact ? [] : [{ text: ' 귀중' }])],
+        lines: [
+          ...(contact ? [[ctx.v('venManager'), { text: ' 귀하' }]] : []),
+          tag('발주번호', [ctx.v('docNo')]),
+          tag('발 주 일', [ctx.v('date')]),
+          ...(ctx.has('venTel') ? [tag('연 락 처', [ctx.v('venTel')])] : []),
+        ],
+        party: formGroup('발\n주\n처', [
+          [['등록번호', [ctx.v('buyBizNo', '사업자등록번호')]]],
+          [['상호', [ctx.v('buyName', '상호')]], ['대표자', [ctx.v('buyCeo', '대표자')], 'seal']],
+          [['주소', [ctx.v('buyAddr', '주소')]]],
+          [['담당', [ctx.v('buyManager', '담당자')]], ['연락처', [ctx.v('buyTel', '연락처')]]],
+        ]),
+      },
+      para(ctx, 'intro', '아래와 같이 발주하오니 납기 안에 납품하여 주시기 바랍니다.'),
+      amountRow('발주 금액', t.total, mode),
+      itemsTable(ctx, 'items', 'items', { numbered: true, extra: itemExtra, foot: totalsFoot(t, mode), fill: true, join: true }),
+      form('terms', [
+        formGroup('발주\n조건', [
+          [['납기일', [ctx.v('dueDate')]], ['부가세', [{ text: vatLabel(mode), field: 'vat' }]]],
+          [['납품 장소', [ctx.v('place')]]],
+          [['검수', [ctx.v('inspect')]]],
+          [['결제 조건', [ctx.v('payment')]]],
+          ...(ctx.has('note') ? [[bodyCell(ctx, '특기 사항', 'note')]] : []),
+        ]),
       ]),
       note(ctx, 'terms-note', '※ 불량이나 규격 차이는 공급업체가 즉시 교환하며, 납기 지연이 예상되면 미리 알리고 협의합니다.'),
-      ...(ctx.has('note') ? [section('note-h', '특기 사항'), lines(ctx, 'note', 'note')] : []),
-      signature(ctx, 'date', [{ title: '발주처', lines: [['상호', 'buyName'], ['담당자', 'buyManager']] }]),
     ];
   },
   validate: (v) => dateOrder(v, 'date', 'dueDate', 'dueDate', '납기일이 발주일보다 빠릅니다'),
@@ -248,14 +259,15 @@ export const invoice: TemplateDef = {
   id: 'invoice',
   name: '청구서',
   category: 'trade',
-  summary: '청구 근거, 내역, 합계, 입금 계좌, 지급 기한을 한 장에 담은 대금 청구서',
+  summary: '청구 근거, 내역, 합계, 입금 계좌, 지급 기한을 빠짐없이 담은 대금 청구서',
   about: [
     '내역 합계, 부가세, 청구 금액을 자동 계산하고 한글 금액도 표기',
     '청구 근거(계약명)와 기간을 적는 칸이 있어 정산이 깔끔해요',
-    '입금 계좌를 금액 바로 아래 크게 배치',
+    '입금 계좌와 지급 기한을 내역표 바로 아래 한 묶음으로 보여 줘요',
     '지급 기한이 청구일보다 빠르면 알려 줍니다',
   ],
   risk: 'low',
+  layout: 'form',
   fields: [
     F.date('date', '청구일', { required: true, group: '청구' }),
     F.text('docNo', '청구번호', { group: '청구', placeholder: 'INV-2026-031' }),
@@ -283,6 +295,7 @@ export const invoice: TemplateDef = {
     F.text('supName', '청구인 상호', { required: true, group: '청구인' }),
     F.bizno('supBizNo', '사업자등록번호', { group: '청구인', placeholder: '123-45-67890' }),
     F.text('supCeo', '대표자', { group: '청구인' }),
+    F.text('supAddr', '주소', { group: '청구인' }),
     F.phone('supTel', '연락처', { group: '청구인' }),
     F.area('note', '비고', { group: '청구인' }),
   ],
@@ -291,28 +304,29 @@ export const invoice: TemplateDef = {
     const t = totals(ctx.items('items'), 'qty', 'price', mode);
     return [
       title('청 구 서'),
-      para(ctx, 'to', '{{clientName|청구 대상}} 귀하'),
-      kv(ctx, 'meta', [
-        ['청구번호', 'docNo'],
-        ['청구일', 'date'],
-        ['청구 근거', 'basis'],
-        ['지급 기한', 'dueDate'],
-        ['청구인', 'supName'],
-        ['연락처', 'supTel'],
+      form('meta', [
+        formGroup('', [
+          [['수신', [ctx.v('clientName', '청구 대상'), { text: ' 귀하' }]], ['청구번호', [ctx.v('docNo')]]],
+          [['청구 근거', [ctx.v('basis')]], ['청구일', [ctx.v('date')]]],
+        ]),
       ]),
       para(ctx, 'intro', '아래와 같이 청구하오니 지급 기한까지 입금하여 주시기 바랍니다.'),
-      amountCallout('amount', '청구 금액', t.total),
-      section('bank-h', '입금 계좌'),
-      kv(ctx, 'bank', [
-        ['은행', 'bank'],
-        ['계좌번호', 'account'],
-        ['예금주', 'holder'],
-        ['지급 기한', 'dueDate'],
+      amountRow('청구 금액', t.total, mode),
+      itemsTable(ctx, 'items', 'items', { numbered: true, extra: [{ label: '금액', width: 16, value: lineAmount('qty', 'price') }], foot: totalsFoot(t, mode), fill: true, join: true }),
+      form('bank', [
+        formGroup('입금\n안내', [
+          [['은행', [ctx.v('bank', '은행')]], ['예금주', [ctx.v('holder')]]],
+          [['계좌번호', [ctx.v('account')]], ['지급 기한', [ctx.v('dueDate')]]],
+          ...(ctx.has('note') ? [[bodyCell(ctx, '비고', 'note')]] : []),
+        ]),
       ]),
-      itemsTable(ctx, 'items', 'items', { numbered: true, extra: [{ label: '금액', width: 16, value: lineAmount('qty', 'price') }], foot: totalsFoot(t, mode) }),
-      ...(ctx.has('note') ? [section('note-h', '비고'), lines(ctx, 'note', 'note')] : []),
       note(ctx, 'notice', '※ 입금자명은 상호로 적어 주세요. 청구 내용에 이의가 있으면 지급 기한 전까지 알려 주시기 바랍니다.'),
-      signature(ctx, 'date', [{ title: '청구인', lines: [['상호', 'supName'], ['등록번호', 'supBizNo'], ['대표자', 'supCeo']] }]),
+      issuerSignature(ctx, 'date', 'supName', 'supCeo', [
+        ...(ctx.has('supAddr') ? [ctx.v('supAddr'), { text: '\n' }] : []),
+        { text: '사업자등록번호 ' },
+        ctx.v('supBizNo'),
+        ...(ctx.has('supTel') ? [{ text: ', 연락처 ' }, ctx.v('supTel')] : []),
+      ]),
     ];
   },
   validate: (v) => dateOrder(v, 'date', 'dueDate', 'dueDate', '지급 기한이 청구일보다 빠릅니다'),
@@ -396,15 +410,15 @@ export const serviceContract: TemplateDef = {
     return [
       title('용역계약서'),
       para(ctx, 'intro', '{{clientName|발주자}}(이하 "갑"이라 한다)과 {{vendorName|수급인}}(이하 "을"이라 한다)은 {{project}}(이하 "본 용역"이라 한다)에 관하여 다음과 같이 계약을 체결한다.'),
-      table(
-        'parties',
-        ['구분', '상호', '대표자', '주소'],
-        [
-          ['갑(발주자)', val(ctx, 'clientName', '상호'), val(ctx, 'clientCeo', '대표자'), val(ctx, 'clientAddr', '주소')],
-          ['을(수급인)', val(ctx, 'vendorName', '상호'), val(ctx, 'vendorCeo', '대표자'), val(ctx, 'vendorAddr', '주소')],
-        ],
-        { widths: [14, 26, 14, 46], align: ['center', 'left', 'left', 'left'] }
-      ),
+      form('overview', [
+        formGroup('계약\n개요', [
+          [['용역명', [ctx.v('project')]]],
+          [['계약 금액', amount > 0 ? [{ text: `${amountInWords(amount)}  부가세 별도`, field: 'amount' }] : [ctx.v('amount', '계약 금액')]]],
+          [['계약 기간', ctx.t('{{start|착수일}}부터 {{end|완료일}}까지')]],
+          [['대금 지급', [{ text: plan.map(([n, , p]) => `${n} ${formatNumber(p)}%`).join(', '), field: 'payPlan' }]], ['하자보수', [{ text: warranty === '0' ? '두지 않음' : `검수 후 ${warranty === '12' ? '1년' : `${warranty}개월`}`, field: 'warranty' }]]],
+          [['검수 기간', ctx.t('인도 후 {{inspectDays}}일 이내')], ['지체상금', [{ text: `1일 ${String(v.delayRate ?? '0.1')}%`, field: 'delayRate' }]]],
+        ]),
+      ]),
 
       ...art('purpose', '목적', '이 계약은 갑이 을에게 본 용역을 맡기고 을이 이를 수행함에 있어 필요한 권리와 의무를 정함을 목적으로 한다.'),
       ...art('scope', '용역의 내용', [
@@ -478,7 +492,7 @@ export const serviceContract: TemplateDef = {
       ...art('dispute', '분쟁 해결', '이 계약과 관련한 분쟁은 양 당사자가 협의하여 해결하되, 협의가 이루어지지 않으면 {{court}}을 제1심 관할 법원으로 한다.'),
       ...art('etc', '기타', '이 계약에 정하지 않은 사항은 양 당사자가 협의하여 정하며, 협의가 되지 않으면 민법 등 관계 법령과 일반 상관례에 따른다.'),
 
-      note(ctx, 'copies', '※ 이 계약의 성립을 증명하기 위하여 계약서 2부를 작성하여 갑과 을이 서명 또는 날인한 후 각 1부씩 보관한다.'),
+      para(ctx, 'copies', '이 계약의 성립을 증명하기 위하여 계약서 2부를 작성하여 갑과 을이 서명 또는 날인한 후 각 1부씩 보관한다.'),
       signature(ctx, 'signDate', [
         { title: '갑(발주자)', lines: [['상호', 'clientName'], ['대표자', 'clientCeo'], ['주소', 'clientAddr']] },
         { title: '을(수급인)', lines: [['상호', 'vendorName'], ['대표자', 'vendorCeo'], ['주소', 'vendorAddr']] },
@@ -512,6 +526,7 @@ export const powerOfAttorney: TemplateDef = {
     '제출처에 따라 필요한 첨부 서류를 안내 문구로 넣었습니다',
   ],
   risk: 'high',
+  layout: 'form',
   fields: [
     F.text('principal', '위임인(상호 또는 성명)', { required: true, group: '위임인' }),
     F.text('principalCeo', '대표자', { group: '위임인', hint: '개인이면 비워 두세요' }),
@@ -532,40 +547,47 @@ export const powerOfAttorney: TemplateDef = {
     F.date('signDate', '작성일', { required: true, group: '서명' }),
   ],
   build(ctx) {
-    const tasks = splitLines(ctx.s('tasks'));
+    const firm = ctx.has('principalCeo');
     return [
       title('위 임 장'),
-      table(
-        'people',
-        ['구분', '상호(성명)', '등록번호, 생년월일', '연락처', '주소'],
-        [
-          ['위임인', [ctx.v('principal', '상호 또는 성명')], [ctx.v('principalId', '등록번호')], [ctx.v('principalTel', '연락처')], [ctx.v('principalAddr', '주소')]],
-          ['대리인', [ctx.v('agentName', '성명')], [ctx.v('agentBirth', '생년월일')], [ctx.v('agentTel', '연락처')], [ctx.v('agentAddr', '주소')]],
-        ],
-        { widths: [11, 20, 20, 18, 31], align: ['center', 'left', 'left', 'left', 'left'] }
-      ),
-      para(ctx, 'relation', '대리인과 위임인의 관계: {{relation|관계}}'),
-      section('task-h', '위임 사항'),
-      para(ctx, 'task-intro', '위임인은 위 대리인에게 다음 업무에 관한 일체의 권한을 위임합니다.'),
-      numbered(ctx, 'tasks', tasks.length ? tasks : ['[위임 업무]']),
-      kvRows(
-        'task-meta',
-        [
-          ['제출처', [ctx.v('submitTo')]],
-          ['위임 기간', ctx.t('{{from|시작일}}부터 {{to|종료일}}까지')],
-        ],
-        1
-      ),
-      section('cond-h', '위임 조건'),
-      circled(ctx, 'cond', [
-        '대리인은 위 위임 사항 외의 행위를 할 수 없으며, 위임받은 권한을 다른 사람에게 다시 위임할 수 없습니다.',
-        '위임 기간이 지나면 이 위임장은 효력을 잃으며, 위임인은 대리인이 위임 범위 안에서 한 행위에 책임을 집니다.',
+      form('people', [
+        formGroup('위임인', [
+          [[firm ? '상호' : '성명', [ctx.v('principal', '상호 또는 성명')]], ...(firm ? [['대표자', [ctx.v('principalCeo')]] as [string, Inline[]]] : [])],
+          [[firm ? '등록번호' : '생년월일', [ctx.v('principalId', '등록번호 또는 생년월일')]], ['연락처', [ctx.v('principalTel', '연락처')]]],
+          [['주소', [ctx.v('principalAddr', '주소')]]],
+        ]),
+        formGroup('대리인', [
+          [['성명', [ctx.v('agentName', '성명')]], ['생년월일', [ctx.v('agentBirth', '생년월일')]]],
+          [['관계', [ctx.v('relation', '위임인과의 관계')]], ['연락처', [ctx.v('agentTel', '연락처')]]],
+          [['주소', [ctx.v('agentAddr', '주소')]]],
+        ]),
+      ]),
+      para(ctx, 'task-intro', '위임인은 위 대리인에게 아래 업무에 관한 일체의 권한을 위임합니다.', 'center'),
+      form('tasks', [
+        formGroup('', [
+          [bodyCell(ctx, '위임 사항', 'tasks', 34, '1.')],
+          [['제출처', [ctx.v('submitTo')]]],
+          [['위임 기간', ctx.t('{{from|시작일}}부터 {{to|종료일}}까지')]],
+          [
+            textCell(
+              ctx,
+              '위임 조건',
+              [
+                '대리인은 위 위임 사항 외의 행위를 할 수 없으며, 위임받은 권한을 다른 사람에게 다시 위임할 수 없습니다.',
+                '위임 기간이 지나면 이 위임장은 효력을 잃으며, 위임인은 대리인이 위임 범위 안에서 한 행위에 책임을 집니다.',
+              ],
+              { mark: '1.' }
+            ),
+          ],
+        ]),
       ]),
       note(ctx, 'attach', '※ 제출처에 따라 위임인의 신분증 사본, 인감증명서 또는 사용인감계를 함께 내야 할 수 있습니다. 대리인은 본인 신분증을 지참하세요.'),
-      signature(ctx, 'signDate', [
-        { title: '위임인', lines: [['상호(성명)', 'principal'], ['대표자', 'principalCeo']] },
-        { title: '대리인', lines: [['성명', 'agentName']] },
-      ]),
+      signature(
+        ctx,
+        'signDate',
+        [{ title: '위임인', self: firm, lines: firm ? [['상호', 'principal'], ['대표자', 'principalCeo']] : [['위임인', 'principal']] }],
+        ctx.has('submitTo') ? [ctx.v('submitTo'), { text: ' 귀중' }] : undefined
+      ),
     ];
   },
   validate: (v) => dateOrder(v, 'from', 'to', 'to', '위임 종료일이 시작일보다 빠릅니다'),
@@ -590,7 +612,7 @@ export const TRADE_SAMPLES: Record<string, Values> = {
   },
   'purchase-order': {
     date: '2026-12-22', docNo: 'PO-2026-044', dueDate: '2027-01-05', place: '본사 3층 창고',
-    buyName: '새벽솔루션', buyManager: '정하은', venName: '동방사무기기', venTel: '0233334444',
+    buyName: '새벽솔루션', buyBizNo: '220-81-62517', buyCeo: '박서준', buyAddr: '서울특별시 마포구 월드컵로 12', buyTel: '0212345678', buyManager: '정하은', venName: '동방사무기기', venManager: '최민재 과장', venTel: '0233334444',
     items: [
       { name: '사무용 의자', spec: '메시', qty: '12', unit: '개', price: '189000' },
       { name: '모니터 암', spec: '듀얼', qty: '12', unit: '개', price: '64000' },
@@ -599,7 +621,7 @@ export const TRADE_SAMPLES: Record<string, Values> = {
   },
   invoice: {
     date: '2026-12-22', docNo: 'INV-2026-207', dueDate: '2027-01-10', clientName: '한빛디자인', basis: '2026년 홈페이지 유지보수 계약',
-    supName: '새벽솔루션', supBizNo: '220-81-62517', supCeo: '박서준', supTel: '0212345678', bank: '가상은행', account: '000-0000-0000-00', holder: '새벽솔루션',
+    supName: '새벽솔루션', supBizNo: '220-81-62517', supCeo: '박서준', supAddr: '서울특별시 마포구 월드컵로 12', supTel: '0212345678', bank: '가상은행', account: '000-0000-0000-00', holder: '새벽솔루션',
     items: [
       { name: '홈페이지 유지보수', period: '2026년 12월', qty: '1', price: '300000' },
       { name: '추가 페이지 제작', period: '12월 15일', qty: '2', price: '250000' },

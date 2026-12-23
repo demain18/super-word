@@ -8,7 +8,7 @@ export const A4_PX = (210 / 25.4) * 96;
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /** 문서에서 고를 수 있는 단위. 순서(번호)로 가리켜서 다시 그려도 같은 곳을 찾는다 */
-const UNITS = 'td, th, li, .title, .heading, .para, .sm-label, .st, .party-title, .party-line, .sig-date';
+const UNITS = 'td, th, li, .title, .heading, .para, .sm-label, .st, .party-title, .party-line, .sig-date, .mh-to, .mh-line, .iss-name, .iss-rep, .iss-info, .sig-to, .cv-t, .cv-s, .cv-o, .tc-l';
 
 export interface DocPick {
   text: string;
@@ -52,9 +52,73 @@ function fits(page: HTMLElement, el: Element) {
   return el.getBoundingClientRect().bottom <= bottomLimit(page) + 0.5;
 }
 
+/** 세로로 합친 칸이 있는 표를 행 단위로 나눈다. 걸쳐 있는 칸은 양쪽에 나눠 주고 뒤쪽은 비운다(워드와 같다) */
+function splitSpanned(table: HTMLTableElement, page: HTMLElement): HTMLElement | null {
+  const body = table.tBodies[0];
+  if (!body) return null;
+  const rows = Array.from(body.rows);
+  // 다음 쪽으로 넘어가는 첫 행. 소제목 띠는 다음 행과 함께 보낸다
+  let k = rows.findIndex((r) => !fits(page, r));
+  if (k < 0) return null;
+  const long = rows[k];
+  const parts = Array.from(long.querySelectorAll<HTMLElement>(':scope > td > .cp'));
+  const cut = parts.findIndex((p) => !fits(page, p));
+  // 문단이 많은 칸은 문단 사이에서 나눈다
+  const inner = parts.length > 4 && cut > 1;
+  if (!inner) while (k > 0 && rows[k - 1].querySelector('.bar')) k--;
+  if (k === 0 && !inner) return null;
+  const rest = table.cloneNode(false) as HTMLTableElement;
+  const cg = table.querySelector('colgroup');
+  if (cg) rest.appendChild(cg.cloneNode(true));
+  if (table.tHead) rest.appendChild(table.tHead.cloneNode(true));
+  const restBody = document.createElement('tbody');
+  rest.appendChild(restBody);
+  const blankOf = (c: HTMLTableCellElement) => {
+    const n = c.cloneNode(false) as HTMLTableCellElement;
+    n.removeAttribute('rowspan');
+    return n;
+  };
+  const first = inner ? (long.cloneNode(false) as HTMLTableRowElement) : rows[k];
+  const at = inner ? k + 1 : k;
+  if (inner) {
+    for (const c of Array.from(long.cells)) {
+      const n = blankOf(c);
+      if (c.rowSpan > 1) {
+        n.rowSpan = c.rowSpan;
+        c.rowSpan = 1;
+      }
+      if (c.contains(parts[cut])) {
+        n.append(...parts.slice(cut));
+        n.style.height = '';
+        c.style.height = '';
+      }
+      first.appendChild(n);
+    }
+  }
+  // 앞쪽 행에서 내려온 칸을 자른다. 이 표들은 걸친 칸이 늘 왼쪽부터 오므로 앞에 차례로 넣는다
+  const carry: HTMLTableCellElement[] = [];
+  rows.slice(0, k).forEach((r, i) => {
+    for (const c of Array.from(r.cells)) {
+      if (i + c.rowSpan <= k) continue;
+      const n = blankOf(c);
+      const left = i + c.rowSpan - k;
+      if (left > 1) n.rowSpan = left;
+      c.rowSpan = k - i + (inner ? 1 : 0);
+      carry.push(n);
+    }
+  });
+  first.prepend(...carry);
+  restBody.append(first, ...rows.slice(at));
+  if (table.tFoot) rest.appendChild(table.tFoot);
+  return rest;
+}
+
 /** 넘치는 표나 목록의 뒷부분을 떼어 새 요소로 돌려준다. 쪼갤 수 없으면 null */
 function splitOverflow(el: HTMLElement, page: HTMLElement): HTMLElement | null {
+  // 짧은 표는 나누지 않고 통째로 넘긴다
+  if (el.classList.contains('whole') && page.children.length > 1) return null;
   const table = el.tagName === 'TABLE' ? (el as HTMLTableElement) : null;
+  if (table && (table.classList.contains('form') || table.classList.contains('grid') && table.querySelector('tbody [rowspan]'))) return splitSpanned(table, page);
   if (table && table.classList.contains('grid')) {
     const body = table.tBodies[0];
     if (!body || body.rows.length < 2) return null;
@@ -70,6 +134,9 @@ function splitOverflow(el: HTMLElement, page: HTMLElement): HTMLElement | null {
       while (restBody.rows.length) body.appendChild(restBody.rows[0]);
       return null;
     }
+    // 합계 줄만 다음 쪽에 남지 않게 앞의 두 줄을 함께 넘긴다(워드와 같은 규칙)
+    const totals = Array.from(restBody.rows).filter((r) => r.classList.contains('foot')).length + Array.from(body.rows).filter((r) => r.classList.contains('foot')).length;
+    while (totals && restBody.rows.length && restBody.rows.length < totals + 2 && body.rows.length > 1) restBody.insertBefore(body.rows[body.rows.length - 1], restBody.firstChild);
     return restBody.rows.length ? rest : null;
   }
   if (el.tagName === 'OL' || el.tagName === 'UL') {
@@ -144,6 +211,9 @@ function readPick(root: HTMLElement, target: Element | null, range: Range | null
 }
 
 const isHeading = (el: Element | null) => !!el && /^H[1-6]$/.test(el.tagName);
+/** 다음 블록과 같은 쪽에 있어야 하는지: 절 제목, 그리고 서명란이나 표 바로 앞 문장 */
+const sticksTo = (el: Element | null, next: Element) =>
+  isHeading(el) || !!el?.classList.contains('j-bot') || (!!el && (next.classList.contains('signature') || (next.tagName === 'TABLE' && !!el.parentElement?.classList.contains('fx'))) && el.classList.contains('para') && !el.classList.contains('note'));
 
 function paginate(root: HTMLElement): number {
   const src = root.querySelector(':scope > .page') as HTMLElement | null;
@@ -163,6 +233,14 @@ function paginate(root: HTMLElement): number {
   let guard = 0;
   while (queue.length && guard++ < 5000) {
     const el = queue.shift()!;
+    // 표지와 목차는 혼자 한 쪽을 쓰고 쪽 번호를 세지 않는다
+    if (el.matches('.cover, .toc')) {
+      if (page.children.length) page = newPage();
+      page.appendChild(el);
+      page.classList.add('front');
+      if (queue.length) page = newPage();
+      continue;
+    }
     page.appendChild(el);
     if (fits(page, el)) continue;
     const rest = splitOverflow(el, page);
@@ -180,7 +258,7 @@ function paginate(root: HTMLElement): number {
     // 쪽 끝에 제목만 남지 않게 제목도 함께 넘긴다
     const moved: HTMLElement[] = [el];
     el.remove();
-    while (page.children.length > 1 && isHeading(page.lastElementChild)) {
+    while (page.children.length > 1 && sticksTo(page.lastElementChild, moved[0])) {
       const h = page.lastElementChild as HTMLElement;
       h.remove();
       moved.unshift(h);
@@ -188,11 +266,12 @@ function paginate(root: HTMLElement): number {
     page = newPage();
     queue.unshift(...moved);
   }
-  if (pages.length > 1) {
-    pages.forEach((p, i) => {
+  const body = pages.filter((p) => !p.classList.contains('front'));
+  if (body.length > 1) {
+    body.forEach((p, i) => {
       const pn = document.createElement('div');
       pn.className = 'pn';
-      pn.textContent = `${i + 1} / ${pages.length}`;
+      pn.textContent = `${i + 1} / ${body.length}`;
       p.appendChild(pn);
     });
   }

@@ -1,15 +1,17 @@
 import type { Issue, ItemRow, TemplateDef, Values } from '../types';
-import { formatNumber, formatWon, parseNumber } from '../format';
+import { formatDecimal, formatWon, parseNumber } from '../format';
+import { barText, flowGrid } from '../diagram';
 import {
   F,
   approval,
   articles,
+  bodyCell,
   chapter,
   circled,
   col,
+  form,
+  formGroup,
   itemsTable,
-  kv,
-  kvRows,
   lines,
   note,
   numOf,
@@ -17,7 +19,6 @@ import {
   section,
   sumCol,
   table,
-  textOf,
   title,
 } from './kit';
 
@@ -73,32 +74,32 @@ export const sop: TemplateDef = {
     return [
       approval(['작성', '검토', '승인']),
       title('표준운영절차서'),
-      kv(ctx, 'meta', [
-        ['절차명', 'procName'],
-        ['문서번호', 'docNo'],
-        ['버전', 'version'],
-        ['주관 부서', 'owner'],
-        ['시행일', 'effective'],
+      form('meta', [
+        formGroup('', [
+          [['절차명', [ctx.v('procName')]]],
+          [['문서번호', [ctx.v('docNo')]], ['버전', [ctx.v('version')]]],
+          [['주관 부서', [ctx.v('owner')]], ['시행일', [ctx.v('effective')]]],
+          [bodyCell(ctx, '목적', 'purpose', 14)],
+          [['적용 범위', [ctx.v('scope')]]],
+        ]),
       ]),
-      section('h-1', '1. 목적'),
-      textOf(ctx, 'purpose', 'purpose'),
-      section('h-2', '2. 적용 범위'),
-      para(ctx, 'scope', '이 절차는 {{scope|적용 대상 업무와 부서}}에 적용한다.'),
-      section('h-3', '3. 역할과 책임'),
+      section('h-3', '1. 역할과 책임'),
       itemsTable(ctx, 'roles', 'roles'),
-      section('h-4', '4. 절차'),
+      section('h-2', '2. 절차 흐름'),
+      flowGrid('flow', ctx.items('steps').length ? ctx.items('steps').map((r, i) => ({ name: `${i + 1}. ${trim(r.step)}`, sub: trim(r.actor) || undefined })) : Array.from({ length: 4 }, (_, i) => ({ name: `${i + 1}.`, sub: ' ' })), 'steps'),
+      section('h-4', '3. 단계별 절차'),
       itemsTable(ctx, 'steps', 'steps', { numbered: true }),
       note(ctx, 'steps-note', '※ 각 단계는 표의 순서대로 수행하며, 산출물은 다음 단계로 넘기기 전에 수행자가 확인한다.'),
-      section('h-5', '5. 이상 발생 시 조치'),
+      section('h-5', '4. 이상 발생 시 조치'),
       circled(ctx, 'exception', [
         '절차대로 진행할 수 없는 상황이 생기면 수행자는 즉시 작업을 멈추고 {{owner|주관 부서}} 책임자에게 알린다.',
         '책임자는 원인을 확인하여 임시 조치를 정하고, 처리 결과를 기록으로 남긴다.',
         '같은 문제가 반복되면 절차를 검토하여 개정한다.',
       ]),
-      section('h-6', '6. 관련 기록과 양식'),
+      section('h-6', '5. 관련 기록과 양식'),
       ctx.has('records') ? lines(ctx, 'records', 'records') : para(ctx, 'records', '해당 없음'),
-      section('h-7', '7. 개정 이력'),
-      table('revisions', ['버전', '시행일', '내용', '작성'], [[[ctx.v('version')], [ctx.v('effective')], '제정', '']], { widths: [14, 24, 44, 18], align: ['center', 'center', 'left', 'center'] }),
+      section('h-7', '6. 개정 이력'),
+      table('revisions', ['버전', '시행일', '내용', '작성'], [[[ctx.v('version')], [ctx.v('effective')], '제정', ''], ['', '', '', ''], ['', '', '', '']], { widths: [14, 24, 44, 18], align: ['center', 'center', 'left', 'center'] }),
     ];
   },
   validate(v) {
@@ -135,7 +136,7 @@ export const processDoc: TemplateDef = {
         col('actor', '담당', 'text', { width: 14, align: 'center' }),
         col('input', '입력', 'text', { width: 20 }),
         col('output', '산출', 'text', { width: 20 }),
-        col('hours', '소요(시간)', 'number', { width: 11 }),
+        col('hours', '시간', 'number', { width: 10 }),
       ],
       { required: true, group: '단계', emptyRows: 6 }
     ),
@@ -150,7 +151,6 @@ export const processDoc: TemplateDef = {
       acc += Number.isFinite(h) ? h : 0;
       return acc;
     });
-    const flow = rows.length ? rows.map((r, i) => `${CIRCLED[i] ?? `(${i + 1})`} ${trim(r.step)}`).join(' → ') : '';
     const byActor = new Map<string, { n: number; h: number }>();
     for (const r of rows) {
       const a = trim(r.actor) || '미지정';
@@ -163,32 +163,41 @@ export const processDoc: TemplateDef = {
     const actorRows = [...byActor.entries()].sort((a, b) => b[1].h - a[1].h);
     return [
       title('업무 프로세스 정의서'),
-      kvRows('meta', [
-        ['프로세스명', [ctx.v('name')]],
-        ['담당 부서', [ctx.v('owner')]],
-        ['시작 조건', [ctx.v('trigger')]],
-        ['종료 조건', [ctx.v('finish')]],
-        ['단계 수', [{ text: rows.length ? `${rows.length}단계` : '[자동 계산]', placeholder: !rows.length || undefined }]],
-        ['총 리드타임', [{ text: total > 0 ? `${formatNumber(total)}시간` : '[자동 계산]', bold: total > 0 || undefined, placeholder: !(total > 0) || undefined }]],
+      form('meta', [
+        formGroup('', [
+          [['프로세스명', [ctx.v('name')]]],
+          [['담당 부서', [ctx.v('owner')]], ['단계 수', [{ text: rows.length ? `${rows.length}단계` : '[자동 계산]', placeholder: !rows.length || undefined }]]],
+          [['시작 조건', [ctx.v('trigger')]]],
+          [['종료 조건', [ctx.v('finish')]]],
+          [['총 소요 시간', [{ text: total > 0 ? `${formatDecimal(total)}시간` : '[자동 계산]', bold: total > 0 || undefined, placeholder: !(total > 0) || undefined }]]],
+        ]),
       ]),
       section('h-1', '1. 프로세스 흐름'),
-      flow ? para(ctx, 'flow', `${trim(ctx.s('trigger')) || '시작'} ▶ ${flow} ▶ ${trim(ctx.s('finish')) || '종료'}`) : para(ctx, 'flow', '[단계를 넣으면 흐름이 자동으로 그려집니다]'),
+      flowGrid(
+        'flow',
+        [
+          { name: '시작', sub: trim(ctx.s('trigger')) || undefined, end: true },
+          ...(rows.length ? rows.map((r, i) => ({ name: `${CIRCLED[i] ?? `(${i + 1})`} ${trim(r.step)}`, sub: [trim(r.actor), trim(r.hours) ? `${trim(r.hours)}시간` : ''].filter(Boolean).join(' / ') || undefined })) : Array.from({ length: 5 }, (_, i) => ({ name: CIRCLED[i], sub: ' ' }))),
+          { name: '종료', sub: trim(ctx.s('finish')) || undefined, end: true },
+        ],
+        'steps'
+      ),
       section('h-2', '2. 단계별 상세'),
       itemsTable(ctx, 'steps', 'steps', {
         numbered: true,
-        extra: [{ label: '누적', width: 9, align: 'right', value: (r) => { const i = rows.indexOf(r as ItemRow); return i >= 0 && cum[i] ? `${formatNumber(cum[i])}h` : ''; } }],
-        foot: [{ label: '총 소요 시간', value: [{ text: `${formatNumber(total)}시간`, bold: true }] }],
+        extra: [{ label: '누적', width: 9, align: 'right', value: (r) => { const i = rows.indexOf(r as ItemRow); return i >= 0 && cum[i] ? `${formatDecimal(cum[i])}h` : ''; } }],
+        foot: [{ label: '총 소요 시간', at: 5, value: [{ text: formatDecimal(total), bold: true }] }],
       }),
       section('h-3', '3. 담당자별 소요 시간'),
       table(
         'actors',
         ['담당', '맡은 단계', '소요 시간', '비중'],
-        actorRows.length ? actorRows.map(([a, c]) => [a, `${c.n}단계`, `${formatNumber(c.h)}시간`, total > 0 ? `${Math.round((c.h / total) * 100)}%` : '']) : [['', '', '', '']],
-        { widths: [28, 24, 24, 24], align: ['left', 'center', 'right', 'right'] }
+        actorRows.length ? actorRows.map(([a, c]) => [a, `${c.n}단계`, `${formatDecimal(c.h)}시간`, total > 0 ? `${barText((c.h / total) * 100)} ${Math.round((c.h / total) * 100)}%` : '']) : [['', '', '', '']],
+        { widths: [26, 20, 20, 34], align: ['center', 'center', 'right', 'left'] }
       ),
       note(ctx, 'actors-note', '※ 비중이 큰 담당자의 단계부터 자동화, 위임, 순서 조정을 검토합니다.'),
       section('h-4', '4. 개선 과제'),
-      ctx.has('improve') ? lines(ctx, 'improve', 'improve', true) : para(ctx, 'improve', '[개선 과제]'),
+      form('improve', [formGroup('', [[bodyCell(ctx, '', 'improve', 24, '1.')]])]),
     ];
   },
   validate(v) {
@@ -234,6 +243,13 @@ export const procurementPolicy: TemplateDef = {
     const art = articles(ctx, 'p');
     return [
       title('구매 및 조달 규정'),
+      approval(['작성', '검토', '승인']),
+      form('meta', [
+        formGroup('', [
+          [['회사명', [ctx.v('company')]], ['시행일', [ctx.v('effective', '시행일')]]],
+          [['담당 부서', [ctx.v('dept')]], ['검수 기한', [{ text: `납품 후 ${ctx.s('inspectDays') || '3'}영업일`, field: 'inspectDays' }]]],
+        ]),
+      ]),
       chapter('ch1', '제1장 총칙'),
       ...art('purpose', '목적', '이 규정은 {{company|회사}}가 물품과 용역을 구매하는 절차와 기준을 정하여 공정하고 경제적인 구매를 함을 목적으로 한다.'),
       ...art('scope', '적용 범위', '이 규정은 회사의 모든 물품 구매, 용역 계약, 임차에 적용한다. 다만, 출장 여비와 일상 경비는 각 해당 규정을 따른다.'),
@@ -261,6 +277,11 @@ export const procurementPolicy: TemplateDef = {
       ...art('conflict', '이해충돌 방지', '구매 업무 담당자는 거래처로부터 금품, 향응을 받지 않으며, 본인이나 가족과 이해관계가 있는 업체와의 거래는 사전에 알리고 업무에서 빠진다.'),
       chapter('ch4', '부칙'),
       ...art('effective', '시행일', '이 규정은 {{effective|시행일}}부터 시행한다.'),
+      section('rev-h', '제정 및 개정 이력'),
+      table('revisions', ['차수', '시행일', '주요 내용', '승인'], [['제정', [ctx.v('effective', '시행일')], '규정 제정', ''], ['', '', '', ''], ['', '', '', '']], {
+        widths: [14, 26, 44, 16],
+        align: ['center', 'center', 'left', 'center'],
+      }),
     ];
   },
   validate(v) {

@@ -3,31 +3,37 @@
  * 증명서, 명세서, 법률 서신, 사내 보고 서식으로 나뉜다.
  */
 import type { Block, Inline, Issue, ItemRow, KvRow, TemplateDef, Values } from '../types';
-import { amountInWords, daysBetween, formatDateKo, formatNumber, formatWon, parseDate, parseNumber } from '../format';
+import { amountInWords, daysBetween, formatDateKo, formatDecimal, formatNumber, formatWon, parseDate, parseNumber } from '../format';
 import {
   F,
   VAT_OPTIONS,
   approval,
   articles,
+  barRow,
+  bodyCell,
   callout,
   col,
+  form,
+  formGroup,
+  issuerSignature,
   itemsTable,
-  kvRows,
   lineAmount,
   lines,
   note,
   numbered,
   para,
+  repTitle,
   section,
   signature,
   splitLines,
-  stats,
   table,
+  textCell,
   textOf,
   title,
   totals,
   totalsFoot,
   won,
+  type Pair,
 } from './kit';
 
 type Ctx = Parameters<TemplateDef['build']>[0];
@@ -63,15 +69,17 @@ export function tenure(from: string, to: string): string {
   return [y ? `${y}년` : '', m ? `${m}개월` : ''].filter(Boolean).join(' ');
 }
 
-/** 증명서 끝의 회사 확인란 */
+/** 증명서 끝의 회사 확인란: 발급일, 회사 이름, 대표자 */
 const issuerSign = (ctx: Ctx) =>
-  signature(ctx, 'issueDate', [
-    {
-      title: '발급 회사',
-      self: true,
-      lines: [['상호', 'company'], ['대표자', 'ceo'], ['사업자등록번호', 'bizNo'], ['주소', 'addr'], ...(ctx.has('verifyTel') ? [] : [['연락처', 'tel'] as [string, string]])],
-    },
+  issuerSignature(ctx, 'issueDate', 'company', 'ceo', [
+    ctx.v('addr'),
+    ...(ctx.has('bizNo') ? [{ text: '\n사업자등록번호 ' }, ctx.v('bizNo')] : []),
+    ...(ctx.has('tel') && !ctx.has('verifyTel') ? [{ text: ctx.has('bizNo') ? ', 연락처 ' : '\n연락처 ' }, ctx.v('tel')] : []),
   ]);
+/** 영문 병기 때 칸 이름을 두 줄로 */
+const two = (both: boolean, ko: string, en: string) => (both ? `${ko}\n(${en})` : ko);
+/** 받는 곳: 회사 이름과 대표자 */
+const toCeo = (ctx: Ctx): Inline[] => [ctx.v('company', '회사명'), { text: ` ${repTitle(ctx.s('company'))} ` }, ctx.v('ceo', '대표자'), { text: ' 귀하' }];
 
 const issuerFields = () => [
   F.text('company', '상호', { required: true, group: '발급 회사' }),
@@ -147,15 +155,13 @@ const verifyNote = (ctx: Ctx, both: boolean): Block[] =>
         ),
       ]
     : [];
-/** 병기 라벨 */
-const bi = (both: boolean, ko: string, en: string) => (both ? `${ko} (${en})` : ko);
 /** 한글 값 뒤에 영문 값(있을 때만) */
 const biVal = (ctx: Ctx, both: boolean, ko: string, en: string): Inline[] => (both && ctx.has(en) ? [ctx.v(ko), { text: ' / ' }, ctx.v(en)] : val(ctx, ko));
 
-const personRows = (ctx: Ctx, both: boolean): Array<[string, Inline[]]> => [
-  [bi(both, '성명', 'Name'), biVal(ctx, both, 'name', 'nameEn')],
-  [bi(both, '생년월일', 'Date of birth'), [ctx.v('birth'), ...(both && ctx.has('birth') ? [{ text: ` (${enDate(ctx.s('birth'))})` }] : [])]],
-  [bi(both, '주소', 'Address'), val(ctx, 'homeAddr')],
+const personRows = (ctx: Ctx, both: boolean): Pair[] => [
+  [two(both, '성명', 'Name'), biVal(ctx, both, 'name', 'nameEn')],
+  [two(both, '생년월일', 'Birth date'), [ctx.v('birth'), ...(both && ctx.has('birth') ? [{ text: ` (${enDate(ctx.s('birth'))})` }] : [])]],
+  [two(both, '주소', 'Address'), val(ctx, 'homeAddr')],
 ];
 
 const certEnFields = () => [
@@ -179,6 +185,7 @@ export const employmentCert: TemplateDef = {
   name: '재직증명서',
   category: 'hr',
   summary: '인적 사항, 소속과 직위, 고용 형태, 근속 기간, 제출 용도를 담아 회사가 발급하는 재직증명서. 영문 병기와 연봉 기재까지',
+  parts: ['인적 사항', '소속, 직위와 고용 형태', '재직 기간과 근속 기간', '담당 업무와 제출 용도', '재직 사실 증명 문구', '회사명과 직인'],
   about: [
     '입사일을 넣으면 발급일까지 근속 기간을 계산해요',
     '비자 발급이나 해외 제출이면 한국어와 영어를 함께 적어요',
@@ -187,7 +194,7 @@ export const employmentCert: TemplateDef = {
     '발급 담당자를 적으면 제출처가 진위를 확인할 수 있는 안내가 붙어요',
   ],
   risk: 'low',
-  layout: 'standard',
+  layout: 'form',
   company: { name: 'company', ceo: 'ceo', bizNo: 'bizNo', addr: 'addr', tel: 'tel' },
   fields: [
     F.text('docNo', '발급 번호', { group: '발급', placeholder: '제2026-118호' }),
@@ -216,36 +223,33 @@ export const employmentCert: TemplateDef = {
   ],
   build(ctx) {
     const both = ctx.values.lang === 'both';
-    const L = (ko: string, en: string) => bi(both, ko, en);
     const join = trim(ctx.values.joinDate);
     const t = tenure(join, trim(ctx.values.issueDate));
     const type = ctx.s('empType') || '정규직';
     const leave = ctx.values.status === 'leave';
     const period: Inline[] = [...ctx.t('{{joinDate|입사일}}부터 현재까지'), ...(t ? [{ text: ` (${t})` }] : []), ...(both && join ? [{ text: `\n${enDate(join)} to present` }] : [])];
     const coEn = ctx.has('companyEn') ? ctx.s('companyEn') : ctx.s('company') || 'the Company';
-    const job: Array<[string, Inline[]]> = [
-      [L('소속', 'Department'), biVal(ctx, both, 'dept', 'deptEn')],
-      [L('직위', 'Position'), biVal(ctx, both, 'position', 'positionEn')],
-      [L('고용 형태', 'Employment type'), [{ text: both ? `${type} / ${EMP_EN[type] ?? type}` : type, field: 'empType' }]],
-      ...(FIXED_TERM.includes(type) ? [[L('계약 종료 예정일', 'Contract end'), val(ctx, 'contractEnd')] as [string, Inline[]]] : []),
-      [L('재직 기간', 'Period'), period],
-      ...(leave ? [[L('휴직 기간', 'Leave of absence'), ctx.t('{{leaveFrom|휴직 시작일}}부터 {{leaveTo|복직 예정일}}까지')] as [string, Inline[]]] : []),
-      ...(ctx.has('workplace') ? [[L('근무지', 'Workplace'), val(ctx, 'workplace')] as [string, Inline[]]] : []),
-      [L('담당 업무', 'Duties'), val(ctx, 'duty')],
-      ...(ctx.values.salaryShow === 'yes' ? [[L('연봉(세전)', 'Annual salary'), won(num(ctx.values.salary), 'salary', '연봉')] as [string, Inline[]]] : []),
-      [L('제출 용도', 'Purpose'), purposeText(ctx)],
+    const [name, birth, home] = personRows(ctx, both);
+    const N = (ko: string, en: string) => two(both, ko, en);
+    const job: Pair[][] = [
+      [[N('소속', 'Dept.'), biVal(ctx, both, 'dept', 'deptEn')], [N('직위', 'Position'), biVal(ctx, both, 'position', 'positionEn')]],
+      [[N('고용 형태', 'Type'), [{ text: both ? `${type} / ${EMP_EN[type] ?? type}` : type, field: 'empType' }]]],
+      ...(FIXED_TERM.includes(type) ? [[[N('계약 종료', 'End date'), val(ctx, 'contractEnd')] as Pair]] : []),
+      [[N('재직 기간', 'Period'), period]],
+      ...(leave ? [[[N('휴직 기간', 'Leave'), ctx.t('{{leaveFrom|휴직 시작일}}부터 {{leaveTo|복직 예정일}}까지')] as Pair]] : []),
+      ...(ctx.has('workplace') ? [[[N('근무지', 'Location'), val(ctx, 'workplace')] as Pair]] : []),
+      [[N('담당 업무', 'Duties'), val(ctx, 'duty')]],
+      ...(ctx.values.salaryShow === 'yes' ? [[[N('연봉(세전)', 'Salary'), won(num(ctx.values.salary), 'salary', '연봉')] as Pair]] : []),
     ];
     return [
       ...opt(ctx, 'docNo', () => [para(ctx, 'docNo', '{{docNo}}', 'left')]),
-      title('재 직 증 명 서'),
-      ...(both ? [para(ctx, 'title-en', 'CERTIFICATE OF EMPLOYMENT', 'center')] : []),
-      section('h-person', L('인적 사항', 'Personal information')),
-      kvRows('person', personRows(ctx, both), both ? 1 : 2),
-      section('h-job', L('재직 사항', 'Employment')),
-      kvRows('job', job, 1),
+      title('재 직 증 명 서', both ? 'CERTIFICATE OF EMPLOYMENT' : undefined),
+      form('info', [
+        formGroup('', [[name, birth], [home], ...job, [[N('제출 용도', 'Purpose'), purposeText(ctx)]]]),
+      ]),
       para(ctx, 'statement', leave ? '위 사람은 당사에 재직 중이며, 현재 휴직 중임을 증명합니다.' : '위 사람은 현재 당사에 재직하고 있음을 증명합니다.', 'center'),
       ...(both
-        ? [para(ctx, 'statement-en', leave ? `This is to certify that the above person is employed by ${coEn} and is currently on a leave of absence.` : `This is to certify that the above person is currently employed by ${coEn}.`, 'center')]
+        ? [para(ctx, 'statement-en', leave ? `This is to certify that the above person is employed by ${coEn} and is currently on a leave of absence.` : `This is to certify that the above person is currently employed by ${coEn.replace(/\.$/, '')}.`, 'center')]
         : []),
       issuerSign(ctx),
       ...verifyNote(ctx, both),
@@ -278,7 +282,7 @@ export const careerCert: TemplateDef = {
     '해외 제출용이면 한국어와 영어를 함께 적어요',
   ],
   risk: 'low',
-  layout: 'standard',
+  layout: 'form',
   company: { name: 'company', ceo: 'ceo', bizNo: 'bizNo', addr: 'addr', tel: 'tel' },
   fields: [
     F.text('docNo', '발급 번호', { group: '발급', placeholder: '제2026-119호' }),
@@ -311,7 +315,7 @@ export const careerCert: TemplateDef = {
   ],
   build(ctx) {
     const both = ctx.values.lang === 'both';
-    const L = (ko: string, en: string) => bi(both, ko, en);
+    const N = (ko: string, en: string) => two(both, ko, en);
     const issue = trim(ctx.values.issueDate);
     const end = trim(ctx.values.leaveDate) || issue;
     const t = tenure(trim(ctx.values.joinDate), end);
@@ -337,28 +341,24 @@ export const careerCert: TemplateDef = {
     while (body.length < (rows.length ? 0 : 3)) body.push([[{ text: '' }], [{ text: '' }], [{ text: '' }], [{ text: '' }], [{ text: '' }]]);
     const coEn = ctx.has('companyEn') ? ctx.s('companyEn') : ctx.s('company') || 'the Company';
     const current = !ctx.has('leaveDate');
+    const [name, birth, home] = personRows(ctx, both);
     return [
       ...opt(ctx, 'docNo', () => [para(ctx, 'docNo', '{{docNo}}', 'left')]),
-      title('경 력 증 명 서'),
-      ...(both ? [para(ctx, 'title-en', 'CERTIFICATE OF CAREER', 'center')] : []),
-      section('h-person', L('인적 사항', 'Personal information')),
-      kvRows('person', personRows(ctx, both), both ? 1 : 2),
-      section('h-career', L('경력 사항', 'Career history')),
-      kvRows(
-        'period',
-        [
-          [L('고용 형태', 'Employment type'), [{ text: both ? `${type} / ${EMP_EN[type] ?? type}` : type, field: 'empType' }]],
-          [L('근무 기간', 'Period'), period],
-          ...(ctx.has('leaveReason') ? [[L('퇴직 사유', 'Reason for leaving'), val(ctx, 'leaveReason')] as [string, Inline[]]] : []),
-          [L('제출 용도', 'Purpose'), purposeText(ctx)],
-        ],
-        1
-      ),
+      title('경 력 증 명 서', both ? 'CERTIFICATE OF CAREER' : undefined),
+      form('info', [
+        formGroup('인적\n사항', [[name, birth], [home]]),
+        formGroup('근무\n사항', [
+          [[N('근무 기간', 'Period'), period]],
+          [[N('고용 형태', 'Type'), [{ text: both ? `${type} / ${EMP_EN[type] ?? type}` : type, field: 'empType' }]]],
+          ...(ctx.has('leaveReason') ? [[[N('퇴직 사유', 'Reason'), val(ctx, 'leaveReason')] as Pair]] : []),
+          [[N('제출 용도', 'Purpose'), purposeText(ctx)]],
+        ]),
+      ]),
       {
         id: 'career',
         type: 'table',
-        head: both ? ['기간 Period', '근속 Length', '부서 Dept.', '직위 Position', '담당 업무 Duties'] : ['기간', '근속', '부서', '직위', '담당 업무'],
-        widths: [24, 13, 18, 13, 32],
+        head: both ? ['기간\n(Period)', '근속\n(Length)', '부서\n(Dept.)', '직위\n(Position)', '담당 업무\n(Duties)'] : ['기간', '근속', '부서', '직위', '담당 업무'],
+        widths: [31, 13, 17, 11, 28],
         align: ['center', 'center', 'left', 'left', 'left'],
         rows: body,
       },
@@ -451,7 +451,7 @@ export const payslip: TemplateDef = {
     '연장, 야간, 휴일 근로 시간과 계산 방법을 함께 적어요',
   ],
   risk: 'low',
-  layout: 'trade',
+  layout: 'form',
   company: { name: 'company', ceo: 'ceo', bizNo: 'bizNo' },
   fields: [
     F.select('smallBiz', '사업장 규모', [['no', '상시 5인 이상'], ['yes', '상시 5인 미만']], { group: '지급 정보', hint: '5인 미만이면 연장, 야간, 휴일 가산수당 의무가 없어요(근로기준법 제11조)' }),
@@ -490,7 +490,7 @@ export const payslip: TemplateDef = {
   build(ctx) {
     const p = payroll(ctx.values);
     const autoIns = (ctx.values.insMode ?? 'auto') === 'auto';
-    const w = (n: number): Inline[] => [{ text: formatWon(n) }];
+    const w = (n: number): Inline[] => [{ text: formatNumber(n) }];
     const hours = (['workDays', 'workHours', 'overtime', 'night', 'holiday'] as const).filter((f) => ctx.has(f));
     const hourLabel: Record<string, string> = { workDays: '근로일수', workHours: '총 근로시간', overtime: '연장근로', night: '야간근로', holiday: '휴일근로' };
     const unit = (f: string) => (f === 'workDays' ? '일' : '시간');
@@ -505,13 +505,14 @@ export const payslip: TemplateDef = {
       ['지방소득세', p.localTax],
       ...rowsOf(ctx.values, 'otherDeduct').map((r) => [trim(r.name) || '기타', num(r.amount)] as [string, number]),
     ];
-    const n = Math.max(earn.length, ded.length);
+    // 항목이 적어도 칸 수를 맞춰 양식 모양을 지킨다
+    const n = Math.max(earn.length, ded.length, 9);
     const rows: Inline[][][] = Array.from({ length: n }, (_, i) => {
       const e = earn[i];
       const d = ded[i];
       return [
         [{ text: e ? trim(e.name) : '', field: 'earnings' }],
-        [{ text: e && trim(e.amount) ? formatWon(num(e.amount)) : '', field: 'earnings' }],
+        [{ text: e && trim(e.amount) ? formatNumber(num(e.amount)) : '', field: 'earnings' }],
         [{ text: d ? d[0] : '' }],
         d ? w(d[1]) : [{ text: '' }],
       ];
@@ -523,7 +524,7 @@ export const payslip: TemplateDef = {
       if (!hourly) return '';
       const pick = /연장/.test(name) ? (['overtime', pr.overtime] as const) : /야간/.test(name) ? (['night', pr.night] as const) : /휴일/.test(name) ? (['holiday', pr.holiday] as const) : null;
       if (!pick || !num(ctx.values[pick[0]])) return '';
-      return `${formatNumber(num(ctx.values[pick[0]]))}시간 × ${formatNumber(hourly)}원 × ${pick[1]}`;
+      return `${formatDecimal(num(ctx.values[pick[0]]))}시간 × ${formatNumber(hourly)}원 × ${pick[1]}`;
     };
     const calcRows: Array<Array<string | Inline[]>> = earn
       .map((r) => [trim(r.name), trim(r.calc) || auto(trim(r.name))] as const)
@@ -534,36 +535,33 @@ export const payslip: TemplateDef = {
     const base = nontax > 0 ? `과세 급여(비과세 ${formatWon(nontax)} 제외)` : '과세 급여';
     if (autoIns) calcRows.push(['4대보험', [{ text: `${base} × 국민연금 4.75%, 건강 3.595%, 고용 0.9%, 장기요양은 건강보험료 × 13.14% (2026년 요율)`, field: nontax > 0 ? 'nontax' : undefined }]]);
     else if (nontax > 0) calcRows.push(['비과세', [{ text: `${formatWon(nontax)} (지급 총액에 포함)`, field: 'nontax' }]]);
-    const hoursText = hours.map((f) => `${hourLabel[f]} ${formatNumber(num(ctx.values[f]))}${unit(f)}`).join(', ');
     return [
       title('급 여 명 세 서'),
-      kvRows('meta', [
-        ['회사명', val(ctx, 'company')],
-        ['사업자등록번호', val(ctx, 'bizNo')],
-        ['귀속 연월', val(ctx, 'payMonth')],
-        ['지급일', val(ctx, 'payDate')],
-        ['성명', val(ctx, 'name')],
-        ['사원번호', val(ctx, 'empNo')],
-        ['부서', val(ctx, 'dept')],
-        ['직위', val(ctx, 'position')],
-        ...(hours.length ? [['근로 시간', [{ text: hoursText, field: hours[0] }]] as [string, Inline[]]] : []),
-        ...(ctx.has('payAccount') ? [['지급 계좌', val(ctx, 'payAccount')] as [string, Inline[]]] : []),
-      ]),
-      stats('totals', [
-        { label: '지급 총액', value: p.gross > 0 ? formatWon(p.gross) : '-' },
-        { label: '공제 총액', value: p.gross > 0 ? formatWon(p.deduct) : '-' },
-        { label: '실지급액', value: p.gross > 0 ? formatWon(p.net) : '-', accent: true },
+      form('meta', [
+        formGroup('근로자', [
+          [['성명', val(ctx, 'name')], ['사원번호', val(ctx, 'empNo')]],
+          [['부서', val(ctx, 'dept')], ['직위', val(ctx, 'position')]],
+        ]),
+        formGroup('지급\n정보', [
+          [['귀속 연월', val(ctx, 'payMonth')], ['지급일', val(ctx, 'payDate')]],
+          ...(ctx.has('payAccount') || ctx.has('bizNo')
+            ? [[...(ctx.has('payAccount') ? [['지급 계좌', val(ctx, 'payAccount')] as Pair] : []), ...(ctx.has('bizNo') ? [['사업자번호', val(ctx, 'bizNo')] as Pair] : [])]]
+            : []),
+          ...(hours.length ? [[['근로 시간', hours.map((f, i) => ({ text: `${i ? ',  ' : ''}${hourLabel[f]} ${formatDecimal(num(ctx.values[f]))}${unit(f)}`, field: f }))] as Pair]] : []),
+        ]),
       ]),
       {
         id: 'pay',
         type: 'table',
-        head: ['지급 항목', '금액', '공제 항목', '금액'],
+        head: ['지급 항목', '금액(원)', '공제 항목', '금액(원)'],
         widths: [28, 22, 28, 22],
         align: ['left', 'right', 'left', 'right'],
-        rows: [...rows, [[{ text: '지급 총액', bold: true }], [{ text: formatWon(p.gross), bold: true }], [{ text: '공제 총액', bold: true }], [{ text: formatWon(p.deduct), bold: true }]]],
+        rows: [...rows, [[{ text: '지급 총액', bold: true }], [{ text: formatNumber(p.gross), bold: true }], [{ text: '공제 총액', bold: true }], [{ text: formatNumber(p.deduct), bold: true }]]],
+        foot: [{ label: '실지급액(지급 총액 - 공제 총액)', value: [{ text: p.gross > 0 ? formatNumber(p.net) : '-', bold: true }] }],
       },
-      ...(calcRows.length ? [table('calc', ['항목', '계산 방법'], calcRows, { widths: [22, 78], align: ['left', 'left'] })] : []),
-      ...opt(ctx, 'memo', () => [kvRows('etc', [['비고', val(ctx, 'memo')]], 1)]),
+      ...(calcRows.length ? [table('calc', ['항목', '계산 방법'], calcRows, { widths: [22, 78], align: ['center', 'left'] })] : []),
+      ...opt(ctx, 'memo', () => [form('etc', [formGroup('', [[bodyCell(ctx, '비고', 'memo')]])])]),
+      issuerSignature(ctx, 'payDate', 'company', 'ceo'),
     ];
   },
   validate(v) {
@@ -617,6 +615,7 @@ export const resignation: TemplateDef = {
   name: '사직서',
   category: 'hr',
   summary: '소속, 입사일, 퇴사 예정일, 사직 사유와 인계 계획을 담아 대표자에게 내는 사직서',
+  parts: ['결재란', '소속, 직위, 입사일과 퇴사 예정일', '사직 구분과 사유', '업무 인계', '퇴직금과 연차 정산 요청', '제출일과 서명'],
   about: [
     '사직 사유를 고르고 필요하면 자세히 적어요',
     '퇴사 예정일이 제출일로부터 30일이 안 되면 알려 줘요(민법 제660조)',
@@ -624,7 +623,7 @@ export const resignation: TemplateDef = {
     '회사 양식이 따로 있다면 그 양식이 우선입니다',
   ],
   risk: 'low',
-  layout: 'standard',
+  layout: 'form',
   fields: [
     F.text('name', '성명', { required: true, group: '본인' }),
     F.text('dept', '소속', { required: true, group: '본인' }),
@@ -644,6 +643,7 @@ export const resignation: TemplateDef = {
     F.date('submitDate', '제출일', { required: true, group: '제출' }),
     F.text('company', '회사명', { required: true, group: '제출' }),
     F.text('ceo', '대표자', { group: '제출' }),
+    F.select('approvalBox', '결재란', [['yes', '넣기'], ['no', '빼기']], { group: '제출' }),
   ],
   build(ctx) {
     const kind = String(ctx.values.kind ?? 'voluntary');
@@ -667,24 +667,22 @@ export const resignation: TemplateDef = {
           ? '본인은 근로계약 기간이 끝남에 따라 {{retireDate|퇴사 예정일}}자로 퇴직합니다.'
           : '본인은 위와 같은 사유로 {{retireDate|퇴사 예정일}}자로 사직하고자 하오니 허락하여 주시기 바랍니다.';
     return [
+      ...(ctx.values.approvalBox === 'no' ? [] : [approval(['담당', '부서장', '대표'])]),
       title('사 직 서'),
-      kvRows('person', [
-        ['소속', val(ctx, 'dept')],
-        ['직위', val(ctx, 'position')],
-        ['성명', val(ctx, 'name')],
-        ['입사일', val(ctx, 'joinDate')],
-        ['퇴사 예정일', val(ctx, 'retireDate')],
-        ['근속 기간', t ? [{ text: t }] : [{ text: '[자동 계산]', placeholder: true }]],
-        ['사직 구분', [{ text: kindLabel, field: 'kind' }]],
-        ['사직 사유', kind === 'voluntary' ? val(ctx, 'reason') : [{ text: kindLabel }]],
+      form('person', [
+        formGroup('', [
+          [['소속', val(ctx, 'dept')], ['직위', val(ctx, 'position')]],
+          [['성명', val(ctx, 'name')], ['입사일', val(ctx, 'joinDate')]],
+          [['퇴사 예정일', val(ctx, 'retireDate')], ['근속 기간', t ? [{ text: t }] : [{ text: '[자동 계산]', placeholder: true }]]],
+          [['사직 구분', [{ text: kindLabel, field: 'kind' }]], ['사직 사유', kind === 'voluntary' ? val(ctx, 'reason') : [{ text: kindLabel }]]],
+          ...(ctx.has('reasonDetail') ? [[bodyCell(ctx, '상세 사유', 'reasonDetail', 26)]] : []),
+          ...(ctx.has('handover') ? [[bodyCell(ctx, '업무 인계', 'handover', 22, '1.')]] : []),
+        ]),
       ]),
-      ...opt(ctx, 'reasonDetail', () => [section('h-reason', '사유'), textOf(ctx, 'reason-d', 'reasonDetail')]),
-      ...opt(ctx, 'handover', () => [section('h-handover', '업무 인계 계획'), listOr(ctx, 'handover', 'handover')]),
-      ...(settle.length ? [section('h-settle', '퇴사 정산 요청'), numbered(ctx, 'settle', settle)] : []),
       para(ctx, 'body', body),
+      ...(settle.length ? [numbered(ctx, 'settle', settle)] : []),
       ...(ctx.values.secret === 'no' ? [] : [para(ctx, 'secret', '아울러 재직 중 알게 된 회사의 영업비밀과 업무상 정보를 퇴직 후에도 누설하지 않으며, 회사 자산과 자료는 퇴사일까지 모두 반납하겠습니다.')]),
-      signature(ctx, 'submitDate', [{ title: '제출자', lines: [['소속', 'dept'], ['성명', 'name']] }]),
-      para(ctx, 'to', '{{company|회사명}} 대표이사 {{ceo|대표자}} 귀하'),
+      signature(ctx, 'submitDate', [{ title: '제출자', lines: [['소속', 'dept'], ['성명', 'name']] }], toCeo(ctx)),
     ];
   },
   validate(v) {
@@ -730,7 +728,7 @@ export const apologyStatement: TemplateDef = {
     '사실 관계만 설명하려면 경위서를 쓰세요',
   ],
   risk: 'low',
-  layout: 'standard',
+  layout: 'form',
   fields: [
     F.text('name', '성명', { required: true, group: '작성자' }),
     F.text('dept', '소속', { group: '작성자' }),
@@ -755,26 +753,22 @@ export const apologyStatement: TemplateDef = {
     return [
       ...(ctx.values.approvalBox === 'no' ? [] : [approval(['팀장', '부서장', '대표'])]),
       title('시 말 서'),
-      kvRows('person', [
-        ['소속', val(ctx, 'dept')],
-        ['직위', val(ctx, 'position')],
-        ['성명', val(ctx, 'name')],
-        ['유형', [{ text: labelOf(MISCONDUCT, ctx.values.kind ?? 'mistake'), field: 'kind' }]],
-        ['발생일', val(ctx, 'incidentDate')],
-        ['장소', val(ctx, 'place')],
-        ...(ctx.has('rule') ? [['관련 규정', val(ctx, 'rule')] as [string, Inline[]]] : []),
-        ...(loss > 0 ? [['피해 금액', won(loss, 'lossAmount')] as [string, Inline[]]] : []),
+      form('person', [
+        formGroup('', [
+          [['소속', val(ctx, 'dept')], ['직위', val(ctx, 'position')]],
+          [['성명', val(ctx, 'name')], ['유형', [{ text: labelOf(MISCONDUCT, ctx.values.kind ?? 'mistake'), field: 'kind' }]]],
+          [['발생일', val(ctx, 'incidentDate')], ['장소', val(ctx, 'place')]],
+          ...(ctx.has('rule') ? [[['관련 규정', val(ctx, 'rule')] as Pair]] : []),
+          ...(loss > 0 ? [[['피해 금액', won(loss, 'lossAmount')] as Pair]] : []),
+          [bodyCell(ctx, '일어난 일', 'incident', 32)],
+          ...(ctx.has('cause') ? [[bodyCell(ctx, '원인', 'cause', 18)]] : []),
+          ...(ctx.has('damage') ? [[bodyCell(ctx, '피해 내용', 'damage', 16)]] : []),
+          ...(ctx.has('response') ? [[bodyCell(ctx, '조치 내용', 'response', 18)]] : []),
+          [bodyCell(ctx, '재발 방지\n대책', 'prevention', 24, '1.')],
+        ]),
       ]),
-      section('h-1', '1. 일어난 일'),
-      textOf(ctx, 'incident', 'incident'),
-      ...opt(ctx, 'cause', () => [section('h-2', '2. 원인'), listOr(ctx, 'cause', 'cause')]),
-      ...opt(ctx, 'damage', () => [section('h-3', '3. 피해'), listOr(ctx, 'damage', 'damage')]),
-      ...opt(ctx, 'response', () => [section('h-4', '4. 조치한 내용'), listOr(ctx, 'response', 'response')]),
-      section('h-5', '5. 재발 방지 대책'),
-      lines(ctx, 'prevention', 'prevention', true),
       para(ctx, 'pledge', PLEDGE[String(ctx.values.pledge ?? 'full')] ?? PLEDGE.full),
-      signature(ctx, 'date', [{ title: '작성자', lines: [['소속', 'dept'], ['성명', 'name']] }]),
-      ...opt(ctx, 'to', () => [para(ctx, 'to', '{{to}} 귀하')]),
+      signature(ctx, 'date', [{ title: '작성자', lines: [['소속', 'dept'], ['성명', 'name']] }], ctx.has('to') ? [ctx.v('to'), { text: ' 귀하' }] : undefined),
     ];
   },
   validate(v) {
@@ -812,13 +806,13 @@ export const incidentStatement: TemplateDef = {
   summary: '일이 벌어진 경위를 시각별로 정리하고 영향 범위, 원인, 조치, 담당과 기한이 있는 대책을 사실대로 설명하는 경위서',
   about: [
     '시각별 경과를 표로 적고, 순서가 뒤바뀌면 알려 줘요',
-    '피해 금액과 영향 범위를 맨 위 숫자 칸에 보여 줍니다',
+    '피해 금액과 영향 범위를 개요 표에서 바로 볼 수 있어요',
     '대책마다 담당과 기한을 정해요',
     '상급자 확인란과 결재란을 넣을 수 있어요',
     '잘못을 인정하고 반성하는 문서는 시말서를 쓰세요',
   ],
   risk: 'low',
-  layout: 'report',
+  layout: 'form',
   fields: [
     F.text('subject', '제목', { required: true, group: '개요', placeholder: '물류센터 출고 지연 경위' }),
     F.select('kind', '유형', INCIDENT_KIND, { group: '개요' }),
@@ -849,39 +843,40 @@ export const incidentStatement: TemplateDef = {
   build(ctx) {
     const loss = num(ctx.values.lossAmount);
     const hasActions = ctx.items('actions').length > 0;
-    let n = 2;
+    let n = 1;
     const h = (id: string, t: string) => section(id, `${++n}. ${t}`);
     return [
       ...(ctx.values.approvalBox === 'no' ? [] : [approval(['작성', '팀장', '대표'])]),
       title('경 위 서'),
-      kvRows('meta', [
-        ['제목', val(ctx, 'subject')],
-        ['유형', [{ text: labelOf(INCIDENT_KIND, ctx.values.kind ?? 'work'), field: 'kind' }]],
-        ['발생일', val(ctx, 'incidentDate')],
-        ['장소', val(ctx, 'place')],
-        ['작성자', val(ctx, 'name')],
-        ['소속', val(ctx, 'dept')],
-        ...(ctx.has('related') ? [['관련자', val(ctx, 'related')] as [string, Inline[]]] : []),
+      form('meta', [
+        formGroup('', [
+          [['제목', val(ctx, 'subject')]],
+          [['작성자', val(ctx, 'name')], ['소속', val(ctx, 'dept')]],
+          [['발생일', val(ctx, 'incidentDate')], ['유형', [{ text: labelOf(INCIDENT_KIND, ctx.values.kind ?? 'work'), field: 'kind' }]]],
+          [['장소', val(ctx, 'place')]],
+          ...(ctx.has('related') ? [[['관련자', val(ctx, 'related')] as Pair]] : []),
+          ...(ctx.has('affected') ? [[['영향 범위', val(ctx, 'affected')] as Pair]] : []),
+          ...(loss > 0 ? [[['피해 금액', won(loss, 'lossAmount')] as Pair]] : []),
+          [bodyCell(ctx, '개요', 'overview', 24)],
+        ]),
       ]),
-      ...(loss > 0 || ctx.has('affected')
+      section('h-2', '1. 시각별 경과'),
+      itemsTable(ctx, 'timeline', 'timeline'),
+      ...(ctx.has('cause') || ctx.has('response')
         ? [
-            stats('impact', [
-              ...(loss > 0 ? [{ label: '피해 금액', value: formatWon(loss), accent: true }] : []),
-              ...(ctx.has('affected') ? [{ label: '영향 범위', value: [ctx.v('affected')] }] : []),
-            ]),
+            h('h-3', '원인과 조치'),
+            form('analysis', [formGroup('', [...(ctx.has('cause') ? [[bodyCell(ctx, '원인', 'cause', 20)]] : []), ...(ctx.has('response') ? [[bodyCell(ctx, '조치 결과', 'response', 20)]] : [])])]),
           ]
         : []),
-      section('h-1', '1. 개요'),
-      textOf(ctx, 'overview', 'overview'),
-      section('h-2', '2. 경과'),
-      itemsTable(ctx, 'timeline', 'timeline'),
-      ...opt(ctx, 'cause', () => [h('h-3', '원인'), listOr(ctx, 'cause', 'cause')]),
-      ...opt(ctx, 'response', () => [h('h-4', '조치 결과'), listOr(ctx, 'response', 'response')]),
       ...(hasActions ? [h('h-5', '앞으로의 대책'), itemsTable(ctx, 'actions', 'actions', { numbered: true })] : ctx.has('plan') ? [h('h-5', '앞으로의 대책'), lines(ctx, 'plan', 'plan', true)] : []),
-      ...opt(ctx, 'attachments', () => [kvRows('attach', [['첨부', val(ctx, 'attachments')]], 1)]),
-      para(ctx, 'close', '위 내용은 사실과 다름이 없음을 확인합니다.'),
-      signature(ctx, 'date', [{ title: '작성자', lines: [['소속', 'dept'], ['성명', 'name']] }, ...(ctx.has('witness') ? [{ title: '확인자', lines: [['성명', 'witness']] as Array<[string, string]> }] : [])]),
-      ...opt(ctx, 'to', () => [para(ctx, 'to', '{{to}} 귀하')]),
+      ...opt(ctx, 'attachments', () => [form('attach', [formGroup('', [[bodyCell(ctx, '첨부', 'attachments', undefined, '1.')]])])]),
+      para(ctx, 'close', '위 내용은 사실과 다름이 없음을 확인합니다.', 'center'),
+      signature(
+        ctx,
+        'date',
+        [{ title: '작성자', lines: [['소속', 'dept'], ['성명', 'name']] }, ...(ctx.has('witness') ? [{ title: '확인자', lines: [['성명', 'witness']] as Array<[string, string]> }] : [])],
+        ctx.has('to') ? [ctx.v('to'), { text: ' 귀하' }] : undefined
+      ),
     ];
   },
   validate(v) {
@@ -929,7 +924,7 @@ export const factConfirmation: TemplateDef = {
     '법원, 노동청, 보험사 제출 시 필요한 첨부를 안내합니다',
   ],
   risk: 'high',
-  layout: 'standard',
+  layout: 'form',
   fields: [
     F.text('subject', '확인 사항(제목)', { required: true, group: '확인 내용', placeholder: '2026년 근무 사실 확인' }),
     F.text('target', '확인 대상자', { group: '확인 내용', placeholder: '이도윤(새벽솔루션 제품개발팀)', hint: '누구에 관한 사실인지' }),
@@ -947,26 +942,27 @@ export const factConfirmation: TemplateDef = {
     F.date('date', '작성일', { required: true, group: '제출' }),
   ],
   build(ctx) {
-    const facts = splitLines(ctx.s('facts'));
     const attach = splitLines(ctx.s('attachments'));
     if (ctx.values.seal === 'seal' && !attach.some((a) => /인감/.test(a))) attach.push('확인자 인감증명서 1부');
     return [
       title('사 실 확 인 서'),
-      section('h-who', '확인자'),
-      kvRows('who', [['성명', val(ctx, 'name')], ['생년월일', val(ctx, 'birth')], ['연락처', val(ctx, 'tel')], ['관계', val(ctx, 'relation')], ['주소', val(ctx, 'homeAddr')]]),
-      section('h-what', '확인 사항'),
-      kvRows('subject', [
-        ['제목', val(ctx, 'subject')],
-        ...(ctx.has('target') ? [['대상자', val(ctx, 'target')] as [string, Inline[]]] : []),
-        ['제출처', val(ctx, 'submitTo')],
-        ...(ctx.has('caseNo') ? [['사건 번호', val(ctx, 'caseNo')] as [string, Inline[]]] : []),
-        ['안 경위', [{ text: labelOf(BASIS, ctx.values.basis ?? 'direct'), field: 'basis' }]],
+      form('who', [
+        formGroup('확인자', [
+          [['성명', val(ctx, 'name')], ['생년월일', val(ctx, 'birth')]],
+          [['연락처', val(ctx, 'tel')], ['관계', val(ctx, 'relation')]],
+          [['주소', val(ctx, 'homeAddr')]],
+        ]),
+        formGroup('확인\n사항', [
+          [['제목', val(ctx, 'subject')]],
+          ...(ctx.has('target') ? [[['대상자', val(ctx, 'target')] as Pair]] : []),
+          ...(ctx.has('caseNo') ? [[['사건 번호', val(ctx, 'caseNo')] as Pair]] : []),
+          [['안 경위', [{ text: labelOf(BASIS, ctx.values.basis ?? 'direct'), field: 'basis' }]]],
+        ]),
+        formGroup('', [barRow('확인하는 사실'), [bodyCell(ctx, '', 'facts', 58, '1.')], ...(attach.length ? [[textCell(ctx, '첨부', attach, { mark: '1.' })]] : [])]),
       ]),
-      facts.length ? { id: 'facts', type: 'list', ordered: true, items: facts.map((t) => [{ text: t, field: 'facts' }]) } : textOf(ctx, 'facts', 'facts'),
       para(ctx, 'oath', OATH[String(ctx.values.basis ?? 'direct')] ?? OATH.direct),
-      ...(attach.length ? [kvRows('attach', [['첨부', [{ text: attach.join('\n'), field: 'attachments' }]]], 1)] : []),
-      signature(ctx, 'date', [{ title: ctx.values.seal === 'seal' ? '확인자(인감)' : '확인자', lines: [['성명', 'name']] }]),
-      note(ctx, 'n', '※ 법원, 수사기관에 낼 때는 신분증 사본을 붙입니다. 거짓 내용을 적어 제출하면 위증이 아니더라도 소송사기 등으로 처벌받을 수 있습니다.'),
+      signature(ctx, 'date', [{ title: '확인자', lines: [['확인자', 'name']] }], ctx.has('submitTo') ? [ctx.v('submitTo'), { text: ' 귀중' }] : undefined),
+      note(ctx, 'n', `※ ${ctx.values.seal === 'seal' ? '확인자 이름 옆에 인감을 찍고 인감증명서를 붙입니다. ' : ''}법원, 수사기관에 낼 때는 신분증 사본을 붙입니다. 거짓 내용을 적어 제출하면 위증이 아니더라도 소송사기 등으로 처벌받을 수 있습니다.`),
     ];
   },
   validate(v) {
@@ -1064,24 +1060,25 @@ export const certifiedLetter: TemplateDef = {
           : '기한까지 이행하지 않으면 손해배상 청구 등 법적 절차를 진행할 예정임을 알려 드립니다.';
     return [
       title('내 용 증 명'),
-      table(
-        'parties',
-        ['구분', '상호(성명)', '대표자', '주소'],
-        [
-          ['발신인', val(ctx, 'fromName', '발신인'), val(ctx, 'fromCeo', '대표자'), val(ctx, 'fromAddr', '주소')],
-          ['수신인', val(ctx, 'toName', '수신인'), val(ctx, 'toCeo', '대표자'), val(ctx, 'toAddr', '주소')],
-        ],
-        { widths: [12, 26, 16, 46], align: ['center', 'left', 'left', 'left'] }
-      ),
-      { id: 'subject', type: 'paragraph', runs: [{ text: '제목: ', bold: true }, { ...ctx.v('subject'), bold: true }] },
-      ...(basis.length ? [kvRows('basis', basis, 1)] : []),
-      numbered(ctx, 'greet', ['귀하(귀사)의 무궁한 발전을 기원합니다.']),
-      section('h-facts', '사실 관계'),
+      form('parties', [
+        formGroup('발신인', [
+          [[ctx.has('fromCeo') ? '상호' : '성명', val(ctx, 'fromName', '발신인')], ...(ctx.has('fromCeo') ? [['대표자', val(ctx, 'fromCeo')] as Pair] : [])],
+          [['주소', val(ctx, 'fromAddr', '주소')]],
+          ...(ctx.has('fromTel') ? [[['연락처', val(ctx, 'fromTel')] as Pair]] : []),
+        ]),
+        formGroup('수신인', [
+          [[ctx.has('toCeo') ? '상호' : '성명', val(ctx, 'toName', '수신인')], ...(ctx.has('toCeo') ? [['대표자', val(ctx, 'toCeo')] as Pair] : [])],
+          [['주소', val(ctx, 'toAddr', '주소')]],
+        ]),
+        formGroup('', [[['제목', [{ ...ctx.v('subject'), bold: true }]]], ...basis.map((b): Pair[] => [b])]),
+      ]),
+      para(ctx, 'greet', '귀하(귀사)의 무궁한 발전을 기원하며, 아래와 같이 통지합니다.'),
+      section('h-facts', '1. 사실 관계'),
       facts.length ? { id: 'facts', type: 'list', ordered: true, items: facts.map((t) => [{ text: t, field: 'facts' }]) } : textOf(ctx, 'facts', 'facts'),
-      ...(kind === 'repair' ? [section('h-defects', '하자 내용'), lines(ctx, 'defects', 'defects', true)] : []),
+      ...(kind === 'repair' ? [section('h-defects', '2. 하자 내용'), lines(ctx, 'defects', 'defects', true)] : []),
       ...(kind === 'terminate'
         ? [
-            section('h-term', '해지 통지'),
+            section('h-term', '2. 해지 통지'),
             para(
               ctx,
               'term',
@@ -1089,11 +1086,11 @@ export const certifiedLetter: TemplateDef = {
             ),
           ]
         : []),
-      section('h-demand', '요구 사항'),
+      section('h-demand', `${kind === 'repair' || kind === 'terminate' ? 3 : 2}. 요구 사항`),
       textOf(ctx, 'demand', 'demand'),
       ...(kind === 'payment' && amt > 0
         ? [
-            callout('amount', '청구 금액', [{ text: amountInWords(amt + interest), field: 'amount' }]),
+            { ...callout('amount', '청구 금액', [{ text: amountInWords(amt + interest), field: 'amount' }]), join: interest > 0 } as Block,
             ...(interest > 0
               ? [
                   table(
@@ -1107,11 +1104,11 @@ export const certifiedLetter: TemplateDef = {
               : []),
           ]
         : []),
-      ...opt(ctx, 'account', () => [kvRows('account', [['입금 계좌', val(ctx, 'account')]], 1)]),
+      ...opt(ctx, 'account', () => [form('account', [formGroup('', [[['입금 계좌', val(ctx, 'account')]]])])]),
       para(ctx, 'deadline', '위 요구 사항을 {{deadline|이행 기한}}까지 이행하여 주시기 바랍니다.'),
       para(ctx, 'consequence', consequence),
-      ...(attach.length ? [kvRows('attach', [['첨부', [{ text: attach.map((a, i) => `${i + 1}. ${a}`).join('\n'), field: 'attachments' }]]], 1)] : []),
-      signature(ctx, 'date', [{ title: '발신인', self: true, lines: [['상호(성명)', 'fromName'], ['대표자', 'fromCeo']] }]),
+      ...(attach.length ? [form('attach', [formGroup('', [[bodyCell(ctx, '첨부', 'attachments', undefined, '1.')]])])] : []),
+      signature(ctx, 'date', [{ title: '발신인', self: true, lines: ctx.has('fromCeo') ? [['상호', 'fromName'], ['대표자', 'fromCeo']] : [['발신인', 'fromName']] }]),
       note(ctx, 'post', '※ 같은 내용 3부를 우체국에 가져가 내용증명으로 보내면 발신인, 수신인, 우체국이 1부씩 가집니다. 우체국은 3년간 보관합니다. 내용증명은 통지 사실을 증명할 뿐 그 자체로 강제력은 없습니다.'),
     ];
   },
@@ -1167,23 +1164,6 @@ export function statementTotals(rows: ItemRow[], mode: string) {
   return { supply, tax, total: supply + tax };
 }
 
-const partyCell = (ctx: Ctx, p: string): Inline[] => {
-  const out: Inline[] = [];
-  const add = (label: string, f: string, bold = false) => {
-    if (out.length) out.push({ text: '\n' });
-    out.push({ text: `${label} ` }, { ...ctx.v(f, label), bold });
-  };
-  add('등록번호', `${p}BizNo`);
-  add('상호', `${p}Name`, true);
-  add('대표자', `${p}Ceo`);
-  add('주소', `${p}Addr`);
-  if (ctx.has(`${p}Tel`)) add('연락처', `${p}Tel`);
-  if (ctx.has(`${p}Type`) || ctx.has(`${p}Item`)) {
-    out.push({ text: '\n업태 ' }, ctx.v(`${p}Type`, '업태'), { text: '  종목 ' }, ctx.v(`${p}Item`, '종목'));
-  }
-  return out;
-};
-
 export const transactionStatement: TemplateDef = {
   id: 'transaction-statement',
   name: '거래명세서',
@@ -1197,7 +1177,7 @@ export const transactionStatement: TemplateDef = {
     '결제 조건과 입금 계좌를 함께 적어 대금 회수가 빨라져요. 세금계산서를 대신하지는 않아요',
   ],
   risk: 'low',
-  layout: 'trade',
+  layout: 'form',
   fields: [
     F.date('date', '거래일', { required: true, group: '기본 정보' }),
     F.text('docNo', '번호', { group: '기본 정보', placeholder: 'TS-2026-0412' }),
@@ -1220,7 +1200,7 @@ export const transactionStatement: TemplateDef = {
         col('day', '월일', 'text', { width: 8, align: 'center' }),
         col('name', '품목', 'text', { width: 21, required: true }),
         col('spec', '규격', 'text', { width: 10 }),
-        col('qty', '수량', 'number', { width: 7, required: true }),
+        col('qty', '수량', 'number', { width: 10, required: true }),
         col('price', '단가', 'money', { width: 12, required: true }),
       ],
       { required: true, group: '품목', emptyRows: 5 }
@@ -1246,40 +1226,51 @@ export const transactionStatement: TemplateDef = {
       { label: '합계', value: [{ text: formatWon(t.total), bold: true }] },
     ];
     return [
-      title('거 래 명 세 서'),
-      kvRows('meta', [['거래일', val(ctx, 'date')], ['번호', [ctx.v('docNo'), { text: `  (${copy})` }]]]),
-      table('parties', ['공급자', '공급받는자'], [[partyCell(ctx, 'sup'), partyCell(ctx, 'buy')]], { widths: [50, 50] }),
-      callout('total', '합계 금액', t.total > 0 ? [{ text: amountInWords(t.total) }] : [{ text: '[품목을 넣으면 자동 계산]', placeholder: true }]),
+      title('거 래 명 세 서', `(${copy})`),
+      {
+        id: 'parties',
+        type: 'masthead',
+        to: [ctx.v('buyName', '공급받는자'), { text: ' 귀중' }],
+        lines: [
+          [{ text: '거 래 일 : ' }, ctx.v('date')],
+          [{ text: '번      호 : ' }, ctx.v('docNo')],
+          ...(ctx.has('buyBizNo') ? [[{ text: '등록번호 : ' }, ctx.v('buyBizNo')]] : []),
+          ...(ctx.has('buyCeo') ? [[{ text: '대 표 자 : ' }, ctx.v('buyCeo')]] : []),
+          ...(ctx.has('buyAddr') ? [[ctx.v('buyAddr')]] : []),
+        ],
+        party: formGroup('공\n급\n자', [
+          [['등록번호', val(ctx, 'supBizNo')]],
+          [['상호', val(ctx, 'supName', '상호')], ['대표자', val(ctx, 'supCeo', '대표자'), 'seal']],
+          [['주소', val(ctx, 'supAddr', '주소')]],
+          ...(ctx.has('supType') || ctx.has('supItem') ? [[['업태', val(ctx, 'supType', '업태')], ['종목', val(ctx, 'supItem', '종목')]] as Pair[]] : []),
+          ...(ctx.has('supTel') ? [[['연락처', val(ctx, 'supTel')] as Pair]] : []),
+        ]),
+      },
+      { ...callout('total', '합계 금액', t.total > 0 ? [{ text: `${amountInWords(t.total)}  ${mode === 'none' ? '면세' : '부가세 포함'}` }] : [{ text: '[품목을 넣으면 자동 계산]', placeholder: true }]), join: true } as Block,
       itemsTable(ctx, 'items', 'items', {
         foot,
+        fill: true,
+        join: true,
         extra: [
           { label: '공급가액', width: 14, value: (r) => (Number.isFinite(lineTax(r, mode).supply) ? formatNumber(lineTax(r, mode).supply) : '') },
-          { label: '세액', width: 14, value: (r) => (Number.isFinite(lineTax(r, mode).tax) ? formatNumber(lineTax(r, mode).tax) : '') },
+          { label: '세액', width: 15, value: (r) => (Number.isFinite(lineTax(r, mode).tax) ? formatNumber(lineTax(r, mode).tax) : '') },
         ],
       }),
-      ...(prev > 0 || recv > 0
-        ? [
-            table(
-              'balance',
-              ['전잔금', '이번 합계', '입금액', '잔액', '인수자'],
-              [[won(prev, 'prevBalance', '0원'), won(t.total), won(recv, 'received', '0원'), [{ text: formatWon(balance), bold: true }], [ctx.v('receiver', '인수자'), { text: ' (인)' }]]],
-              { widths: [19, 19, 19, 19, 24], align: ['right', 'right', 'right', 'right', 'center'] }
-            ),
-          ]
-        : [kvRows('receive', [['인수자', [ctx.v('receiver', '인수자'), { text: '  (인)' }]]], 1)]),
-      ...(ctx.has('payTerms') || ctx.has('bank') || ctx.has('memo')
-        ? [
-            kvRows(
-              'pay-terms',
-              [
-                ...(ctx.has('payTerms') ? [['결제 조건', val(ctx, 'payTerms')] as [string, Inline[]]] : []),
-                ...(ctx.has('bank') ? [['입금 계좌', val(ctx, 'bank')] as [string, Inline[]]] : []),
-                ...(ctx.has('memo') ? [['비고', val(ctx, 'memo')] as [string, Inline[]]] : []),
-              ],
-              1
-            ),
-          ]
-        : []),
+      form('balance', [
+        formGroup('잔액', [
+          [['전잔금', won(prev, 'prevBalance', '0원')], ['입금액', won(recv, 'received', '0원')]],
+          [['이번 잔액', [{ text: formatWon(balance), bold: true }]], { label: '인수자', value: val(ctx, 'receiver', '인수자'), seal: 'text' }],
+        ]),
+        ...(ctx.has('payTerms') || ctx.has('bank') || ctx.has('memo')
+          ? [
+              formGroup('결제', [
+                ...(ctx.has('payTerms') ? [[['결제 조건', val(ctx, 'payTerms')] as Pair]] : []),
+                ...(ctx.has('bank') ? [[['입금 계좌', val(ctx, 'bank')] as Pair]] : []),
+                ...(ctx.has('memo') ? [[['비고', val(ctx, 'memo')] as Pair]] : []),
+              ]),
+            ]
+          : []),
+      ]),
     ];
   },
   validate(v) {
@@ -1328,17 +1319,6 @@ const partyFields = (p: 'a' | 'b', who: string) => [
   F.text(`${p}Addr`, '주소', { group: who }),
   F.phone(`${p}Tel`, '연락처', { group: who }),
 ];
-
-const partyTable = (ctx: Ctx, aLabel: string, bLabel: string) =>
-  table(
-    'parties',
-    ['구분', '상호(성명)', '등록번호, 생년월일', '연락처', '주소'],
-    [
-      [aLabel, val(ctx, 'aName', '성명'), val(ctx, 'aId', '등록번호'), val(ctx, 'aTel', '연락처'), val(ctx, 'aAddr', '주소')],
-      [bLabel, val(ctx, 'bName', '성명'), val(ctx, 'bId', '등록번호'), val(ctx, 'bTel', '연락처'), val(ctx, 'bAddr', '주소')],
-    ],
-    { widths: [10, 22, 20, 16, 32], align: ['center', 'left', 'left', 'left', 'left'] }
-  );
 
 /** 합의금: 직접 적은 금액, 없으면 내역 합계 */
 const settleAmount = (v: Values) => num(v.amount) || rowsOf(v, 'breakdown').reduce((a, r) => a + num(r.amount), 0);
@@ -1394,8 +1374,15 @@ export const settlementAgreement: TemplateDef = {
     const method = ctx.has('payMethod') ? '{{payMethod}}으로 ' : '';
     return [
       title('합 의 서'),
-      partyTable(ctx, '갑', '을'),
-      kvRows('matter', [['사건', val(ctx, 'matter')]], 1),
+      form('parties', [
+        ...(['a', 'b'] as const).map((p) =>
+          formGroup(p === 'a' ? '갑' : '을', [
+            [['상호(성명)', val(ctx, `${p}Name`, '상호 또는 성명')], ['연락처', val(ctx, `${p}Tel`, '연락처')]],
+            [['등록번호\n(생년월일)', val(ctx, `${p}Id`, '등록번호 또는 생년월일')]],
+          ])
+        ),
+        formGroup('', [[['사건', val(ctx, 'matter')]]]),
+      ]),
       para(ctx, 'intro', '갑과 을은 위 사건에 관하여 다음과 같이 합의한다.'),
       ...art('background', '사건 개요', '{{background|사건 개요}}'),
       ...art('terms', '합의 내용', splitLines(ctx.s('terms')).length ? splitLines(ctx.s('terms')) : ['[합의 내용]']),
@@ -1466,7 +1453,7 @@ export const pledgeLetter: TemplateDef = {
     '강제집행까지 필요하면 공정증서로 만들도록 안내합니다',
   ],
   risk: 'high',
-  layout: 'standard',
+  layout: 'form',
   fields: [
     F.select('kind', '종류', [['money', '돈을 갚는 약속'], ['conduct', '행동 약속(재발 방지 등)'], ['general', '그 밖의 약속']], { group: '내용' }),
     F.text('recipient', '받는 사람', { required: true, group: '내용' }),
@@ -1491,15 +1478,14 @@ export const pledgeLetter: TemplateDef = {
     F.date('date', '작성일', { required: true, group: '서명' }),
   ],
   build(ctx) {
-    const promises = splitLines(ctx.s('promises'));
     const money = (ctx.values.kind ?? 'money') === 'money';
     const amt = money ? num(ctx.values.amount) : 0;
     const split = money && ctx.values.payPlan === 'split';
     const plan = split ? installments(amt, num(ctx.values.splitCount) || 5, trim(ctx.values.firstPayDate)) : [];
     const rate = num(ctx.values.interest);
     const late = num(ctx.values.lateRate);
-    const parties: Array<{ title: string; lines: Array<[string, string]> }> = [{ title: '작성자', lines: [['성명', 'name'], ['생년월일', 'birth'], ['주소', 'homeAddr'], ['연락처', 'tel']] }];
-    if (ctx.has('guarantor')) parties.push({ title: '연대보증인', lines: [['성명', 'guarantor'], ['주소', 'guarantorAddr'], ['연락처', 'guarantorTel']] });
+    const parties: Array<{ title: string; lines: Array<[string, string]> }> = [{ title: '작성자', lines: [['작성자', 'name']] }];
+    if (ctx.has('guarantor')) parties.push({ title: '연대\n보증인', lines: [['성명', 'guarantor']] });
     const terms: Array<[string, Inline[]]> = [
       ...(amt > 0 ? [['금액', [{ text: amountInWords(amt), field: 'amount' }]] as [string, Inline[]]] : []),
       ...(money && rate > 0 ? [['이자', [{ text: `연 ${rate}%`, field: 'interest' }]] as [string, Inline[]]] : []),
@@ -1509,17 +1495,35 @@ export const pledgeLetter: TemplateDef = {
     ];
     return [
       title('각 서'),
-      para(ctx, 'to', '{{recipient|받는 사람}} 귀하'),
+      form('who', [
+        formGroup('작성자', [
+          [['성명', val(ctx, 'name')], ['생년월일', val(ctx, 'birth')]],
+          [['주소', val(ctx, 'homeAddr')]],
+          [['연락처', val(ctx, 'tel')]],
+        ]),
+        ...(ctx.has('guarantor')
+          ? [
+              formGroup('연대\n보증인', [
+                [['성명', val(ctx, 'guarantor')], ['연락처', val(ctx, 'guarantorTel', '연락처')]],
+                [['주소', val(ctx, 'guarantorAddr', '주소')]],
+              ]),
+            ]
+          : []),
+      ]),
       para(ctx, 'intro', '본인 {{name|작성자}}은(는) 다음 사항을 틀림없이 이행할 것을 각서합니다.'),
-      promises.length ? { id: 'promises', type: 'list', ordered: true, items: promises.map((t) => [{ text: t, field: 'promises' }]) } : textOf(ctx, 'promises', 'promises'),
-      ...(terms.length ? [kvRows('terms', terms, 1)] : []),
+      form('promise', [
+        formGroup('', [
+          ...terms.map((x): Pair[] => [x]),
+          [bodyCell(ctx, '약속 내용', 'promises', 32, '1.')],
+          ...(ctx.has('penalty') ? [[bodyCell(ctx, '지키지\n않으면', 'penalty', 16, '')]] : []),
+        ]),
+      ]),
       ...(split ? [scheduleTable('schedule', plan, 'firstPayDate'), para(ctx, 'accel', '위 상환을 2회 이상 하지 않으면 기한의 이익을 잃고 남은 금액 전부를 즉시 갚겠습니다.')] : []),
       ...(money && late > 0 ? [para(ctx, 'late', `갚아야 할 날까지 갚지 않은 금액에는 그다음 날부터 다 갚는 날까지 연 ${late}%의 지연이자를 더하여 갚겠습니다.`)] : []),
-      ...opt(ctx, 'penalty', () => [section('h-penalty', '지키지 않으면'), textOf(ctx, 'penalty', 'penalty')]),
       ...(ctx.has('guarantor')
         ? [para(ctx, 'guar', `연대보증인 {{guarantor}}은(는) 작성자가 위 사항을 이행하지 않으면 작성자와 연대하여 책임을 집니다.${num(ctx.values.guaranteeMax) > 0 ? ` 보증 한도는 ${amountInWords(num(ctx.values.guaranteeMax))}으로 합니다.` : ''}`)]
         : []),
-      signature(ctx, 'date', parties),
+      signature(ctx, 'date', parties, [ctx.v('recipient', '받는 사람'), { text: ' 귀하' }]),
       note(ctx, 'n', '※ 각서만으로는 바로 강제집행을 할 수 없습니다. 돈을 갚는 약속을 확실히 하려면 공증사무소에서 집행력 있는 공정증서로 만드세요. 보증은 보증인이 기명날인 또는 서명한 서면이어야 효력이 있습니다(민법 제428조의2).'),
     ];
   },
@@ -1550,7 +1554,7 @@ export const approvalRequest: TemplateDef = {
   id: 'approval-request',
   name: '품의서',
   category: 'ops',
-  summary: '구매, 계약, 지출을 결재받는 품의서. 세부 내역 금액과 부가세, 예산 잔액, 기대 효과를 한 장에',
+  summary: '구매, 계약, 지출을 결재받는 품의서. 세부 내역 금액과 부가세, 예산 잔액, 기대 효과까지',
   about: [
     '세부 내역을 넣으면 공급가액, 부가세, 품의 금액이 계산돼요',
     '예산액과 이미 쓴 금액을 넣으면 집행 후 잔액이 나옵니다',
@@ -1602,24 +1606,22 @@ export const approvalRequest: TemplateDef = {
     const quotes = ctx.items('quotes');
     const low = quotes.length ? Math.min(...quotes.map((q) => num(q.amount) || Infinity)) : 0;
     const chosen = (q: ItemRow) => !!trim(q.vendor) && trim(q.vendor) === ctx.s('vendor');
-    let sec = 2;
+    let sec = 1;
     const h = (id: string, t: string) => section(id, `${++sec}. ${t}`);
     return [
       title('품 의 서'),
       approval(roles),
-      kvRows('meta', [
-        ['문서 번호', val(ctx, 'docNo')],
-        ['기안일', val(ctx, 'date')],
-        ['기안 부서', val(ctx, 'dept')],
-        ['기안자', val(ctx, 'drafter')],
-        ['구분', [{ text: labelOf(QUOTE_KIND, ctx.values.kind ?? 'purchase'), field: 'kind' }]],
-        ['협조 부서', val(ctx, 'coop')],
+      form('meta', [
+        formGroup('', [
+          [['문서 번호', val(ctx, 'docNo')], ['기안일', val(ctx, 'date')]],
+          [['기안 부서', val(ctx, 'dept')], ['기안자', val(ctx, 'drafter')]],
+          [['구분', [{ text: labelOf(QUOTE_KIND, ctx.values.kind ?? 'purchase'), field: 'kind' }]], ['협조 부서', val(ctx, 'coop')]],
+          [['제목', [{ ...ctx.v('subject'), bold: true }]]],
+          [['품의 금액', t.total > 0 ? [{ text: amountInWords(t.total), bold: true }] : [{ text: '[세부 내역을 넣으면 자동 계산]', placeholder: true }]]],
+          [bodyCell(ctx, '품의 사유', 'purpose', 26)],
+        ]),
       ]),
-      kvRows('subject', [['제목', [{ ...ctx.v('subject'), bold: true }]]], 1),
-      callout('amount', '품의 금액', t.total > 0 ? [{ text: amountInWords(t.total) }] : [{ text: '[세부 내역을 넣으면 자동 계산]', placeholder: true }]),
-      section('h-1', '1. 품의 사유'),
-      listOr(ctx, 'purpose', 'purpose'),
-      section('h-2', '2. 세부 내역'),
+      section('h-2', '1. 세부 내역'),
       itemsTable(ctx, 'items', 'items', { numbered: true, foot: totalsFoot(t, mode), extra: [{ label: '금액', width: 18, value: lineAmount('qty', 'price') }] }),
       ...(quotes.length
         ? [
@@ -1628,13 +1630,13 @@ export const approvalRequest: TemplateDef = {
               'quotes',
               ['업체', '견적 금액', '조건', '선정'],
               quotes.map((q) => [[{ text: trim(q.vendor), field: 'quotes' }], [{ text: formatWon(num(q.amount)), field: 'quotes', bold: num(q.amount) === low }], [{ text: trim(q.note), field: 'quotes' }], [{ text: chosen(q) ? '선정' : '', bold: true }]]),
-              { widths: [30, 24, 34, 12], align: ['left', 'right', 'left', 'center'] }
+              { widths: [30, 24, 34, 12], align: ['left', 'right', 'left', 'center'], join: ctx.has('selectReason') }
             ),
-            ...opt(ctx, 'selectReason', () => [kvRows('reason', [['선정 사유', val(ctx, 'selectReason')]], 1)]),
+            ...opt(ctx, 'selectReason', () => [form('reason', [formGroup('', [[['선정 사유', val(ctx, 'selectReason')]]])])]),
           ]
         : []),
       ...(ctx.has('vendor') || ctx.has('execDate') || ctx.has('payMethod')
-        ? [h('h-3', '집행 계획'), kvRows('exec', [['거래처', val(ctx, 'vendor')], ['집행 예정일', val(ctx, 'execDate')], ['지급 방법', val(ctx, 'payMethod')]])]
+        ? [h('h-3', '집행 계획'), form('exec', [formGroup('', [[['거래처', val(ctx, 'vendor')], ['집행 예정일', val(ctx, 'execDate')]], [['지급 방법', val(ctx, 'payMethod')]]])])]
         : []),
       ...(budget > 0
         ? [
@@ -1648,8 +1650,9 @@ export const approvalRequest: TemplateDef = {
           ]
         : []),
       ...opt(ctx, 'effect', () => [h('h-5', '기대 효과'), listOr(ctx, 'effect', 'effect')]),
-      para(ctx, 'close', '위와 같이 품의하오니 재가하여 주시기 바랍니다.'),
-      ...opt(ctx, 'attachments', () => [kvRows('attach', [['붙임', val(ctx, 'attachments')]], 1)]),
+      ...opt(ctx, 'attachments', () => [form('attach', [formGroup('', [[bodyCell(ctx, '붙임', 'attachments', undefined, '1.')]])])]),
+      para(ctx, 'close', '위와 같이 품의하오니 재가하여 주시기 바랍니다.', 'center'),
+      signature(ctx, 'date', [{ title: '기안자', lines: [['소속', 'dept'], ['성명', 'drafter']] }]),
     ];
   },
   validate(v) {
@@ -1691,7 +1694,7 @@ export const officialLetter: TemplateDef = {
     '날짜는 공문서 표기(2026. 12. 22.)로 바꾸고, 회신 기한과 담당자를 적을 수 있어요',
   ],
   risk: 'low',
-  layout: 'standard',
+  layout: 'form',
   company: { name: 'company', ceo: 'ceo', addr: 'addr', tel: 'tel', email: 'email' },
   fields: [
     F.text('company', '발신 기관(회사명)', { required: true, group: '발신' }),
@@ -1734,29 +1737,28 @@ export const officialLetter: TemplateDef = {
     ]);
     return [
       title(ctx.s('company') || '[발신 기관]'),
-      kvRows(
-        'head',
-        [
-          ['수신', [many ? { text: '수신자 참조', field: 'to' } : ctx.v('to'), ...(ctx.has('attn') ? [{ text: '  (참조: ' }, ctx.v('attn'), { text: ')' }] : [])]],
-          ...(ctx.has('via') ? [['(경유)', val(ctx, 'via')] as [string, Inline[]]] : []),
-          ['제목', [{ ...ctx.v('subject'), bold: true }]],
-        ],
-        1
-      ),
+      form('head', [
+        formGroup('', [
+          [['수신', [many ? { text: '수신자 참조', field: 'to' } : ctx.v('to'), ...(ctx.has('attn') ? [{ text: '  (참조: ' }, ctx.v('attn'), { text: ')' }] : [])]]],
+          ...(ctx.has('via') ? [[['경유', val(ctx, 'via')] as Pair]] : []),
+          [['제목', [{ ...ctx.v('subject'), bold: true }]]],
+        ]),
+      ]),
       { id: 'body', type: 'list', ordered: true, items },
       ...(attach.length ? [{ id: 'attach', type: 'paragraph', runs: attachRuns } as Block] : []),
-      signature(ctx, null, [{ title: '발신 명의', self: true, lines: [['기관', 'company'], ['대표', 'ceo']] }]),
-      ...(many ? [kvRows('recipients', [['수신자', [{ text: recipients.join(', '), field: 'to' }]]], 1)] : []),
-      table('chain', ['기안자', '검토자', '결재권자'], [[val(ctx, 'drafter', '기안자'), val(ctx, 'reviewer', '검토자'), val(ctx, 'approver', '결재권자')]], { widths: [34, 33, 33], align: ['center', 'center', 'center'] }),
-      kvRows('foot', [
-        ['시행', [ctx.v('docNo', '시행 번호'), { text: ' (' }, ctx.has('date') ? { text: dotDate(ctx.s('date')), field: 'date' } : ctx.v('date', '시행일'), { text: ')' }]],
-        ['접수', [{ text: '' }]],
-        ...(ctx.has('handler') ? [['담당자', val(ctx, 'handler')] as [string, Inline[]]] : []),
-        ...(ctx.values.disclose && ctx.values.disclose !== '공개' ? [['공개 구분', val(ctx, 'disclose')] as [string, Inline[]]] : []),
-        ['주소', val(ctx, 'addr')],
-        ['전화', val(ctx, 'tel')],
-        ['팩스', val(ctx, 'fax')],
-        ['이메일', val(ctx, 'email')],
+      // 발신 명의: 날짜는 시행 칸에 적으므로 뺀다
+      { ...issuerSignature(ctx, 'date', 'company', 'ceo'), date: undefined } as Block,
+      form('foot', [
+        ...(many ? [formGroup('', [[['수신자', [{ text: recipients.join(', '), field: 'to' }]]]])] : []),
+        formGroup('', [
+          [['기안자', val(ctx, 'drafter', '기안자')], ['검토자', val(ctx, 'reviewer', '검토자')]],
+          [['결재권자', val(ctx, 'approver', '결재권자')], ['담당자', val(ctx, 'handler', '담당자')]],
+          [['시행', [ctx.v('docNo', '시행 번호'), { text: ' (' }, ctx.has('date') ? { text: dotDate(ctx.s('date')), field: 'date' } : ctx.v('date', '시행일'), { text: ')' }]]],
+          [['접수', [{ text: '' }]], ['공개 구분', val(ctx, 'disclose')]],
+          [['주소', val(ctx, 'addr')]],
+          [['전화', val(ctx, 'tel')], ['팩스', val(ctx, 'fax')]],
+          [['이메일', val(ctx, 'email')]],
+        ]),
       ]),
     ];
   },

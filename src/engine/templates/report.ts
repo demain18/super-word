@@ -1,27 +1,27 @@
 import type { Inline, Issue, ItemRow, TemplateDef, Values } from '../types';
+import { barText } from '../diagram';
 import { daysBetween, formatNumber, formatWon } from '../format';
 import {
   F,
   approval,
+  bodyCell,
   circled,
   col,
+  form,
+  formGroup,
   itemsTable,
-  kvRows,
-  lines,
   note,
   numOf,
   para,
   section,
   signature,
   table,
-  textOf,
   title,
 } from './kit';
 
 const rowsOf = (v: Values, id: string): ItemRow[] => (Array.isArray(v[id]) ? (v[id] as ItemRow[]) : []).filter((r) => Object.values(r).some((x) => String(x ?? '').trim()));
 const trim = (s: unknown) => String(s ?? '').trim();
 type Ctx = Parameters<TemplateDef['build']>[0];
-const listOr = (ctx: Ctx, id: string, field: string, ordered = false) => (ctx.has(field) ? lines(ctx, id, field, ordered) : textOf(ctx, id, field));
 const label = (ctx: Ctx, id: string): Inline[] => [ctx.v(id)];
 
 /* ══════════════════════════════════════════════
@@ -69,27 +69,27 @@ export const incidentReport: TemplateDef = {
     return [
       approval(['보고자', '팀장', '대표']),
       title('사 고 보 고 서'),
-      kvRows('meta', [
-        ['사고명', label(ctx, 'incident')],
-        ['사고 유형', [{ text: kind, field: 'kind' }]],
-        ['발생 일시', label(ctx, 'occurredAt')],
-        ['장소, 시스템', label(ctx, 'place')],
-        ['심각도', label(ctx, 'severity')],
-        ['보고일', label(ctx, 'reportDate')],
-        ['보고자', label(ctx, 'reporter')],
-        ['소속', label(ctx, 'dept')],
+      form('meta', [
+        formGroup('', [
+          [['사고명', label(ctx, 'incident')]],
+          [['발생 일시', label(ctx, 'occurredAt')], ['보고일', label(ctx, 'reportDate')]],
+          [['장소, 시스템', label(ctx, 'place')]],
+          [['사고 유형', [{ text: kind, field: 'kind' }]], ['심각도', label(ctx, 'severity')]],
+          [['보고자', label(ctx, 'reporter')], ['소속', label(ctx, 'dept')]],
+        ]),
       ]),
-      section('h-1', '1. 사고 개요'),
       para(ctx, 'summary', '{{occurredAt}} {{place|발생 장소}}에서 {{incident}} 사고가 발생하여 아래와 같이 보고합니다.'),
-      section('h-2', '2. 경위'),
+      section('h-2', '1. 시간순 경위'),
       itemsTable(ctx, 'timeline', 'timeline'),
-      section('h-3', '3. 피해 현황'),
-      listOr(ctx, 'damage', 'damage'),
-      section('h-4', '4. 원인'),
-      listOr(ctx, 'cause', 'cause'),
-      section('h-5', '5. 즉시 조치'),
-      listOr(ctx, 'immediate', 'immediate'),
-      section('h-6', '6. 재발 방지 대책'),
+      section('h-3', '2. 피해와 원인, 조치'),
+      form('analysis', [
+        formGroup('', [
+          [bodyCell(ctx, '피해 현황', 'damage', 20)],
+          [bodyCell(ctx, '원인', 'cause', 20)],
+          [bodyCell(ctx, '즉시 조치', 'immediate', 20, '1.')],
+        ]),
+      ]),
+      section('h-6', '3. 재발 방지 대책'),
       itemsTable(ctx, 'prevention', 'prevention', { numbered: true }),
       ...(v.kind === 'safety' && v.severity === 'major'
         ? [note(ctx, 'law', '※ 사망 등 중대재해는 지체 없이 관할 지방고용노동관서에 보고해야 하며(산업안전보건법), 3일 이상 휴업이 필요한 산업재해는 1개월 이내에 산업재해조사표를 제출합니다.')]
@@ -165,46 +165,43 @@ export const auditChecklist: TemplateDef = {
     });
     const failed = rows.filter((_, i) => res[i] === '부적합');
     const body: Inline[][][] = rows.map((r, i) => [
-      [{ text: String(i + 1) }],
       [{ text: trim(r.area), field: 'checks' }],
+      [{ text: String(i + 1) }],
       [{ text: trim(r.check), field: 'checks' }],
       [{ text: res[i] || trim(r.result), bold: res[i] === '부적합' || undefined, field: 'checks' }],
       [{ text: trim(r.evidence), field: 'checks' }],
     ]);
     for (let i = body.length; i < 8; i++) body.push(Array.from({ length: 5 }, () => [{ text: '' }]));
     return [
-      approval(['감사자', '감사 책임자']),
+      approval(['감사자', '책임자']),
       title('내부감사 체크리스트'),
-      kvRows('meta', [
-        ['감사 대상', label(ctx, 'target')],
-        ['감사 범위', label(ctx, 'period')],
-        ['감사자', label(ctx, 'auditor')],
-        ['감사일', label(ctx, 'date')],
+      form('meta', [
+        formGroup('', [
+          [['감사 대상', label(ctx, 'target')]],
+          [['감사 범위', label(ctx, 'period')], ['감사일', label(ctx, 'date')]],
+          [['감사자', label(ctx, 'auditor')], ['적합률', Number.isFinite(rate) ? [{ text: `${rate}%`, bold: true }] : [{ text: '[자동 계산]', placeholder: true }]]],
+        ]),
       ]),
       section('h-1', '1. 결과 요약'),
       table(
-        'summary',
-        ['점검 항목', '적합', '부적합', '해당없음', '적합률'],
-        [[`${rows.length}개`, `${ok}개`, `${ng}개`, `${na}개`, Number.isFinite(rate) ? [{ text: `${rate}%`, bold: true }] : '']],
-        { widths: [20, 20, 20, 20, 20], align: ['center', 'center', 'center', 'center', 'center'] }
+        'areas',
+        ['영역', '점검 항목', '적합', '부적합', '해당없음', '적합률'],
+        [
+          ...(areas.size > 1
+            ? [...areas.entries()].map(([k, a]): Array<string | Inline[]> => [k, `${rows.filter((r) => (trim(r.area) || '공통') === k).length}개`, `${a.ok}개`, `${a.ng}개`, `${rows.filter((r, i) => (trim(r.area) || '공통') === k && res[i] === '해당없음').length}개`, a.ok + a.ng ? `${Math.round((a.ok / (a.ok + a.ng)) * 100)}%` : ''])
+            : []),
+          [[{ text: '전체', bold: true }], `${rows.length}개`, `${ok}개`, `${ng}개`, `${na}개`, Number.isFinite(rate) ? [{ text: `${rate}%`, bold: true }] : ''],
+        ],
+        { widths: [20, 16, 16, 16, 16, 16], align: ['center', 'center', 'center', 'center', 'center', 'center'] }
       ),
       note(ctx, 'summary-note', '※ 적합률 = 적합 ÷ (적합 + 부적합). 해당없음은 계산에서 뺍니다.'),
-      ...(areas.size > 1
-        ? [
-            table('areas', ['영역', '적합', '부적합', '적합률'], [...areas.entries()].map(([k, a]) => [k, `${a.ok}개`, `${a.ng}개`, a.ok + a.ng ? `${Math.round((a.ok / (a.ok + a.ng)) * 100)}%` : '']), {
-              widths: [34, 22, 22, 22],
-              align: ['left', 'center', 'center', 'center'],
-            }),
-          ]
-        : []),
       section('h-2', '2. 점검 결과'),
-      { id: 'checks', type: 'table', head: ['No', '영역', '점검 내용', '결과', '확인 근거, 비고'], widths: [6, 13, 43, 11, 27], align: ['center', 'center', 'left', 'center', 'left'], rows: body },
+      { id: 'checks', type: 'table', head: ['영역', 'No', '점검 내용', '결과', '확인 근거, 비고'], widths: [12, 6, 43, 12, 27], align: ['center', 'center', 'left', 'center', 'left'], rows: body, merge: 1 },
       section('h-3', '3. 부적합 사항'),
       failed.length
         ? table('failed', ['No', '점검 내용', '확인 내용', '조치 기한'], failed.map((r) => [String(rows.indexOf(r) + 1), trim(r.check), trim(r.evidence), '']), { widths: [8, 42, 34, 16], align: ['center', 'left', 'left', 'center'] })
         : para(ctx, 'failed', ng === 0 && rows.length ? '부적합 사항이 없습니다.' : '[부적합 항목이 있으면 여기에 모입니다]'),
-      section('h-4', '4. 감사 의견'),
-      textOf(ctx, 'opinion', 'opinion'),
+      form('opinion', [formGroup('', [[bodyCell(ctx, '감사 의견', 'opinion', 24, '')]])]),
       note(ctx, 'follow', '※ 부적합 사항은 해당 부서가 조치 기한까지 시정조치 보고서를 제출하고, 감사자가 효과를 확인합니다.'),
       signature(ctx, 'date', [{ title: '감사자', lines: [['성명', 'auditor']] }]),
     ];
@@ -233,7 +230,7 @@ export const progressReport: TemplateDef = {
   summary: '계획 대비 진척률, 상태, 주요 실적, 마일스톤, 예산 집행률, 이슈와 대응, 다음 계획, 요청 사항을 담은 정기 보고서',
   about: [
     '계획 진척률과 실제 진척률을 넣으면 차이(%p)를 자동 계산',
-    '예산 대비 집행액과 집행률을 표로 정리',
+    '계획과 실제 진척, 예산 집행률을 막대로 나란히 보여 줘요',
     '이슈마다 영향, 대응, 담당을 적어 의사결정을 돕습니다',
     '진척 차이가 큰데 상태가 정상이면 알려 줘요',
   ],
@@ -262,37 +259,32 @@ export const progressReport: TemplateDef = {
     const budget = numOf(v, 'budget');
     const spent = numOf(v, 'spent');
     const statusLabel = STATUS.find(([k]) => k === v.status)?.[1] ?? '정상';
-    const progress: Inline[] =
-      plan || actual
-        ? [{ text: `실제 ${formatNumber(actual)}%, 계획 ${formatNumber(plan)}% (${gap >= 0 ? '+' : ''}${formatNumber(gap)}%p)`, bold: true }]
-        : [{ text: '[진척률]', placeholder: true }];
     return [
       approval(['보고자', 'PM', '스폰서']),
       title('프로젝트 진행 보고서'),
-      kvRows('meta', [
-        ['프로젝트명', label(ctx, 'project')],
-        ['보고 기간', label(ctx, 'period')],
-        ['보고자', label(ctx, 'reporter')],
-        ['보고일', label(ctx, 'date')],
-        ['전체 상태', [{ text: statusLabel, bold: true, field: 'status' }]],
-        ['진척률', progress],
+      form('meta', [
+        formGroup('', [
+          [['프로젝트명', label(ctx, 'project')]],
+          [['보고 기간', label(ctx, 'period')], ['보고일', label(ctx, 'date')]],
+          [['보고자', label(ctx, 'reporter')], ['전체 상태', [{ text: statusLabel, bold: true, field: 'status' }]]],
+        ]),
       ]),
-      section('h-1', '1. 이번 기간 주요 실적'),
-      listOr(ctx, 'done', 'done'),
+      section('h-0', '1. 진척과 예산'),
+      table(
+        'progress',
+        ['구분', '계획', '실적', '차이', '진행 정도'],
+        [
+          ['진척률', [{ text: plan ? `${formatNumber(plan)}%` : '', field: 'planPct' }], [{ text: actual ? `${formatNumber(actual)}%` : '', field: 'actualPct' }], plan || actual ? [{ text: `${gap >= 0 ? '+' : ''}${formatNumber(gap)}%p`, bold: gap < 0 }] : '', barText(actual)],
+          ['예산', budget ? [{ text: formatWon(budget), field: 'budget' }] : [ctx.v('budget')], spent ? [{ text: formatWon(spent), field: 'spent' }] : [ctx.v('spent')], budget ? `잔액 ${formatWon(budget - spent)}` : '', budget ? `${barText((spent / budget) * 100)} ${Math.round((spent / budget) * 100)}%` : barText(0)],
+        ],
+        { widths: [11, 18, 18, 23, 30], align: ['center', 'right', 'right', 'right', 'left'] }
+      ),
       section('h-2', '2. 마일스톤'),
       itemsTable(ctx, 'milestones', 'milestones', { numbered: true }),
-      section('h-3', '3. 예산 집행'),
-      table(
-        'budget',
-        ['총 예산', '누적 집행액', '잔액', '집행률'],
-        [[budget ? formatWon(budget) : [ctx.v('budget')], spent ? formatWon(spent) : [ctx.v('spent')], budget ? formatWon(budget - spent) : '', budget ? `${Math.round((spent / budget) * 1000) / 10}%` : '']],
-        { widths: [25, 25, 25, 25], align: ['right', 'right', 'right', 'center'] }
-      ),
+      section('h-1', '3. 실적과 계획'),
+      form('done', [formGroup('', [[bodyCell(ctx, '이번 기간\n실적', 'done', 24)], [bodyCell(ctx, '다음 기간\n계획', 'next', 22)], ...(ctx.has('request') ? [[bodyCell(ctx, '요청 사항', 'request', 14)]] : [])])]),
       section('h-4', '4. 이슈와 대응'),
       itemsTable(ctx, 'issues', 'issues', { numbered: true }),
-      section('h-5', '5. 다음 기간 계획'),
-      listOr(ctx, 'next', 'next'),
-      ...(ctx.has('request') ? [section('h-6', '6. 요청 사항'), lines(ctx, 'request', 'request')] : []),
     ];
   },
   validate(v) {
@@ -343,18 +335,13 @@ export const handover: TemplateDef = {
     return [
       approval(['인계자', '인수자', '부서장']),
       title('업무 인수인계서'),
-      table(
-        'parties',
-        ['구분', '성명', '소속, 직위'],
-        [
-          ['인계자', label(ctx, 'fromName'), label(ctx, 'fromDept')],
-          ['인수자', label(ctx, 'toName'), label(ctx, 'toDept')],
-        ],
-        { widths: [20, 30, 50], align: ['center', 'left', 'left'] }
-      ),
-      kvRows('meta', [
-        ['인계일', label(ctx, 'date')],
-        ['인계 사유', label(ctx, 'reason')],
+      form('parties', [
+        formGroup('인계자', [[['성명', label(ctx, 'fromName')], ['소속, 직위', label(ctx, 'fromDept')]]]),
+        formGroup('인수자', [[['성명', label(ctx, 'toName')], ['소속, 직위', label(ctx, 'toDept')]]]),
+        formGroup('인계\n정보', [
+          [['인계일', label(ctx, 'date')], ['인계 사유', label(ctx, 'reason')]],
+          [['확인자', label(ctx, 'manager')]],
+        ]),
       ]),
       section('h-1', '1. 담당 업무'),
       itemsTable(ctx, 'duties', 'duties', { numbered: true }),
@@ -367,8 +354,8 @@ export const handover: TemplateDef = {
       note(ctx, 'pw', '※ 비밀번호는 이 문서에 적지 않습니다. 인계일에 관리자가 권한을 이관하거나 비밀번호를 재설정합니다.'),
       section('h-5', '5. 주요 연락처'),
       itemsTable(ctx, 'contacts', 'contacts'),
-      ...(ctx.has('notes') ? [section('h-6', '6. 기타 유의사항'), lines(ctx, 'notes', 'notes')] : []),
-      section('h-7', '확인'),
+      ...(ctx.has('notes') ? [section('h-6', '6. 기타 유의사항'), form('notes', [formGroup('', [[bodyCell(ctx, '', 'notes', 16)]])])] : []),
+      section('h-7', `${ctx.has('notes') ? 7 : 6}. 인계인수 확인`),
       circled(ctx, 'confirm', [
         '인계자는 위 업무와 자료를 빠짐없이 넘겼으며, 인계일 이후에도 인수자의 문의에 협조한다.',
         '인수자는 위 내용을 확인하고 인계일부터 업무를 책임지고 수행한다.',
@@ -437,28 +424,27 @@ export const correctiveAction: TemplateDef = {
     return [
       approval(['작성', '검토', '승인']),
       title('시정조치 보고서'),
-      kvRows('meta', [
-        ['관리번호', label(ctx, 'docNo')],
-        ['발견일', label(ctx, 'foundDate')],
-        ['제목', label(ctx, 'subject')],
-        ['발견 경로', label(ctx, 'source')],
-        ['해당 부서', label(ctx, 'dept')],
-        ['조치 책임자', label(ctx, 'owner')],
+      form('meta', [
+        formGroup('', [
+          [['제목', label(ctx, 'subject')]],
+          [['관리번호', label(ctx, 'docNo')], ['발견일', label(ctx, 'foundDate')]],
+          [['발견 경로', label(ctx, 'source')], ['해당 부서', label(ctx, 'dept')]],
+          [['조치 책임자', label(ctx, 'owner')]],
+          [bodyCell(ctx, '부적합 내용', 'issue', 24)],
+          [bodyCell(ctx, '임시 조치', 'containment', 18, '1.')],
+        ]),
       ]),
-      section('h-1', '1. 부적합 내용'),
-      textOf(ctx, 'issue', 'issue'),
-      section('h-2', '2. 임시 조치'),
-      listOr(ctx, 'containment', 'containment'),
-      section('h-3', '3. 원인 분석'),
-      table('whys', ['단계', '왜 그런가'], whyRows, { widths: [14, 86], align: ['center', 'left'] }),
-      para(ctx, 'root', '근본 원인: {{rootCause|근본 원인}}'),
-      section('h-4', '4. 시정 조치'),
+      section('h-3', '1. 원인 분석(5 Why)'),
+      table('whys', ['단계', '왜 그런가'], whyRows, { widths: [15, 85], align: ['center', 'left'], join: true }),
+      form('root', [formGroup('', [[['근본 원인', label(ctx, 'rootCause')]]])]),
+      section('h-4', '2. 시정 조치'),
       itemsTable(ctx, 'actions', 'actions', { numbered: true }),
-      section('h-5', '5. 효과 확인'),
-      kvRows('verify', [
-        ['확인일', label(ctx, 'verifyDate')],
-        ['결과', label(ctx, 'verify')],
-        ['확인자', label(ctx, 'verifier')],
+      section('h-5', '3. 효과 확인'),
+      form('verify', [
+        formGroup('', [
+          [['확인일', label(ctx, 'verifyDate')], ['확인자', label(ctx, 'verifier')]],
+          [['결과', label(ctx, 'verify')]],
+        ]),
       ]),
       para(
         ctx,

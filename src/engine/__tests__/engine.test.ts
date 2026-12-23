@@ -48,8 +48,8 @@ describe('totals', () => {
 });
 
 describe('카탈로그', () => {
-  it('한국 41종, 미국 15종, 일본 15종, id 중복 없음', () => {
-    expect(templatesOf('KR').length).toBe(41);
+  it('한국 46종, 미국 15종, 일본 15종, id 중복 없음', () => {
+    expect(templatesOf('KR').length).toBe(46);
     expect(templatesOf('US').length).toBe(15);
     expect(templatesOf('JP').length).toBe(15);
     expect(new Set(TEMPLATES.map((t) => t.id)).size).toBe(TEMPLATES.length);
