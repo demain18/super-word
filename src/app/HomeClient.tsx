@@ -873,16 +873,24 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   /* ── 로그인 ───────────────────────────────────── */
 
-  const handleLoginIntent = useCallback(
-    async (pendingReportId?: string) => {
+  /** 로그인하고 돌아왔을 때 이어서 쓰도록 작성 중인 내용을 남긴다 */
+  const saveDraft = useCallback(
+    (pendingReportId?: string) => {
       try {
         window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ state, engine, pendingReportId: pendingReportId ?? null }));
       } catch {
         // 저장 실패는 무시
       }
-      await authClient.signIn.social({ provider: 'google', callbackURL: '/' });
     },
     [state, engine]
+  );
+
+  const handleLoginIntent = useCallback(
+    async (pendingReportId?: string) => {
+      saveDraft(pendingReportId);
+      await authClient.signIn.social({ provider: 'google', callbackURL: '/' });
+    },
+    [saveDraft]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -1421,6 +1429,9 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
         user={user}
         onSignOut={handleSignOut}
         onSignIn={() => handleLoginIntent()}
+        onPasses={() => {
+          if (!user) saveDraft();
+        }}
         credits={credits}
         onSearch={goCatalog}
         onHome={() => goCatalog('', 'all')}

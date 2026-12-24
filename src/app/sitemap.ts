@@ -6,5 +6,5 @@ export const dynamic = 'force-dynamic';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl();
-  return [{ url: `${base}/` }, { url: `${base}/templates` }, ...seoTemplates().map((t) => ({ url: `${base}/templates/${t.id}` }))];
+  return [{ url: `${base}/` }, { url: `${base}/templates` }, { url: `${base}/point` }, ...seoTemplates().map((t) => ({ url: `${base}/templates/${t.id}` }))];
 }

@@ -21,7 +21,8 @@ import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 import type { PassRow, DownloadHistoryRow } from '@/lib/passes';
 
 interface Props {
-  user: User;
+  /** 로그인 전이면 null. 가격만 보여 준다 */
+  user: User | null;
   initialTotalCredits: number;
   initialPasses: PassRow[];
   initialHistory: DownloadHistoryRow[];
@@ -473,6 +474,7 @@ export default function PointClient({
   const [error, setError] = useState<string | null>(null);
   const [chat, setChat] = useState<{ freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null>(null);
   useEffect(() => {
+    if (!user) return;
     let alive = true;
     fetch('/api/engine/chat/quota', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -481,7 +483,13 @@ export default function PointClient({
     return () => {
       alive = false;
     };
-  }, [totalCredits]);
+  }, [totalCredits, user]);
+
+  /** 구글 로그인으로 넘어갔다가 이 페이지로 돌아온다 */
+  const handleSignIn = useCallback(async () => {
+    const { error: failed } = await authClient.signIn.social({ provider: 'google', callbackURL: '/point' });
+    if (failed) setError(t.point.signInFailed);
+  }, [t]);
 
   const handleSignOut = useCallback(async () => {
     await authClient.signOut();
@@ -499,12 +507,16 @@ export default function PointClient({
   }, []);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (user) refresh();
+  }, [refresh, user]);
 
   const handlePurchase = async (code: PackageCode) => {
     if (busy) return;
     setError(null);
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
     setBusy(code);
     const pkg = PACKAGES[code];
     try {
@@ -595,7 +607,7 @@ export default function PointClient({
 
   return (
     <>
-      <Navbar user={user} onSignOut={handleSignOut} credits={totalCredits} />
+      <Navbar user={user} onSignOut={handleSignOut} onSignIn={handleSignIn} credits={totalCredits} />
       <Page>
         <Breadcrumb items={[{ label: 'SuperWord', onClick: () => router.push('/') }, { label: t.point.title }]} />
         <Head>
@@ -603,7 +615,7 @@ export default function PointClient({
             <h1>{t.point.title}</h1>
             <p>{t.point.lead}</p>
           </div>
-          <Balances>
+          {user && <Balances>
             <Balance>
               {t.point.balance}
               <strong>{t.credits(totalCredits)}</strong>
@@ -617,7 +629,7 @@ export default function PointClient({
                 </span>
               </Balance>
             )}
-          </Balances>
+          </Balances>}
         </Head>
 
         <Plans role="list" aria-label={t.purchase.packs}>
@@ -663,7 +675,7 @@ export default function PointClient({
         </Secure>
         {error && <ErrorMsg role="alert">{error}</ErrorMsg>}
 
-        <Lower>
+        {user && <Lower>
           <section>
             <SectionTitle>{t.point.active}</SectionTitle>
             {activePasses.length === 0 ? (
@@ -755,7 +767,7 @@ export default function PointClient({
               </Table>
             )}
           </section>
-        </Lower>
+        </Lower>}
 
         <Notice>
           <ul>

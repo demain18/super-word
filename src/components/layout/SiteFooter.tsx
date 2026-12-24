@@ -64,6 +64,7 @@ export default function SiteFooter({ lang }: { lang: Lang }) {
     <footer style={wrap}>
       <div style={inner}>
         <div style={linkRow}>
+          <Link href="/point" style={linkStyle}>{t.passes}</Link>
           <Link href="/terms" style={linkStyle}>{t.terms}</Link>
           <Link href="/legal-notice" style={linkStyle}>{t.legalNotice}</Link>
           <Link href="/privacy" style={linkStyle}>{t.privacy}</Link>

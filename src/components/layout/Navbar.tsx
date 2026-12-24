@@ -20,6 +20,8 @@ interface NavbarProps {
   user: User | null;
   onSignOut: () => void;
   onSignIn?: () => void;
+  /** 이용권 페이지로 넘어가기 직전. 작성 중인 내용을 남길 때 쓴다 */
+  onPasses?: () => void;
   credits?: number | null;
   /** 검색과 분야 이동. 없으면 홈(/?q=&cat=)으로 이동한다 */
   onSearch?: (query: string, category: CategoryId | 'all') => void;
@@ -720,6 +722,7 @@ export default function Navbar({
   user,
   onSignOut,
   onSignIn,
+  onPasses,
   onHome,
   credits,
   onSearch,
@@ -807,7 +810,10 @@ export default function Navbar({
         {!user && <PolicyMenu />}
         <NavItem
           type="button"
-          onClick={user ? () => router.push('/point') : onSignIn}
+          onClick={() => {
+            onPasses?.();
+            router.push('/point');
+          }}
           title={user ? t.nav.passesUser : t.nav.passesGuest}
         >
           <Line1>{t.nav.passes}</Line1>
