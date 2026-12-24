@@ -32,7 +32,7 @@ const TRANSFERS: Transfer[] = [
     },
     items: {
       ko: '회원 정보, 입력한 내용과 문서, 이용권과 다운로드 이력, 접속 기록',
-      en: 'Member information, content you enter and documents, credit and download history, access logs',
+      en: 'Member information, content you enter and documents, pass and download history, access logs',
       ja: '会員情報、入力内容と文書、利用券とダウンロードの履歴、アクセス記録',
     },
     purpose: { ko: '서비스 운영과 데이터 보관', en: 'Operating the Service and storing data', ja: '本サービスの運営とデータの保管' },
@@ -311,7 +311,7 @@ export const PRIVACY: Record<Lang, PolicyDoc> = {
             </li>
             <li>
               <strong>When you use the Service:</strong> the content you enter to create documents, the documents you generate or download and
-              their history, your credit balance and usage, and records of your consent to the Legal Notice (time of consent and version of the
+              their history, your pass balance and usage, and records of your consent to the Legal Notice (time of consent and version of the
               notice)
             </li>
             <li>
@@ -332,7 +332,7 @@ export const PRIVACY: Record<Lang, PolicyDoc> = {
         <Sec h="2. How We Use Information">
           <Ul>
             <li>To identify members, sign them in and verify their identity</li>
-            <li>To provide the Service, including creating and downloading documents, and to manage credits</li>
+            <li>To provide the Service, including creating and downloading documents, and to manage passes</li>
             <li>To organize your entries and to draft and revise documents using AI</li>
             <li>To process payments, refunds and billing</li>
             <li>To respond to inquiries and resolve disputes</li>

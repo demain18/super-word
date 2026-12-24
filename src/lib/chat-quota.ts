@@ -60,8 +60,8 @@ export function quotaMessage(reason: 'burst' | 'free' | 'bonus', lang?: string):
   const L = lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'ko';
   return {
     burst: { ko: '너무 빠르게 보내고 있어요. 1분 뒤에 다시 보내 주세요', en: 'You are sending messages too quickly. Please try again in a minute', ja: '送信が速すぎます。1分ほどおいてお試しください' },
-    free: { ko: `오늘 무료 대화 ${FREE_PER_DAY}회를 다 썼어요. 로그인하고 이용권을 사면 장당 ${BONUS_PER_CREDIT}회가 더 열려요`, en: `You have used today's ${FREE_PER_DAY} free messages. Buying credits unlocks ${BONUS_PER_CREDIT} more per credit`, ja: `本日の無料${FREE_PER_DAY}回を使い切りました。利用券を購入すると1枚につき${BONUS_PER_CREDIT}回追加されます` },
-    bonus: { ko: `대화 횟수를 다 썼어요. 이용권을 더 사면 장당 ${BONUS_PER_CREDIT}회가 열리고, 내일 무료 ${FREE_PER_DAY}회가 다시 생겨요`, en: `You are out of messages. More credits unlock ${BONUS_PER_CREDIT} each, and ${FREE_PER_DAY} free ones return tomorrow`, ja: `対話回数を使い切りました。利用券1枚ごとに${BONUS_PER_CREDIT}回追加され、明日また無料${FREE_PER_DAY}回が使えます` },
+    free: { ko: `오늘 무료 대화 ${FREE_PER_DAY}회를 다 썼어요. 로그인하고 이용권을 사면 장당 ${BONUS_PER_CREDIT}회가 더 열려요`, en: `You have used today's ${FREE_PER_DAY} free messages. Buying passes unlocks ${BONUS_PER_CREDIT} more per pass`, ja: `本日の無料${FREE_PER_DAY}回を使い切りました。利用券を購入すると1枚につき${BONUS_PER_CREDIT}回追加されます` },
+    bonus: { ko: `대화 횟수를 다 썼어요. 이용권을 더 사면 장당 ${BONUS_PER_CREDIT}회가 열리고, 내일 무료 ${FREE_PER_DAY}회가 다시 생겨요`, en: `You are out of messages. More passes unlock ${BONUS_PER_CREDIT} each, and ${FREE_PER_DAY} free ones return tomorrow`, ja: `対話回数を使い切りました。利用券1枚ごとに${BONUS_PER_CREDIT}回追加され、明日また無料${FREE_PER_DAY}回が使えます` },
   }[reason][L];
 }
 

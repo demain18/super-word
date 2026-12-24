@@ -41,11 +41,11 @@ export const TERMS: Record<Lang, PolicyDoc> = {
               </Ul>
             </li>
             <li>
-              이용권은 발급일로부터 <strong>1년</strong>간 유효하며, 유효기간 경과 시 잔여 이용권은 자동 소멸됩니다.
+              이용권은 발급일로부터 <strong>1년</strong>간 유효하며, 유효기간 경과 시 잔여 이용권은 이월되지 않고 자동 소멸됩니다.
             </li>
-            <li>문서 1건 다운로드 시 이용권 1장이 차감되며, 동일 문서의 재다운로드는 차감되지 않습니다.</li>
+            <li>문서 1건 다운로드 시 이용권 1장이 차감되며, 동일 문서의 재다운로드는 차감되지 않습니다. 이용권을 모두 사용한 뒤 새 문서를 다운로드하려면 이용권을 추가로 구매해야 합니다.</li>
             <li>
-              이용권은 서비스에서 문서를 다운로드하는 데에만 사용할 수 있습니다. 다른 사람에게 양도하거나 현금으로 바꿀 수 없으며, 환불은
+              이용권은 서비스에서 문서를 다운로드하는 횟수를 정한 것이며, 유효기간 동안 1장마다 AI 대화 30회가 추가로 제공됩니다. 금액을 충전하는 상품이 아니므로 다른 사람에게 양도하거나 현금으로 바꿀 수 없으며, 환불은
               제4조에 따릅니다.
             </li>
             <li>
@@ -104,26 +104,25 @@ export const TERMS: Record<Lang, PolicyDoc> = {
             Word format based on the information they enter.
           </p>
         </Sec>
-        <Sec h="3. Credits and Payment">
+        <Sec h="3. Download Passes and Payment">
           <Ol>
             <li>
-              Download credits (“Credits”) are sold at the prices below. Prices in Korean won and Japanese yen include tax. For purchases
+              Download passes (“Passes”) are sold at the prices below. Prices in Korean won and Japanese yen include tax. For purchases
               made in the United States, sales tax may be added at checkout depending on your location.
               <Ul>
                 {PACKAGE_LIST.map((p) => (
                   <li key={p.code}>
-                    {p.credits} {p.credits === 1 ? 'Credit' : 'Credits'}: US${usd(p.code)} (KRW {krw(p.code)}, JPY {jpy(p.code)})
+                    {p.credits} {p.credits === 1 ? 'Pass' : 'Passes'}: US${usd(p.code)} (KRW {krw(p.code)}, JPY {jpy(p.code)})
                   </li>
                 ))}
               </Ul>
             </li>
             <li>
-              Credits are valid for <strong>1 year</strong> from the date of issue. Any Credits remaining after that period expire
-              automatically.
+              Passes are valid for <strong>1 year</strong> from the date of issue. Any Passes remaining after that period do not roll over and expire automatically.
             </li>
-            <li>Downloading one document uses 1 Credit. Downloading the same document again does not use another Credit.</li>
+            <li>Downloading one document uses 1 Pass. Downloading the same document again does not use another Pass. Once all your Passes are used, you need to buy more to download a new document.</li>
             <li>
-              Credits can be used only to download documents from the Service. They cannot be transferred to another person or exchanged
+              Each Pass gives you one document download from the Service and, while it is valid, 30 additional AI chat messages. Passes are not a stored balance of money and cannot be transferred to another person or exchanged
               for cash. Refunds are governed by Section 4.
             </li>
             <li>
@@ -135,7 +134,7 @@ export const TERMS: Record<Lang, PolicyDoc> = {
         </Sec>
         <Sec h="4. Refunds">
           <p>
-            Refunds are governed by our <A href="/refund">Refund Policy</A>. You may request a refund of unused Credits within 30 days of
+            Refunds are governed by our <A href="/refund">Refund Policy</A>. You may request a refund of unused Passes within 30 days of
             the date of issue.
           </p>
         </Sec>
@@ -197,11 +196,11 @@ export const TERMS: Record<Lang, PolicyDoc> = {
               </Ul>
             </li>
             <li>
-              利用券の有効期間は発行日から<strong>1年間</strong>とし、有効期間を過ぎた未使用の利用券は自動的に失効します。
+              利用券の有効期間は発行日から<strong>1年間</strong>とし、有効期間を過ぎた未使用の利用券は繰り越されず、自動的に失効します。
             </li>
-            <li>文書1件のダウンロードにつき利用券1枚を使用します。同じ文書の再ダウンロードには利用券を使用しません。</li>
+            <li>文書1件のダウンロードにつき利用券1枚を使用します。同じ文書の再ダウンロードには利用券を使用しません。利用券をすべて使用した後に新しい文書をダウンロードするには、利用券の追加購入が必要です。</li>
             <li>
-              利用券は、本サービスで文書をダウンロードする目的にのみ使用できます。他人への譲渡および現金との交換はできません。返金は第4条に従います。
+              利用券は、本サービスで文書をダウンロードできる回数を定めたものであり、有効期間中は1枚につきAI対話30回が追加で提供されます。金額をチャージする商品ではないため、他人への譲渡および現金との交換はできません。返金は第4条に従います。
             </li>
             <li>
               決済は、販売代行会社(Merchant of Record)であるPaddleが処理し、利用できる決済手段は決済画面に表示されます。定期課金はありません。

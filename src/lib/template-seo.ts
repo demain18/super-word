@@ -24,7 +24,7 @@ const TEXT = {
     title: (h: string) => `${h} for Word (docx) | SuperWord`,
     desc: (h: string, s: string) => `${h}. ${s}.`,
     tails: [' Fill in the fields, check the live preview and download a Word file.', ' Fill in and download as Word.'],
-    all: 'All templates', start: 'Use this template', price: 'Writing and preview are free. Downloading the Word file uses one credit.',
+    all: 'All templates', start: 'Use this template', price: 'Writing and preview are free. Downloading the Word file uses one download pass.',
     about: 'About this template', outline: 'What is inside', fields: 'What you will fill in', required: 'Required', preview: (n: string) => `${n} example`,
     related: 'Related templates', legal: 'This document has legal effect. Have a professional review it before signing.', listTitle: 'All document templates | SuperWord',
     listDesc: 'Every document template you can fill in and download as a Word file with SuperWord.', listH1: 'All document templates',

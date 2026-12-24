@@ -105,22 +105,22 @@ export const REFUND: Record<Lang, PolicyDoc> = {
         <Sec h="1. What Can Be Refunded">
           <Ul>
             <li>
-              Download credits (“Credits”) that you purchased and <strong>have not used</strong>.
+              Download passes (“Passes”) that you purchased and <strong>have not used</strong>.
             </li>
-            <li>Credits that have already been used are not refundable.</li>
+            <li>Passes that have already been used are not refundable.</li>
           </Ul>
         </Sec>
         <Sec h="2. Refund Period">
           <p>
-            You may request a refund <strong>within 30 days</strong> of the date the Credits were issued (the date payment was completed).
-            Credits older than 30 days, and Credits that have expired after their 1-year validity period, are not refundable.
+            You may request a refund <strong>within 30 days</strong> of the date the Passes were issued (the date payment was completed).
+            Passes older than 30 days, and Passes that have expired after their 1-year validity period, are not refundable.
           </p>
         </Sec>
         <Sec h="3. Refund Amount">
           <Ul>
-            <li>Refund amount = amount paid × (unused Credits ÷ total Credits purchased)</li>
+            <li>Refund amount = amount paid × (unused Passes ÷ total Passes purchased)</li>
             <li>
-              Example: if you buy {TOTAL} Credits for {EX.en.paid} and request a refund after using {TOTAL - LEFT},
+              Example: if you buy {TOTAL} Passes for {EX.en.paid} and request a refund after using {TOTAL - LEFT},
               <br />
               {EX.en.paid} × ({LEFT} ÷ {TOTAL}) = <strong>{EX.en.back}</strong> is refunded.
             </li>
@@ -132,7 +132,7 @@ export const REFUND: Record<Lang, PolicyDoc> = {
               Email {mail} with the following information:
               <Ul>
                 <li>the Google account email you signed up with;</li>
-                <li>the payment date of the Credits you want refunded; and</li>
+                <li>the payment date of the Passes you want refunded; and</li>
                 <li>the reason for the refund (optional).</li>
               </Ul>
             </li>
@@ -152,10 +152,10 @@ export const REFUND: Record<Lang, PolicyDoc> = {
         </Sec>
         <Sec h="5. Exclusions">
           <Ul>
-            <li>Credits that have all been used</li>
-            <li>Credits issued more than 30 days ago</li>
-            <li>Credits that have expired after their 1-year validity period</li>
-            <li>Credits obtained by fraudulent means</li>
+            <li>Passes that have all been used</li>
+            <li>Passes issued more than 30 days ago</li>
+            <li>Passes that have expired after their 1-year validity period</li>
+            <li>Passes obtained by fraudulent means</li>
           </Ul>
         </Sec>
         <Sec h="6. Your Legal Rights">

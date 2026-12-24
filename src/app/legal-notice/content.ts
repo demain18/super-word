@@ -241,7 +241,7 @@ export const LEGAL_NOTICE: Record<Lang, LegalNotice> = {
         c: [
           { t: 'By checking the consent box on the download screen, you are deemed to have read and agreed to this notice in its entirety.', strong: true },
           { t: 'If any provision of this notice is held invalid, the remaining provisions remain in effect.' },
-          { t: 'Matters not addressed in this notice are governed by the Terms of Service. Refunds of credits are governed by the Refund Policy.' },
+          { t: 'Matters not addressed in this notice are governed by the Terms of Service. Refunds of download passes are governed by the Refund Policy.' },
         ],
       },
       { h: 'Contact', c: [{ t: `Errors in a Document or changes in law not reflected in it may be reported to ${mail}. The Company does not provide legal consultation on individual matters.` }] },
