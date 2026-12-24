@@ -15,6 +15,8 @@ export const COMPANY_INFO = {
   nameEn: 'PummaCreative',
   /** 대표자명 */
   ceo: '김명준',
+  /** 영어, 일본어 화면의 대표자명(영문 사업자등록증명 표기) */
+  ceoEn: 'Myoung Joon Kim',
   /** 사업자등록번호 */
   bizRegNo: '475-25-01977',
   /** 사업장 주소지 */
@@ -26,6 +28,12 @@ export const COMPANY_INFO = {
   /** 고객센터 이메일 */
   email: 'pummacreative@gmail.com',
 } as const;
+
+/** 화면 언어에 맞는 상호, 대표자, 주소. 한국어가 아니면 로마자로 쓴다 */
+export const companyFor = (lang: string) =>
+  lang === 'ko'
+    ? { name: COMPANY_INFO.name, ceo: COMPANY_INFO.ceo, address: COMPANY_INFO.address }
+    : { name: COMPANY_INFO.nameEn, ceo: COMPANY_INFO.ceoEn, address: COMPANY_INFO.addressEn };
 
 /** 아직 실제 값으로 바꾸지 않은 자리 표시(000-0000-0000)는 화면에 내지 않는다 */
 export const isFilled = (v: string) => !v.startsWith('000-0000');

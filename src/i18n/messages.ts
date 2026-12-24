@@ -18,7 +18,7 @@ const ko = {
     title: '슈퍼워드 | SuperWord - AI 문서 양식 자동 생성',
     description: '직장인을 위한 AI 문서 양식 자동 생성 서비스. 근로계약서, 재직증명서, 급여명세서부터 견적서, 거래명세서, 내용증명까지 몇 번의 클릭으로 완성하세요.',
   },
-  common: { close: '닫기', ok: '확인', send: '보내기' },
+  common: { back: '뒤로', close: '닫기', ok: '확인', send: '보내기' },
   cookie: { title: '쿠키 선택', body: '방문 통계를 보려고 쿠키를 씁니다. 거부해도 모든 기능을 쓸 수 있어요.', more: '자세히', allow: '허용', deny: '거부', settings: '쿠키 설정' },
   /** 금액(원화) */
   won: (n: number) => `${num('ko')(n)}원`,
@@ -417,7 +417,7 @@ const ko = {
     notice: [
       '이용권은 구매일부터 1년 동안 쓸 수 있고, 기간이 지나면 사라집니다.',
       '쓰지 않은 이용권은 구매일부터 30일 안에 이메일({email})로 환불을 신청할 수 있어요.',
-      '결제는 Paddle이 판매 대행사로 처리하며, 표시 가격에 부가세가 포함돼 있습니다.',
+      '결제는 Paddle이 판매 대행사로 처리하며, 표시 가격에 부가세가 포함돼 있습니다. 미국에서 결제하면 지역에 따라 판매세가 더해질 수 있어요.',
     ],
   },
 };
@@ -429,7 +429,7 @@ const en: Messages = {
     title: 'SuperWord | Business document templates with AI',
     description: 'Fill in ready-made business templates, from invoices and bills of sale to resignation letters and powers of attorney, and download them as Word files.',
   },
-  common: { close: 'Close', ok: 'OK', send: 'Send' },
+  common: { back: 'Back', close: 'Close', ok: 'OK', send: 'Send' },
   cookie: { title: 'Cookie choice', body: 'We use cookies to measure visits. Everything works if you decline.', more: 'Learn more', allow: 'Allow', deny: 'Decline', settings: 'Cookie settings' },
   won: (n) => `₩${num('en')(n)}`,
   price: (n) => `$${n.toFixed(2)}`,
@@ -825,7 +825,7 @@ const en: Messages = {
     notice: [
       'Credits can be used for 1 year from purchase and expire after that.',
       'Unused credits can be refunded within 30 days of purchase by emailing {email}.',
-      'Payments are processed by Paddle as the merchant of record, and displayed prices include tax.',
+      'Payments are processed by Paddle as the merchant of record. Sales tax may be added at checkout depending on your location.',
     ],
   },
 };
@@ -835,7 +835,7 @@ const ja: Messages = {
     title: 'SuperWord | AIで作るビジネス文書テンプレート',
     description: '請求書、見積書、領収書、委任状、給与明細書まで。用意された書式に入力して、Wordファイルでダウンロードできます。',
   },
-  common: { close: '閉じる', ok: 'OK', send: '送信' },
+  common: { back: '戻る', close: '閉じる', ok: 'OK', send: '送信' },
   cookie: { title: 'Cookieの選択', body: 'アクセス状況の計測にCookieを使います。拒否してもすべての機能を使えます。', more: '詳しく', allow: '許可', deny: '拒否', settings: 'Cookie設定' },
   won: (n) => `₩${num('ja')(n)}`,
   price: (n) => `¥${num('ja')(n)}`,
@@ -1231,7 +1231,7 @@ const ja: Messages = {
     notice: [
       '利用券は購入日から1年間使え、期限を過ぎると失効します。',
       '未使用の利用券は購入日から30日以内にメール({email})で返金を申請できます。',
-      '決済はPaddleが販売代理店として処理し、表示価格には税が含まれています。',
+      '決済はPaddleが販売代理店として処理し、表示価格には税が含まれています。米国で決済する場合は、地域により売上税が加算されることがあります。',
     ],
   },
 };

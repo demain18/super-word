@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { brandLogo } from '@/lib/brand-logo';
 import { theme } from '@/styles/theme';
-import { COMPANY_INFO, isFilled } from '@/lib/company-info';
+import { COMPANY_INFO, companyFor, isFilled } from '@/lib/company-info';
 import type { AppUser as User } from '@/lib/auth-types';
 import Icon from '@/components/ui/Icon';
 import GoogleIcon from '@/components/common/GoogleIcon';
@@ -515,7 +515,7 @@ function AccountMenu({ user, credits, onSignOut }: { user: User; credits?: numbe
 }
 
 function PolicyMenu() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -569,13 +569,13 @@ function PolicyMenu() {
           <PopoverDivider />
           <BizBlock>
             <dt>{t.nav.biz.name}</dt>
-            <dd>{COMPANY_INFO.name}</dd>
+            <dd>{companyFor(lang).name}</dd>
             <dt>{t.nav.biz.ceo}</dt>
-            <dd>{COMPANY_INFO.ceo}</dd>
+            <dd>{companyFor(lang).ceo}</dd>
             <dt>{t.nav.biz.bizNo}</dt>
             <dd>{COMPANY_INFO.bizRegNo}</dd>
             <dt>{t.nav.biz.address}</dt>
-            <dd>{COMPANY_INFO.address}</dd>
+            <dd>{companyFor(lang).address}</dd>
             {isFilled(COMPANY_INFO.phone) && (
               <>
                 <dt>{t.nav.biz.phone}</dt>

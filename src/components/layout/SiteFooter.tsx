@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { COMPANY_INFO, isFilled } from '@/lib/company-info';
+import { COMPANY_INFO, companyFor, isFilled } from '@/lib/company-info';
 import { MESSAGES, type Lang } from '@/i18n/messages';
 import CookieSettingsLink from '@/components/CookieSettingsLink';
 
@@ -59,7 +59,7 @@ const item = (label: string, value: string) =>
 
 export default function SiteFooter({ lang }: { lang: Lang }) {
   const t = MESSAGES[lang].nav;
-  const name = lang === 'ko' ? COMPANY_INFO.name : COMPANY_INFO.nameEn;
+  const { name, ceo, address } = companyFor(lang);
   return (
     <footer style={wrap}>
       <div style={inner}>
@@ -74,10 +74,10 @@ export default function SiteFooter({ lang }: { lang: Lang }) {
 
         <div style={{ fontWeight: 700, color: '#FFFFFF', marginBottom: 4 }}>{lang === 'ko' ? `${name}(${COMPANY_INFO.nameEn})` : name}</div>
         <div style={bizGrid}>
-          {item(t.biz.ceo, COMPANY_INFO.ceo)}
+          {item(t.biz.ceo, ceo)}
           {item(t.biz.bizNo, COMPANY_INFO.bizRegNo)}
         </div>
-        <div style={bizGrid}>{item(t.biz.address, lang === 'ko' ? COMPANY_INFO.address : COMPANY_INFO.addressEn)}</div>
+        <div style={bizGrid}>{item(t.biz.address, address)}</div>
         <div style={bizGrid}>
           {item(t.biz.phone, COMPANY_INFO.phone)}
           {item(t.biz.email, COMPANY_INFO.email)}

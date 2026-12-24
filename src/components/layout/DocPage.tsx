@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Lang } from '@/i18n/messages';
+import DocLang from './DocLang';
 import SiteFooter from './SiteFooter';
 
 interface DocPageProps {
@@ -28,7 +29,10 @@ export default function DocPage({ lang, title, date, top, children }: DocPagePro
           wordBreak: lang === 'ko' ? 'keep-all' : 'normal',
         }}
       >
-        <div style={{ fontSize: 13 }}>{top}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, fontSize: 13 }}>
+          <div>{top}</div>
+          <DocLang lang={lang} />
+        </div>
         <header style={{ margin: '40px 0 32px', textAlign: 'center' }}>
           <h1 style={{ fontSize: 28, lineHeight: 1.35, fontWeight: 700 }}>{title}</h1>
           <p style={{ marginTop: 10, fontSize: 13, color: '#565959' }}>{date}</p>
