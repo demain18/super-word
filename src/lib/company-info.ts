@@ -18,9 +18,9 @@ export const COMPANY_INFO = {
   /** 사업자등록번호 */
   bizRegNo: '475-25-01977',
   /** 사업장 주소지 */
-  address: '서울특별시 강서구 강서로18마길 24-9, 301호(화곡동, 호성탑스빌)',
+  address: '서울특별시 강서구 곰달래로 112, 603호(화곡동)',
   /** 영어, 일본어 화면의 주소 */
-  addressEn: '301, 24-9 Gangseo-ro 18ma-gil, Gangseo-gu, Seoul, Republic of Korea',
+  addressEn: '603, 112 Gomdallae-ro, Gangseo-gu, Seoul, Republic of Korea',
   /** 고객센터 전화 — TODO: 유선 전화번호로 교체(휴대폰 불가) */
   phone: '000-0000-0000',
   /** 고객센터 이메일 */
