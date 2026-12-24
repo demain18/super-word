@@ -109,6 +109,13 @@ const gapPara = (mm: number) => asGap(new Paragraph({ spacing: { before: 0, afte
 const exact = (s: DocStyle, size: number, ratio = lineOf(s)) => ({ line: Math.round(size * ratio * 20), lineRule: LineRuleType.EXACT });
 const formOuter = (s: RS) => s.sk.outer.color;
 
+/**
+ * 칸 위아래 여백. 칸 여백(tcMar)이 아니라 문단 간격으로 준다.
+ * 칸 여백을 쓰면 워드가 인쇄할 때 세로선을 여백 높이에서 끊어 그려서, PDF로 뽑으면 칸마다 선 굵기와 진하기가 달라 보인다.
+ * contextualSpacing은 쓰지 않는다. 워드가 위아래 칸 사이에도 적용해서 여백이 사라진다
+ */
+const padded = (pad: number) => ({ before: pad, after: pad });
+
 interface Edge { top?: boolean; bottom?: boolean; left?: boolean; right?: boolean }
 
 /** 바깥쪽이면 진한 선, 안쪽이면 옅은 선 */
@@ -130,8 +137,8 @@ function labelRuns(label: string, s: RS, tone: Tone = s.sk.label, room = 0): Tex
   return label.split('\n').map((t, i) => new TextRun({ ...o, text: t, break: i ? 1 : undefined }));
 }
 
-/** 글자 위에 겹쳐 찍는 직인 */
-function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number, at: [number, number] = [-mm / 2 - 1.5, -mm / 2 + 3]): ImageRun {
+/** 글자 위에 겹쳐 찍는 직인. 세로 위치는 문단 위 간격까지 넣어 재므로 칸 안에서는 그 간격(pad, mm)만큼 내린다 */
+function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number, at: [number, number] = [-mm / 2 - 1.5, -mm / 2 + 3], pad = 0): ImageRun {
   const px = (mm / 25.4) * 96;
   const k = Math.min(px / seal.w, px / seal.h);
   const emu = (v: number) => Math.round(v * 36000);
@@ -141,7 +148,7 @@ function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number, at:
     transformation: { width: Math.round(seal.w * k), height: Math.round(seal.h * k) },
     floating: {
       horizontalPosition: { relative: HorizontalPositionRelativeFrom.CHARACTER, offset: emu(at[0]) },
-      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: emu(at[1]) },
+      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: emu(at[1] + pad) },
       allowOverlap: true,
       layoutInCell: true,
       behindDocument: true,
@@ -152,7 +159,7 @@ function stampRun(seal: NonNullable<ReturnType<typeof imageOf>>, mm: number, at:
 interface FCell {
   size?: number;
   children: (TextRun | ImageRun)[];
-  /** 여러 문단. 있으면 children 대신 쓴다 */
+  /** 여러 문단. 있으면 children 대신 쓴다. 첫 문단 위와 끝 문단 아래에 칸 여백을 넣어서 준다 */
   paras?: Paragraph[];
   w: number;
   span?: number;
@@ -176,12 +183,12 @@ interface FCell {
 
 function formCell(c: FCell, s: RS): TableCell {
   const fill = c.head ? (c.tone ?? s.sk.label).fill : null;
-  const pad = mmT(padY(s.k));
+  const pad = padded(mmT(padY(s.k)));
   const left = c.head && c.align !== 'left' ? 60 : 120;
   const right = c.head && c.align !== 'right' ? 60 : 120;
   return new TableCell({
     children: c.paras ?? [
-      new Paragraph({ keepNext: c.keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, c.size ?? s.bodyPt) }, children: c.children }),
+      new Paragraph({ keepNext: c.keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { ...pad, ...exact(s, c.size ?? s.bodyPt) }, children: c.children }),
     ],
     borders: formBorders(s, c.edge, c.closed, c.rule),
     columnSpan: c.span,
@@ -191,19 +198,18 @@ function formCell(c: FCell, s: RS): TableCell {
     verticalAlign: c.top ? VerticalAlign.TOP : VerticalAlign.CENTER,
     shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
     width: { size: twipOf(c.w), type: WidthType.DXA },
-    margins: { top: c.top && c.paras ? pad + mmT(0.8) : pad, bottom: pad, left, right },
+    margins: { top: 0, bottom: 0, left, right },
   });
 }
 
-// 워드는 최소 높이에 칸 위아래 여백을 더하므로 그만큼 뺀다
 const formRow = (cells: TableCell[], s: RS, mm = rowMm(s, s.k), header = false, split = false) =>
-  new TableRow({ cantSplit: !split, tableHeader: header || undefined, height: { value: mmT(mm - padY(s.k) * 2), rule: HeightRule.ATLEAST }, children: cells });
+  new TableRow({ cantSplit: !split, tableHeader: header || undefined, height: { value: mmT(mm), rule: HeightRule.ATLEAST }, children: cells });
 
 const formTable = (pcts: number[], rows: TableRow[]) =>
   new Table({ width: { size: CONTENT_TWIP, type: WidthType.DXA }, columnWidths: pcts.map(twipOf), layout: TableLayoutType.FIXED, rows });
 
 /** 번호나 줄표를 내어쓴 문단 */
-const markPara = (mark: string, list: (TextRun | ImageRun)[], s: RS, spacing: { after: number; line: number; lineRule: (typeof LineRuleType)[keyof typeof LineRuleType] }, opts: { left?: number; mm?: number; keepNext?: boolean } = {}) => {
+const markPara = (mark: string, list: (TextRun | ImageRun)[], s: RS, spacing: { before?: number; after: number; line: number; lineRule: (typeof LineRuleType)[keyof typeof LineRuleType] }, opts: { left?: number; mm?: number; keepNext?: boolean } = {}) => {
   const hang = mmT(opts.mm ?? markMm(mark));
   return new Paragraph({
     keepNext: opts.keepNext,
@@ -214,12 +220,12 @@ const markPara = (mark: string, list: (TextRun | ImageRun)[], s: RS, spacing: { 
   });
 };
 
-function valueRuns(c: FormCell, s: RS, L: LocalePack, brand?: DocBrand): (TextRun | ImageRun)[] {
+function valueRuns(c: FormCell, s: RS, L: LocalePack, brand?: DocBrand, pad = 0): (TextRun | ImageRun)[] {
   const out: (TextRun | ImageRun)[] = runs(c.value, s);
   if (c.seal) {
     out.push(...runs([{ text: ` ${L.seal ?? ''}`, placeholder: true }], s));
     const seal = c.seal === true ? imageOf(brand?.seal) : null;
-    if (seal) out.push(stampRun(seal, 17));
+    if (seal) out.push(stampRun(seal, 17, undefined, pad));
   }
   return out;
 }
@@ -242,10 +248,10 @@ function groupCells(g: FormGroup, ws: number[], s: RS, L: LocalePack, brand: Doc
     r.forEach((c, j) => {
       const first = !g.label && j === 0;
       const paras = c.paras?.map((p, n) => {
-        const spacing = { after: n === c.paras!.length - 1 ? 0 : mmT(CELL_GAP), ...exact(s, s.bodyPt) };
-        return p.mark ? markPara(p.mark, runs(p.runs, s), s, spacing, { keepNext: keep }) : new Paragraph({ keepNext: keep, widowControl: true, spacing: { before: 0, ...spacing }, children: runs(p.runs, s) });
+        const spacing = { before: n ? 0 : mmT(padY(s.k) + (c.tall ? 0.8 : 0)), after: mmT(n === c.paras!.length - 1 ? padY(s.k) : CELL_GAP), ...exact(s, s.bodyPt) };
+        return p.mark ? markPara(p.mark, runs(p.runs, s), s, spacing, { keepNext: keep }) : new Paragraph({ keepNext: keep, widowControl: true, spacing, children: runs(p.runs, s) });
       });
-      const body = { children: paras ? [] : valueRuns(c, s, L, brand), paras: paras?.length ? paras : undefined, keep, top: !!c.tall };
+      const body = { children: paras ? [] : valueRuns(c, s, L, brand, padY(s.k)), paras: paras?.length ? paras : undefined, keep, top: !!c.tall };
       if (c.bar) {
         out.push(formCell({ children: runs(c.value, s, { bold: s.sk.head.bold, color: s.sk.head.color }), tone: s.sk.head, w: all, span: allSpan, head: true, align: 'center', keep: true, edge: { top, bottom, left: first, right: true } }, s));
         return;
@@ -294,15 +300,16 @@ function gridCell(c: GridCell, w: number, s: RS, keep: boolean, mm: number, fram
   // 줄이 높아져 문단이 위로 올라간 만큼 도장을 내린다
   const drop = blank ? lineMm(s.bodyPt) - lineMm(2) + pad : 0;
   const list = c.kind === 'head' && frame ? (c.runs ?? []).map((r) => ({ ...r, bold: s.sk.head.bold })) : (c.runs ?? []);
+  const room = padded(bare ? 0 : mmT(pad));
   return new TableCell({
-    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { before: 0, after: 0, ...exact(s, bare ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5 + drop])] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18)] : [])] })],
+    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { ...room, ...exact(s, bare ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5 + drop], bare ? 0 : pad)] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18, undefined, pad)] : [])] })],
     borders: frame ? formBorders(s, frame) : { top: on('t'), right: on('r'), bottom: on('b'), left: on('l') },
     columnSpan: c.span,
     verticalMerge: more ? VerticalMergeType.CONTINUE : (c.rows ?? 1) > 1 ? VerticalMergeType.RESTART : undefined,
     verticalAlign: rules ? VerticalAlign.BOTTOM : VerticalAlign.CENTER,
     shading: fill ? { type: ShadingType.SOLID, color: fill, fill } : undefined,
     width: { size: twipOf(w), type: WidthType.DXA },
-    margins: { top: bare ? 0 : mmT(pad), bottom: bare ? 0 : mmT(pad), left: c.small || bare || rules ? 0 : 60, right: c.small || bare || rules ? 0 : 60 },
+    margins: { top: 0, bottom: 0, left: c.small || bare || rules ? 0 : 60, right: c.small || bare || rules ? 0 : 60 },
   });
 }
 
@@ -330,7 +337,7 @@ function gridTable(b: { cols: number[]; rows: GridRow[]; frame?: boolean; dense?
       at += span;
     }
     const texty = r.cells.some((c) => c.runs?.length);
-    return new TableRow({ cantSplit: true, height: { value: mmT(r.mm ?? rowMm(s, s.k)) - (texty ? mmT(b.dense ? 0.3 : 1.2) : 0), rule: texty || !r.mm ? HeightRule.ATLEAST : HeightRule.EXACT }, children: cells });
+    return new TableRow({ cantSplit: true, height: { value: mmT(r.mm ?? rowMm(s, s.k)), rule: texty || !r.mm ? HeightRule.ATLEAST : HeightRule.EXACT }, children: cells });
   });
   return formTable(ws, rows);
 }

@@ -148,6 +148,21 @@ describe('빈 서명 칸', () => {
       }
     }
   });
+  // 칸에 위아래 여백을 주면 워드가 인쇄할 때 세로선을 끊어 그려 PDF에서 칸마다 굵기가 달라 보인다
+  it('표 칸의 위아래 여백은 문단 간격으로만 준다', async () => {
+    const { renderDocxBuffer } = await import('../render-docx');
+    const { default: JSZip } = await import('jszip');
+    for (const id of ['quotation', 'us-invoice', 'jp-quotation', 'weekly-monthly', 'employment-contract']) {
+      const zip = await JSZip.loadAsync(await renderDocxBuffer(buildDoc(getTemplate(id)!, SAMPLE_VALUES[id])));
+      const xml = await zip.file('word/document.xml')!.async('string');
+      const mars = xml.match(/<w:tcMar>[\s\S]*?<\/w:tcMar>/g) ?? [];
+      expect(mars.length, id).toBeGreaterThan(0);
+      for (const m of mars) for (const [, w] of m.matchAll(/<w:(?:top|bottom) [^>]*w:w="(\d+)"/g)) expect(w, id).toBe('0');
+      // 워드가 위아래 칸 사이에도 적용해 여백을 없앤다
+      expect(xml, id).not.toContain('<w:contextualSpacing');
+      expect(xml, id).toMatch(/<w:spacing [^>]*w:before="[1-9]/);
+    }
+  });
 });
 
 describe('회사 정보 초기화', () => {
