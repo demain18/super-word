@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { EventName, type TransactionCompletedEvent } from '@paddle/paddle-node-sdk';
 import { getPaddle } from '@/lib/paddle-server';
 import { grantFromTransaction } from '@/lib/paddle-grant';
+import { isPaddleSource } from '@/lib/paddle-ips';
 
 // Paddle 알림 목적지(Notification destination) URL: <BETTER_AUTH_URL>/api/webhooks/paddle
 // 구독 이벤트: transaction.completed
@@ -12,6 +13,10 @@ export async function POST(request: NextRequest) {
 
   if (!signature || !rawBody) {
     return Response.json({ error: 'Missing signature or body' }, { status: 400 });
+  }
+  if (!(await isPaddleSource(request.headers))) {
+    console.error('Paddle webhook from unknown address', request.headers.get('x-real-ip'));
+    return Response.json({ error: 'Forbidden' }, { status: 403 });
   }
 
   try {

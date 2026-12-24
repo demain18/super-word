@@ -8,6 +8,8 @@ let paddlePromise: Promise<Paddle | undefined> | null = null;
 // 현재 열린 체크아웃의 완료/닫힘 콜백 — initializePaddle의 eventCallback은 한 번만 등록되므로 여기로 위임한다.
 let pending: { resolve: (completed: boolean) => void; reject?: (e: Error) => void; completed: boolean; transactionId?: string } | null = null;
 
+const LOCALE = { KR: 'ko', US: 'en', JP: 'ja' } as const;
+
 function getPaddle(): Promise<Paddle | undefined> {
   if (paddlePromise) return paddlePromise;
   const token = process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN;
@@ -15,7 +17,7 @@ function getPaddle(): Promise<Paddle | undefined> {
   paddlePromise = initializePaddle({
     token,
     environment: (process.env.NEXT_PUBLIC_PADDLE_ENV as Environments) || 'sandbox',
-    checkout: { settings: { variant: 'one-page', locale: 'ko', allowLogout: false } },
+    checkout: { settings: { variant: 'one-page', allowLogout: false } },
     eventCallback: (event) => {
       if (!pending) return;
       if (event.name === 'checkout.error') {
@@ -80,6 +82,7 @@ export async function openPassCheckout(code: PackageCode, user: AppUser, country
     pending = { resolve, reject, completed: false };
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
+      settings: { variant: 'one-page', allowLogout: false, locale: LOCALE[country ?? 'KR'] },
       customer: country ? { email: user.email, address: { countryCode: country } } : { email: user.email },
       // 웹훅에서 이용권을 발급할 대상 — 서버는 이 값과 priceId로만 발급한다.
       customData: { userId: user.id },
