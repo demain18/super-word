@@ -190,7 +190,7 @@ export const auditChecklist: TemplateDef = {
           ...(areas.size > 1
             ? [...areas.entries()].map(([k, a]): Array<string | Inline[]> => [k, `${rows.filter((r) => (trim(r.area) || '공통') === k).length}개`, `${a.ok}개`, `${a.ng}개`, `${rows.filter((r, i) => (trim(r.area) || '공통') === k && res[i] === '해당없음').length}개`, a.ok + a.ng ? `${Math.round((a.ok / (a.ok + a.ng)) * 100)}%` : ''])
             : []),
-          [[{ text: '전체', bold: true }], `${rows.length}개`, `${ok}개`, `${ng}개`, `${na}개`, Number.isFinite(rate) ? [{ text: `${rate}%`, bold: true }] : ''],
+          [[{ text: '전체', bold: true }], ...(rows.length ? [`${rows.length}개`, `${ok}개`, `${ng}개`, `${na}개`] : ['', '', '', '']), Number.isFinite(rate) ? [{ text: `${rate}%`, bold: true }] : ''],
         ],
         { widths: [20, 16, 16, 16, 16, 16], align: ['center', 'center', 'center', 'center', 'center', 'center'] }
       ),
@@ -198,9 +198,9 @@ export const auditChecklist: TemplateDef = {
       section('h-2', '2. 점검 결과'),
       { id: 'checks', type: 'table', head: ['영역', 'No', '점검 내용', '결과', '확인 근거, 비고'], widths: [12, 6, 43, 12, 27], align: ['center', 'center', 'left', 'center', 'left'], rows: body, merge: 1 },
       section('h-3', '3. 부적합 사항'),
-      failed.length
-        ? table('failed', ['No', '점검 내용', '확인 내용', '조치 기한'], failed.map((r) => [String(rows.indexOf(r) + 1), trim(r.check), trim(r.evidence), '']), { widths: [8, 42, 34, 16], align: ['center', 'left', 'left', 'center'] })
-        : para(ctx, 'failed', ng === 0 && rows.length ? '부적합 사항이 없습니다.' : '[부적합 항목이 있으면 여기에 모입니다]'),
+      failed.length || !(ng === 0 && rows.length)
+        ? table('failed', ['No', '점검 내용', '확인 내용', '조치 기한'], failed.length ? failed.map((r) => [String(rows.indexOf(r) + 1), trim(r.check), trim(r.evidence), '']) : [['', '', '', '']], { widths: [8, 42, 34, 16], align: ['center', 'left', 'left', 'center'] })
+        : para(ctx, 'failed', '부적합 사항이 없습니다.'),
       form('opinion', [formGroup('', [[bodyCell(ctx, '감사 의견', 'opinion', 24, '')]])]),
       note(ctx, 'follow', '※ 부적합 사항은 해당 부서가 조치 기한까지 시정조치 보고서를 제출하고, 감사자가 효과를 확인합니다.'),
       signature(ctx, 'date', [{ title: '감사자', lines: [['성명', 'auditor']] }]),

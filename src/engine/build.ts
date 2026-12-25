@@ -44,6 +44,36 @@ export function withDefaults(tpl: TemplateDef, values: Values): Values {
   return out;
 }
 
+/** 모두 지운 상태. 기본값이 있는 칸은 빈 글자로 남겨야 기본값이 다시 들어오지 않는다. 고르는 칸은 비울 수 없어 기본 선택으로 돌아간다 */
+export function clearedValues(tpl: TemplateDef): Values {
+  return Object.fromEntries(tpl.fields.filter((f) => f.default !== undefined && f.type !== 'select').map((f) => [f.id, '']));
+}
+
+/** 손으로 쓸 자리의 길이. 들어갈 값에 맞춘다 */
+function blankOf(f: FieldDef | undefined): number | 'date' {
+  switch (f?.type) {
+    case 'date':
+      return 'date';
+    case 'number':
+      return 2.5;
+    case 'select':
+    case 'items':
+      return 4;
+    case 'money':
+    case 'phone':
+    case 'bizno':
+      return 7;
+    case 'email':
+    case 'textarea':
+      return 10;
+  }
+  const label = f?.label ?? '';
+  if (/주소|소재지|address|住所|所在地/i.test(label)) return 13;
+  if (/장소|location|場所/i.test(label)) return 8;
+  if (/목적|내용|사유|purpose|reason|目的|内容|理由/i.test(label)) return 10;
+  return 6;
+}
+
 export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
   const byId = new Map(tpl.fields.map((f) => [f.id, f]));
   const L = localePack(tpl.locale);
@@ -52,7 +82,7 @@ export function makeCtx(tpl: TemplateDef, values: Values): BuildCtx {
     const text = s(id);
     if (text) return { text, field: id };
     const label = fallback ?? byId.get(id)?.label ?? id;
-    return { text: `[${label}]`, field: id, placeholder: true };
+    return { text: `[${label}]`, field: id, placeholder: true, blank: blankOf(byId.get(id)) };
   };
   const items = (id: string): ItemRow[] => {
     const raw = values[id];

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import styled from '@emotion/styled';
-import { keyframes } from '@emotion/react';
 import Modal from '@/components/ui/Modal';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import Icon from '@/components/ui/Icon';
+import Spinner from '@/components/ui/Spinner';
 import ZoomView from '@/components/doc/ZoomView';
 import { useI18n } from '@/i18n/I18nProvider';
 
@@ -171,25 +171,6 @@ const BarRight = styled.span`
   display: inline-flex;
   align-items: center;
   gap: 10px;
-`;
-
-const spin = keyframes`
-  to { transform: rotate(360deg); }
-`;
-
-const Spinner = styled.span`
-  flex: none;
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  opacity: 0.7;
-  animation: ${spin} 0.8s linear infinite;
-  @media (prefers-reduced-motion: reduce) {
-    animation-duration: 2.4s;
-  }
 `;
 
 const SaveWrap = styled.span<{ $tone: 'muted' | 'error' }>`
@@ -440,7 +421,7 @@ const ConsentLabel = styled.label<{ $warn: boolean; $later: boolean }>`
   @media (max-width: ${theme.breakpoints.tablet}) {
     width: auto;
     padding: 4px 6px;
-    /* 필수 칸이 남았으면 아직 받을 수 없으니, 다 채운 뒤에 보인다 */
+    /* 고칠 칸이 남았으면 아직 받을 수 없으니, 고친 뒤에 보인다 */
     ${({ $later }) => $later && 'display: none;'}
   }
 `;

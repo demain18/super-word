@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/I18nProvider';
 import Modal, { ModalBody, ModalFooter } from '@/components/ui/Modal';
 import { CURRENCY_COUNTRY, PACKAGE_LIST, PACKAGES, currencyOfLang, priceOf, unitPriceOf, type PackageCode } from '@/lib/passes-config';
 import type { AppUser as User } from '@/lib/auth-types';
+import Spinner from '@/components/ui/Spinner';
 import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 
 interface Props {
@@ -90,6 +91,8 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
   const { t, lang } = useI18n();
   const cur = currencyOfLang(lang);
   const [busy, setBusy] = useState<PackageCode | null>(null);
+  /** 결제는 끝났고 이용권이 들어오기를 기다리는 중 */
+  const [paid, setPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PackageCode>('P5');
 
@@ -100,7 +103,7 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
     setError(null);
     setBusy(code);
     try {
-      const completed = await openPassCheckout(code, user, CURRENCY_COUNTRY[cur]);
+      const completed = await openPassCheckout(code, user, CURRENCY_COUNTRY[cur], () => setPaid(true));
       if (!completed) return;
       const total = await waitForCredits(creditsBefore);
       if (total === null) {
@@ -113,6 +116,7 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
       setError(msg);
     } finally {
       setBusy(null);
+      setPaid(false);
     }
   };
 
@@ -152,8 +156,16 @@ export default function PurchaseDialog({ open, user, reportId, creditsBefore, on
           size="lg"
           onClick={() => handlePurchase(selected)}
           disabled={busy !== null}
+          aria-busy={busy !== null}
         >
-          {busy ? t.purchase.opening : t.purchase.pay(t.price(priceOf(pkg.code, cur)))}
+          {busy ? (
+            <>
+              <Spinner $size={16} aria-hidden />
+              {paid ? t.purchase.confirming : t.purchase.opening}
+            </>
+          ) : (
+            t.purchase.pay(t.price(priceOf(pkg.code, cur)))
+          )}
         </Button>
         {error && <ErrorMsg role="alert">{error}</ErrorMsg>}
       </ModalBody>

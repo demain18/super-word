@@ -35,6 +35,13 @@ const FILL_ROWS = 12;
 export const BLOCK_GAP = 4;
 export const TITLE_GAP = 8;
 export const PARA_GAP = 2.5;
+/** 목록 줄 사이와 끝(mm). 끝은 다음 목록이 바로 이어지면 줄 사이와 같다 */
+export const itemGap = (s: DocStyle) => s.itemGap ?? 1;
+export const listEnd = (s: DocStyle, nextList = false) => (s.itemGap === undefined ? 3 : nextList ? s.itemGap : PARA_GAP);
+/** 제목 띠의 안쪽 위아래 여백(mm) */
+export const BOX_PAD = 1.6;
+/** 결재란 옆 제목 띠와 결재란 사이(mm) */
+export const BOX_GAP = 4;
 /** 거래 서류 머리의 왼쪽 폭(%) */
 export const MAST_LEFT = 41;
 export const MAST_COLS = [7, 18, 28, 15, 32];
@@ -119,7 +126,9 @@ export const headRoom = (pct: number, s: DocStyle): number => Math.min((PAGE_MM.
 export function formWidths(groups: FormGroup[], s: DocStyle): number[] {
   const pct = (label: string) => {
     const em = Math.max(0, ...label.split('\n').map((l) => [...l].reduce((a, ch) => a + charEm(ch), 0)));
-    return ((em * s.bodyPt * PT + 4.2) / PAGE_MM.w) * 100;
+    // 한글 이름은 글꼴과 굵기에 따라 어림보다 조금 넓다. '사업자등록번호'가 한 글자만 꺾이지 않게 여유를 둔다
+    const slack = s.justify ? 1.8 : 0;
+    return ((em * s.bodyPt * PT + 4.2 + slack) / PAGE_MM.w) * 100;
   };
   const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
   const g = groups.some((x) => x.label) ? clamp(Math.max(...groups.map((x) => pct(x.label ?? ''))), 9, 15) : 0;
@@ -138,7 +147,7 @@ export const titleOf = (text: string, k: Look): string => (k.titleAlign === 'lef
 /** 결재란 옆 제목 크기. 한 줄에 들어가게 줄인다 */
 export function titlePtOf(b: { text: string; roles?: { names: string[] } }, s: DocStyle, layout: DocLayout = 'standard'): number {
   const gap = lookOf(s).titleAlign === 'left' ? 0 : (s.titleGap ?? 0.2);
-  const base = s.titlePt + (layout === 'form' ? 6 : 5);
+  const base = s.titlePt + (layout === 'form' ? 6 : 5) - (s.titleCut ?? 0);
   if (!b.roles) {
     // 조금 긴 제목은 두 줄로 꺾지 않고 크기를 줄인다. 많이 길면 원래 크기로 두 줄
     const one = Math.floor(((PAGE_MM.w - 4) / ([...b.text].reduce((a, ch) => a + charEm(ch) + gap, 0) * PT)) * 2) / 2;
@@ -194,7 +203,7 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
     case 'paragraph':
       return linesIn(text(b.runs), W, b.note ? s.bodyPt - 1 : s.bodyPt) * prose(b.note ? s.bodyPt - 1 : s.bodyPt) + PARA_GAP;
     case 'list':
-      return b.items.reduce((a, it) => a + linesIn(text(it), W - 6, s.bodyPt) * prose(s.bodyPt) + 1, 3);
+      return b.items.reduce((a, it) => a + linesIn(text(it), W - 6, s.bodyPt) * prose(s.bodyPt) + itemGap(s), listEnd(s));
     case 'form': {
       const ws = formWidths(b.groups, s);
       return b.groups.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
@@ -222,7 +231,7 @@ export function blockMm(b: Block, s: DocStyle, k: Look, layout: DocLayout = 'for
       const d = b.drawn;
       if (!d) return date + to;
       if ('lines' in d) return date + to + d.lines.length * (lineMm(s.bodyPt, s) + 1);
-      if ('cols' in d) return date + to + d.rows.reduce((a, r) => a + (r.mm ?? 0) + EDGE_MM, 0) + BLOCK_GAP;
+      if ('cols' in d) return date + to + d.rows.reduce((a, r) => a + Math.max(r.mm ?? 0, d.plain ? gridRowMm(r, d.cols, s) : 0) + EDGE_MM, 0) + BLOCK_GAP;
       const ws = formWidths(d.groups, s);
       return date + to + d.groups.reduce((a, g) => a + groupMm(g, W, ws, s, k), 0) + BLOCK_GAP;
     }
@@ -245,7 +254,7 @@ export interface Fitted {
 
 export function fitDoc(src: DocModel, s: DocStyle): Fitted {
   const look = lookOf(s);
-  const doc = compose(src);
+  const doc = compose(src, s.sign);
   const cutAt = doc.blocks.findIndex((b) => b.type === 'break');
   if (cutAt >= 0) {
     // 쪽을 정해 둔 문서는 쪽마다 따로 맞춘다. 로고는 모든 쪽 머리에 들어간다

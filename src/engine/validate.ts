@@ -4,7 +4,8 @@ import { isValidBizNo, isValidEmail, isValidPhone, parseDate, parseNumber } from
 import { localePack } from './locale';
 
 /**
- * 공통 검증: 필수값, 형식(날짜, 금액, 숫자, 이메일, 전화, 사업자번호), 반복 행 필수 열.
+ * 빈칸은 막지 않는다. 양식이라 비운 채 받아 손으로 쓸 수 있다. 주요 칸이 비면 empty로만 알린다.
+ * 공통 검증: 형식(날짜, 금액, 숫자, 이메일, 전화, 사업자번호).
  * 그다음 템플릿별 규칙(validate)을 붙인다. 숨겨진 필드(showIf=false)는 검사하지 않는다.
  */
 export function validateDoc(tpl: TemplateDef, values: Values): Issue[] {
@@ -21,13 +22,13 @@ export function validateDoc(tpl: TemplateDef, values: Values): Issue[] {
         ? raw.filter((r) => r && Object.values(r).some((x) => String(x ?? '').trim()))
         : [];
       if (f.required && rows.length === 0) {
-        issues.push({ level: 'error', field: f.id, message: M.requiredItems(f.label) });
+        issues.push({ level: 'empty', field: f.id, message: M.requiredItems(f.label) });
       }
       rows.forEach((row, i) => {
         for (const col of f.columns ?? []) {
           const cell = String(row[col.id] ?? '').trim();
           if (col.required && !cell) {
-            issues.push({ level: 'error', field: f.id, message: M.cellEmpty(f.label, i + 1, col.label) });
+            issues.push({ level: 'empty', field: f.id, message: M.cellEmpty(f.label, i + 1, col.label) });
             continue;
           }
           if (!cell) continue;
@@ -46,7 +47,7 @@ export function validateDoc(tpl: TemplateDef, values: Values): Issue[] {
 
     const s = String(raw ?? '').trim();
     if (!s) {
-      if (f.required) issues.push({ level: 'error', field: f.id, message: M.required(f.label) });
+      if (f.required) issues.push({ level: 'empty', field: f.id, message: M.required(f.label) });
       continue;
     }
     switch (f.type) {
@@ -77,7 +78,11 @@ export function validateDoc(tpl: TemplateDef, values: Values): Issue[] {
     }
   }
 
-  if (tpl.validate) issues.push(...tpl.validate(v));
+  if (tpl.validate) {
+    // 고른 조건에 필요한 칸이라도 비어 있으면 안내만 한다
+    const vacant = (id?: string) => !!id && (Array.isArray(v[id]) ? !v[id].length : !String(v[id] ?? '').trim());
+    issues.push(...tpl.validate(v).map((i): Issue => (i.level === 'error' && vacant(i.field) ? { ...i, level: 'warning' } : i)));
+  }
   if (tpl.risk === 'high') {
     issues.push({
       level: 'info',

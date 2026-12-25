@@ -17,6 +17,7 @@ import { COMPANY_INFO } from '@/lib/company-info';
 import { authClient } from '@/lib/auth-client';
 import { CURRENCY_COUNTRY, LEGACY_PACKAGE_LABELS, PACKAGE_LIST, PACKAGES, PRICES, currencyOfLang, discountOf, isPackageCode, priceOf, unitPriceOf, type PackageCode } from '@/lib/passes-config';
 import type { AppUser as User } from '@/lib/auth-types';
+import Spinner from '@/components/ui/Spinner';
 import { openPassCheckout, waitForCredits } from '@/lib/paddle-client';
 import type { PassRow, DownloadHistoryRow } from '@/lib/passes';
 
@@ -573,6 +574,8 @@ export default function PointClient({
   const [passes, setPasses] = useState<PassRow[]>(initialPasses);
   const [history, setHistory] = useState<DownloadHistoryRow[]>(initialHistory);
   const [busy, setBusy] = useState<PackageCode | null>(null);
+  /** 결제는 끝났고 이용권이 들어오기를 기다리는 중 */
+  const [paid, setPaid] = useState(false);
   const [done, setDone] = useState<DoneState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chat, setChat] = useState<{ freePerDay: number; freeLeft: number; bonusTotal: number; bonusLeft: number } | null>(null);
@@ -623,7 +626,7 @@ export default function PointClient({
     setBusy(code);
     const pkg = PACKAGES[code];
     try {
-      const completed = await openPassCheckout(pkg.code, user, CURRENCY_COUNTRY[cur]);
+      const completed = await openPassCheckout(pkg.code, user, CURRENCY_COUNTRY[cur], () => setPaid(true));
       if (!completed) return;
       const total = await waitForCredits(totalCredits);
       if (total === null) {
@@ -638,6 +641,7 @@ export default function PointClient({
       setError(msg);
     } finally {
       setBusy(null);
+      setPaid(false);
     }
   };
 
@@ -763,8 +767,15 @@ export default function PointClient({
                     <li>{t.point.year}</li>
                   </ul>
                   <div className="buy">
-                    <Button variant="primary" size="lg" onClick={() => handlePurchase(p.code)} disabled={busy !== null}>
-                      {busy === p.code ? t.purchase.opening : t.point.buy(p.credits)}
+                    <Button variant="primary" size="lg" onClick={() => handlePurchase(p.code)} disabled={busy !== null} aria-busy={busy === p.code}>
+                      {busy === p.code ? (
+                        <>
+                          <Spinner $size={16} aria-hidden />
+                          {paid ? t.purchase.confirming : t.purchase.opening}
+                        </>
+                      ) : (
+                        t.point.buy(p.credits)
+                      )}
                     </Button>
                   </div>
                 </div>

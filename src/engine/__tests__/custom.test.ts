@@ -37,7 +37,7 @@ describe('문서 모양', () => {
   it('스타일마다 배치가 다르다', () => {
     const doc = buildDoc(getTemplate('quotation')!, SAMPLE_VALUES.quotation);
     expect(renderHtml(doc, { style: 'global-startup' })).toContain('border-left:none;border-right:none');
-    expect(renderHtml(doc, { style: 'government' })).toContain('3px double');
+    expect(renderHtml(doc, { style: 'government' })).toContain('class="title boxed"');
   });
 });
 

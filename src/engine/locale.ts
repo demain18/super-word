@@ -32,6 +32,8 @@ export interface LocalePack {
   /** 합계 금액 한 줄(한글 금액, 영문 금액 등) */
   amountInWords: (n: number) => string;
   formatDate: (input: string | undefined | null) => string;
+  /** 비어 있는 날짜 자리. 없으면 밑줄로 둔다 */
+  blankDate?: string;
   /** 결재란 세로 머리 */
   approvalSide: string;
   signLabel: string;
@@ -132,6 +134,7 @@ const ko: LocalePack = {
   formatMoney: (n) => (Number.isFinite(n) ? `${formatNumber(n)}원` : ''),
   amountInWords: (n) => (Number.isFinite(n) ? `금 ${koreanAmount(n)}원정 (₩${formatNumber(n)})` : ''),
   formatDate: formatDateKo,
+  blankDate: '20\u00a0\u00a0\u00a0\u00a0년\u00a0\u00a0\u00a0\u00a0\u00a0월\u00a0\u00a0\u00a0\u00a0\u00a0일',
   approvalSide: '결\n재',
   signLabel: '서명',
   seal: '(인)',
@@ -146,6 +149,7 @@ const ko: LocalePack = {
   webFonts: { sans: '', serif: 'Noto Serif KR' },
   fontFallback: "'Malgun Gothic','Noto Sans KR',sans-serif",
   serifFallback: "Batang,'Noto Serif KR',serif",
+  // 계약서도 스타일의 글꼴을 그대로 쓴다. 바탕은 공공기관만 써서 클래식과 갈린다
   type: { body: (pt) => pt, line: 1.55, prose: 1.7, serifContract: false, flush: false },
   bullet: '-',
   pageNo: ['', ' / ', ''],
@@ -218,6 +222,7 @@ const ja: LocalePack = {
   formatMoney: (n) => (Number.isFinite(n) ? `${formatNumber(n)}円` : ''),
   amountInWords: (n) => (Number.isFinite(n) ? `金 ${formatNumber(n)}円也 (¥${formatNumber(n)}-)` : ''),
   formatDate: dateWith((y, m, d) => `${y}年${m}月${d}日`),
+  blankDate: '\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0年\u00a0\u00a0\u00a0\u00a0\u00a0月\u00a0\u00a0\u00a0\u00a0\u00a0日',
   approvalSide: '決\n裁',
   signLabel: '署名',
   seal: '印',

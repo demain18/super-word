@@ -25,7 +25,7 @@ type Msg = { role: 'user' | 'assistant'; text: string; undone?: boolean };
 
 function describeField(f: FieldDef): string {
   const opts = f.options ? `: ${f.options.map((o) => `${o.value}(${o.label})`).join('|')}` : '';
-  const base = `- ${f.id} (${f.label}, ${f.type}${opts}${f.required ? ', 필수' : ''})`;
+  const base = `- ${f.id} (${f.label}, ${f.type}${opts}${f.required ? ', 주요' : ''})`;
   if (f.type === 'items' && f.columns) return `${base}: 배열. 각 원소 키 ${f.columns.map((c) => `${c.id}(${c.label}, ${c.type})`).join(', ')}`;
   return base;
 }
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     const values: Values = body.values && typeof body.values === 'object' ? body.values : {};
     const doc = buildDoc(tpl, values);
     const missing = validateDoc(tpl, values)
-      .filter((i) => i.level === 'error' && i.field)
+      .filter((i) => (i.level === 'error' || i.level === 'empty') && i.field)
       .map((i) => tpl.fields.find((f) => f.id === i.field)?.label)
       .filter(Boolean);
     const extras = extrasOf(values);
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       '- 초안에도 사용자가 말하지 않은 수치, 비율, 실적, 고객 사례, 인용은 넣지 않는다. 효과는 수치 없이 구체적인 말로 쓴다.',
       '- 계약 조건, 권리와 의무처럼 법적 효과가 있는 내용은 사용자가 요청한 것만 바꾼다. 임의로 더하고 싶은 조항은 reply에서 제안만 한다.',
       '- "오늘, 내일, 다음 주 월요일"은 오늘 기준 날짜로 바꾼다.',
-      '- 빈 필수 칸을 답마다 묻지 않는다. 사용자가 물어봐 달라고 하거나, 다 됐는지 묻거나, 그 값 없이는 요청을 처리할 수 없을 때만 한두 개 묻는다.',
+      '- 모든 칸은 비워 둔 채로도 받을 수 있고, 빈 칸은 손으로 쓸 빈칸으로 나온다. 빈 주요 칸을 답마다 묻지 않는다. 사용자가 물어봐 달라고 하거나, 다 됐는지 묻거나, 그 값 없이는 요청을 처리할 수 없을 때만 한두 개 묻는다.',
       '- reply는 함께 일하는 전문가처럼 쓴다. 무엇을 어떻게 바꿨고 왜 그렇게 했는지 설명하고, 도움이 될 때만 다음에 손볼 점을 하나 제안한다. 보통 2~4문장이고, 단순한 값 입력이면 더 짧게, 설명이 필요하면 더 길게 쓴다. 문서 글을 reply에 그대로 옮기지 않는다. 실제로 set, extras, overrides에 넣은 것만 바꿨다고 말한다. 한국어라면 모든 문장을 "~요"로 끝내지 말고 섞는다. 가운뎃점(·)은 쓰지 않는다.',
       '- 바꿀 게 없는 질문에는 set을 비우고 reply로만 답한다.',
       '',
@@ -98,7 +98,7 @@ export async function POST(req: NextRequest) {
       ...tpl.fields.map(describeField),
       '',
       `현재 칸 값: ${JSON.stringify(plainValues(values)).slice(0, 5000)}`,
-      `비어 있는 필수 칸: ${missing.length ? missing.join(', ') : '없음'}`,
+      `비어 있거나 고칠 주요 칸: ${missing.length ? missing.join(', ') : '없음'}`,
       `비어 있는 긴 글 칸: ${emptyAreas.length ? emptyAreas.map((f) => `${f.id}(${f.label})`).join(', ') : '없음'}`,
       `현재 추가 섹션: ${extras.length ? JSON.stringify(extras) : '없음'}`,
       '',

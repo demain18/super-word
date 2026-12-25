@@ -71,6 +71,8 @@ export interface Inline {
   bold?: boolean;
   field?: string;
   placeholder?: boolean;
+  /** 비어 있는 자리를 손으로 쓸 때의 밑줄 길이(글자 수). 날짜는 'date'로 두고 '년 월 일'로 보여 준다 */
+  blank?: number | 'date';
   /** 글자 크기를 법이 정한 고지문에만 쓴다(캘리포니아 12포인트 등). 없으면 스타일의 본문 크기 */
   pt?: number;
 }
@@ -79,7 +81,7 @@ export type Align = 'left' | 'center' | 'right';
 
 export type Block =
   /** sub: 제목 아래 작은 글. roles: 제목 옆에 붙는 결재란(compose.ts가 approval 블록을 합친다) */
-  | { id: string; type: 'title'; text: string; sub?: string; roles?: { id: string; names: string[] } }
+  | { id: string; type: 'title'; text: string; /** 아직 비어 있는 제목 */ placeholder?: boolean; sub?: string; roles?: { id: string; names: string[] } }
   /** level 1: 장(가운데, 크게), 2: 절(기본), 3: 조항 제목(본문보다 조금 크게) */
   | { id: string; type: 'heading'; text: string; level?: 1 | 2 | 3 }
   /** note: 작은 회색 안내 문구(※ 등) */
@@ -142,7 +144,9 @@ export type Block =
     };
 
 /** groups: 당사자별 묶음 표, lines: 오른쪽 아래 이름 줄, grid: 서명 밑줄을 당사자별로 나란히(영문) */
-export type SignDrawn = { groups: FormGroup[] } | { lines: FormCell[] } | { cols: number[]; rows: GridRow[] };
+/** plain: 선과 바탕이 없는 한국 계약서 서명란. cols는 당사자를 나란히, rows는 위아래로 */
+export type SignDrawn = { groups: FormGroup[] } | { lines: FormCell[] } | { cols: number[]; rows: GridRow[]; plain?: SignForm };
+export type SignForm = 'cols' | 'rows';
 
 /** none: 선과 바탕 없음, head: 진한 이름 칸, box: 테두리 칸, bar: 색을 채운 막대 */
 export interface GridCell {
@@ -157,6 +161,10 @@ export interface GridCell {
   small?: boolean;
   /** 저장된 직인이나 서명 그림을 찍는 자리 */
   seal?: boolean;
+  /** 칸 이름. 표의 칸 이름처럼 벌려 쓴다. runs는 그 뒤에 붙는다 */
+  name?: string;
+  /** 도장 자리 글자. (인) */
+  mark?: string;
 }
 export interface GridRow {
   cells: GridCell[];
@@ -234,7 +242,8 @@ export interface DocModel {
 
 /* ── 검증 ─────────────────────────────────────── */
 
-export type IssueLevel = 'error' | 'warning' | 'info';
+/** empty: 아직 비어 있는 주요 칸. 빈 양식으로도 받을 수 있어야 하므로 막지 않는다 */
+export type IssueLevel = 'error' | 'warning' | 'info' | 'empty';
 
 export interface Issue {
   level: IssueLevel;

@@ -107,11 +107,13 @@ export function brandOf(values: Values): DocBrand | undefined {
   return brand.logo || brand.seal ? brand : undefined;
 }
 
-/** 문서 모양: 템플릿이 정한 것 → 서명 당사자가 둘 이상이면 계약서 → 분야 */
+/** 문서 모양: 템플릿이 정한 것 → 서명 당사자가 둘 이상이면 계약서 → 조항 문서 → 분야 */
 export function layoutOf(tpl: TemplateDef, blocks: Block[]): DocLayout {
   if (tpl.layout) return tpl.layout;
   const sig = blocks.find((b) => b.type === 'signature');
   if (sig && sig.type === 'signature' && sig.parties.length >= 2) return 'contract';
+  // 국내 규정과 규칙(제1조, 제2조…)도 계약서와 같은 조항 문서로 짠다
+  if ((tpl.locale ?? 'ko') === 'ko' && blocks.filter((b) => b.type === 'heading' && /^제\s?\d+조/.test(b.text)).length >= 3) return 'contract';
   if (tpl.category === 'trade') return 'trade';
   if (tpl.category === 'report' || tpl.category === 'work') return 'report';
   return 'standard';

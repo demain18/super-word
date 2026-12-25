@@ -1,5 +1,5 @@
 import type { CustomStyleSpec, StyleType } from '@/types';
-import type { DocLayout } from './types';
+import type { DocLayout, SignForm } from './types';
 import { fontFor, type LocalePack } from './locale';
 
 export type StyleArg = StyleType | CustomStyleSpec | null | undefined;
@@ -24,6 +24,20 @@ export interface DocStyle {
   /** 글자 크기 대비 줄 높이(표 안, 표 밖). 언어가 정한다 */
   line?: number;
   prose?: number;
+  /** 제목과 조 이름의 글꼴. 없으면 본문과 같다 */
+  headFont?: string;
+  /** 기본 제목 크기에서 줄일 값(pt) */
+  titleCut?: number;
+  /** 표 밖 글을 양쪽에 맞춘다 */
+  justify?: boolean;
+  /** 안내 문구, (인), 쪽 번호를 회색이 아니라 검정으로 쓴다 */
+  ink?: boolean;
+  /** 항과 호 사이(mm). 없으면 1 */
+  itemGap?: number;
+  /** 문단 바로 아래 표가 올 때의 간격(mm). 없으면 문단 간격과 같다 */
+  tableGap?: number;
+  /** 선 없는 서명란의 배치와 밑줄. 없으면 묶음 표로 그린다 */
+  sign?: { form: SignForm; rule?: 'head' | 'foot' };
 }
 
 /** 칸 이름이나 표 머리 한 종류의 모양. fill이 없으면 바탕을 칠하지 않는다 */
@@ -94,8 +108,8 @@ export function innerLine(hex: string): string {
 export interface Look {
   /** 제목 정렬 */
   titleAlign: 'left' | 'center';
-  /** 제목 선: 없음, 아래 두 줄, 위는 굵고 아래는 가는 두 선 */
-  titleRule: 'none' | 'double' | 'frame';
+  /** 제목 선: 없음, 아래 두 줄, 위는 굵고 아래는 가는 두 선, 네모 띠 */
+  titleRule: 'none' | 'double' | 'frame' | 'box';
   /** 절 제목 표시: 없음, 왼쪽 막대 */
   headingMark: 'none' | 'bar';
   /** 표 머리: 칠하거나 선만 */
@@ -201,6 +215,48 @@ const PRESETS: Record<StyleType | 'default', DocStyle> = {
   },
 };
 
+/**
+ * 한국 문서에서만 바꾸는 부분. 국내에서 흔히 쓰는 계약서와 관공서 서식의 모양을 따른다.
+ * contract는 조항형 계약서에만 더한다
+ */
+const BLACK = { color: '000000', sz: 4 };
+const GREY: Tone = { bold: false, color: '000000', fill: 'F2F2F2' };
+const DEEP: Tone = { bold: true, color: '000000', fill: 'D9D9D9' };
+const KO: Record<StyleType | 'default', { all: Partial<DocStyle>; contract: Partial<DocStyle> }> = {
+  // 얇은 검은 선에 칸 이름만 옅은 회색
+  default: {
+    all: {
+      titleGap: 0.16,
+      ink: true,
+      headingColor: '000000',
+      skin: {
+        ...PRESETS.default.skin,
+        label: GREY,
+        group: GREY,
+        head: GREY,
+        total: GREY,
+        outer: { color: '000000', sz: 8 },
+        inner: BLACK,
+      },
+    },
+    contract: { titleCut: 4, itemGap: 0, sign: { form: 'cols' } },
+  },
+  // 관공서 문서처럼 네모 띠에 넣은 제목, 진한 회색 칸 이름, 위아래로 적는 서명란. 클래식과 한눈에 갈려야 한다
+  government: {
+    all: {
+      titleGap: 0.12,
+      ink: true,
+      headFont: '맑은 고딕',
+      titleCut: 3,
+      look: { ...PRESETS.government.look, titleRule: 'box' },
+      skin: { ...PRESETS.government.skin, label: DEEP, group: DEEP, head: DEEP, total: DEEP, inner: BLACK },
+    },
+    contract: { titleCut: 6, itemGap: 0, sign: { form: 'rows' } },
+  },
+  corporate: { all: { titleGap: 0.06 }, contract: { titleCut: 4, itemGap: 0.4, sign: { form: 'cols', rule: 'head' } } },
+  'global-startup': { all: {}, contract: { itemGap: 0.7, sign: { form: 'cols', rule: 'foot' } } },
+};
+
 const hex = (c: string) => c.replace('#', '').toUpperCase().padStart(6, '0').slice(0, 6);
 
 export function resolveStyle(arg: StyleArg): DocStyle {
@@ -229,6 +285,14 @@ export function docStyle(arg: StyleArg, L: LocalePack, layout?: DocLayout): DocS
   const serif = T.serifContract && layout === 'contract' && s === PRESETS.default;
   const out: DocStyle = { ...s, font: serif ? L.fonts.serif : fontFor(s.font, L), titleGap: L.titleGap, line: T.line, prose: T.prose };
   if (!arg || typeof arg === 'string') out.bodyPt = T.body(s.bodyPt, out.font === L.fonts.serif);
+  if (L.id === 'ko') {
+    const key = !arg ? 'default' : typeof arg === 'string' ? arg : null;
+    const contract = layout === 'contract';
+    Object.assign(out, { justify: true }, layout === 'form' ? {} : { tableGap: 4 }, contract ? { sign: { form: 'cols' } } : {});
+    if (key && KO[key]) Object.assign(out, KO[key].all, contract ? KO[key].contract : {});
+    // 계약서의 정보표는 선 굵기까지 고르게
+    if (key === 'default' && contract) out.skin = { ...out.skin, outer: BLACK };
+  }
   if (T.flush) {
     out.look = { ...s.look, labelAlign: 'left' };
     out.skin = { ...s.skin, headAlign: 'col' };

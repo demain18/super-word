@@ -38,7 +38,7 @@ import type { ProjectSummary } from '@/lib/reports';
 import { authClient } from '@/lib/auth-client';
 import type { AppUser as User } from '@/lib/auth-types';
 import { getTemplate, categoryLabel, tplText } from '@/engine/templates';
-import { buildDoc } from '@/engine/build';
+import { buildDoc, clearedValues } from '@/engine/build';
 import { renderHtmlParts } from '@/engine/render-html';
 import { validateDoc } from '@/engine/validate';
 import { SAMPLE_VALUES } from '@/engine/samples';
@@ -418,7 +418,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     [jurisdiction.state, setJurisdiction, handleJurisdiction, openTemplate]
   );
 
-  const issues = useMemo(() => (tpl && engine ? validateDoc(tpl, engine.values) : []), [tpl, engine]);
+  const issues = useMemo(() => (tpl && engine ? validateDoc(tpl, engine.values).filter((i) => i.level !== 'empty') : []), [tpl, engine]);
   const errorCount = issues.filter((i) => i.level === 'error').length;
   const warningCount = issues.filter((i) => i.level === 'warning').length;
   const visibleIssues = useMemo(
@@ -1110,7 +1110,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
     if (errorCount > 0) {
       setShowAllIssues(true);
       if (state.currentStep !== 3) setState((prev) => ({ ...prev, currentStep: 3 }));
-      // 알림 대신 첫 빈 필수 칸으로 바로 데려간다
+      // 알림 대신 값이 맞지 않는 첫 칸으로 바로 데려간다
       setTimeout(() => {
         const el = document.querySelector<HTMLElement>('[aria-invalid="true"]');
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1184,7 +1184,6 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
 
   const renderEngineDetail = () => {
     if (!tpl || !engine || !sheet) return null;
-    const requiredCount = tpl.fields.filter((f) => f.required).length;
     const hasSample = !!SAMPLE_VALUES[tpl.id];
     const tplName = tplText(tpl, lang).name;
     return (
@@ -1261,7 +1260,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                       <li key={a}>{a}</li>
                     ))}
                     <li>
-                      {t.detail.fieldCount(tpl.fields.length, requiredCount)}
+                      {t.detail.fieldCount(tpl.fields.length)}
                     </li>
                   </BulletList>
                 </Section>
@@ -1290,8 +1289,8 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                 </Section>
                 {showAllIssues && errorCount > 0 && (
                   <Section>
-                    <Alert tone="error" title={t.detail.requiredLeft(errorCount)}>
-                      {t.detail.requiredHint}
+                    <Alert tone="error" title={t.detail.wrongLeft(errorCount)}>
+                      {t.detail.wrongHint}
                     </Alert>
                   </Section>
                 )}
@@ -1313,7 +1312,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
                   <TextLink
                     type="button"
                     onClick={() => {
-                      setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, keepSide(prev.values)) } : prev));
+                      setEngine((prev) => (prev ? { ...prev, values: withRegion(tpl.id, { ...clearedValues(tpl), ...keepSide(prev.values) }) } : prev));
                       setTouched(new Set());
                       setShowAllIssues(false);
                     }}
@@ -1341,7 +1340,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             ) : (
               <ActionBar
                 title={t.detail.titleStyle(tplName, styleName(engine.style))}
-                status={errorCount > 0 ? t.detail.requiredLeft(errorCount) : t.detail.ready}
+                status={errorCount > 0 ? t.detail.wrongLeft(errorCount) : t.detail.ready}
                 tone={errorCount > 0 ? 'warning' : 'success'}
                 note={
                   <>

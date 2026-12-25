@@ -3,7 +3,7 @@ import { rowSpans } from './compose';
 import { docStyle, lookOf, skinOf, type DocStyle, type Look, type StyleArg, type Tone } from './style';
 import { localePack, type LocalePack } from './locale';
 import {
-  APPROVAL, BLOCK_GAP, CALLOUT_W, CELL_GAP, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
+  APPROVAL, BLOCK_GAP, BOX_GAP, BOX_PAD, CALLOUT_W, itemGap, listEnd, CELL_GAP, MAST_COLS, MAST_LEFT, MAST_TEXT, PAGE_MM, PARA_GAP, SIGN, TITLE_GAP,
   coverMm, fitDoc, formWidths, lineOf, markMm, padY, proseOf, rowMm, keepsWhole, headRoom, smallPt, spreadOf, titleOf, titlePtOf,
 } from './fit';
 
@@ -37,7 +37,7 @@ function inlinesRaw(runs: Inline[]): string {
       let html = esc(r.text).replace(/\n/g, '<br>');
       if (r.bold) html = `<strong>${html}</strong>`;
       if (r.pt) html = `<span style="font-size:${pt(r.pt)}">${html}</span>`;
-      if (r.placeholder) return `<span class="ph" data-field="${esc(r.field ?? '')}">${html}</span>`;
+      if (r.placeholder) return `<span class="ph" data-field="${esc(r.field ?? '')}" style="--blank:${r.blank === 'date' ? 9 : (r.blank ?? 6)}em">${html}</span>`;
       if (r.field) return `<span class="fv" data-field="${esc(r.field)}">${html}</span>`;
       return html;
     })
@@ -55,8 +55,8 @@ function alignAttr(a?: Align) {
 }
 
 /** 서식의 칸 이름. 줄바꿈을 살리고 짧은 이름은 벌려 쓴다. room은 칸 폭(mm) */
-const labelHtml = (label: string, s: DocStyle, room = 0) => {
-  const gap = spreadOf(label, s, skinOf(s).fit, room);
+const labelHtml = (label: string, s: DocStyle, room = 0, fit = skinOf(s).fit) => {
+  const gap = spreadOf(label, s, fit, room);
   return gap ? `<span style="letter-spacing:${gap.toFixed(2)}em">${esc(label.slice(0, -1))}</span>${esc(label.slice(-1))}` : esc(label).replace(/\n/g, '<br>');
 };
 
@@ -124,10 +124,28 @@ function gridCellHtml(c: GridCell, brand?: DocBrand): string {
 const gridHtml = (cols: number[], rows: GridRow[], attrs: string, brand?: DocBrand) =>
   `<table ${attrs}>${colgroup(cols)}${rows.map((r) => `<tr${r.mm ? ` style="height:${mm(r.mm)}"` : ''} class="${r.mm ? 'fixed' : ''}">${r.cells.map((c) => gridCellHtml(c, brand)).join('')}</tr>`).join('')}</table>`;
 
+/** 선 없는 서명란(한국 계약서) */
+function plainHtml(d: { cols: number[]; rows: GridRow[] }, s: DocStyle, L: LocalePack, brand?: DocBrand): string {
+  const fit = skinOf(s).fit === 'none' ? 'none' : 'spread';
+  const rows = d.rows.map((r) => {
+    let at = 0;
+    const cells = r.cells.map((c) => {
+      const w = d.cols.slice(at, (at += c.span ?? 1)).reduce((a, x) => a + x, 0);
+      const cls = [c.name ? 'nm' : '', c.edge ? 'e-b' : ''].filter(Boolean).join(' ');
+      const name = c.name ? labelHtml(c.name, s, (PAGE_MM.w * w) / 100, fit) : '';
+      const body = c.runs?.length ? inlines(c.runs) : '';
+      return `<td${cls ? ` class="${cls}"` : ''}${c.span ? ` colspan="${c.span}"` : ''}${alignAttr(c.align)}>${name}${body}${c.mark ? sealHtml({ ...L, seal: c.mark }, brand, !!c.seal) : ''}</td>`;
+    });
+    return `<tr style="height:${mm(r.mm ?? 7)}">${cells.join('')}</tr>`;
+  });
+  return `<table class="sign-plain">${colgroup(d.cols)}${rows.join('')}</table>`;
+}
+
 /** 서명란. 모양은 compose.ts가 언어에 맞춰 짠다 */
 function signHtml(b: Extract<Block, { type: 'signature' }>, s: DocStyle, L: LocalePack, brand?: DocBrand): string {
   const d = b.drawn;
   if (!d) return '';
+  if ('cols' in d && d.plain) return plainHtml(d, s, L, brand);
   if ('cols' in d) return gridHtml(d.cols, d.rows, 'class="plan rules"', brand);
   if ('groups' in d) return formHtml(d.groups, s, L, brand, 'class="form"');
   return d.lines.map((l) => `<div class="party-line"><span class="pl">${labelHtml(l.label, s, SIGN.label)}</span><span class="pv">${cellHtml(l, L, brand)}</span></div>`).join('');
@@ -138,7 +156,9 @@ function block(b: Block, s: DocStyle, L: LocalePack, brand?: DocBrand, layout: D
   const jc = `${joined ? ' j-top' : ''}${'join' in b && b.join ? ' j-bot' : ''}`;
   switch (b.type) {
     case 'title': {
-      const h = `<h1 class="title"${id} style="font-size:${pt(titlePtOf(b, s, layout))}">${esc(titleOf(b.text, lookOf(s)))}${b.sub ? `<span class="sub">${esc(b.sub)}</span>` : ''}</h1>`;
+      const size = titlePtOf(b, s, layout);
+      const box = lookOf(s).titleRule === 'box' && !b.sub;
+      const h = `<h1 class="title${box ? ' boxed' : ''}"${id} style="font-size:${pt(size)}">${esc(titleOf(b.text, lookOf(s)))}${b.sub ? `<span class="sub">${esc(b.sub)}</span>` : ''}</h1>`;
       return b.roles ? `<div class="headline">${h}${approvalHtml(b.roles.id, b.roles.names, L)}</div>` : h;
     }
     case 'heading': {
@@ -236,6 +256,18 @@ function css(s: DocStyle, watermark: string | undefined, root: string, guides: b
   const box = `border:${sk.outer.sz > 6 ? '2px double' : '1px solid'} #${outer}`;
   const tone = (t: Tone) => `background:${t.fill ? `#${t.fill}` : 'none'};color:#${t.color};font-weight:${t.bold ? 700 : 400}`;
   const prose = proseOf(s, layout);
+  const korean = L.id !== 'ko' ? '' : `
+${s.justify ? '.page.fx .para:not(.note),.page.fx .list li{text-align:justify}.page.fx .para:has(.ph),.page.fx .list li:has(.ph){text-align:left}' : ''}
+${s.tableGap ? `.page.fx .para:not(.note):has(+table),.page.fx .para:not(.note):has(+.callout){margin-bottom:${s.tableGap}mm}` : ''}
+${s.headFont ? `.page.fx .title,.page.fx .heading,.page.fx .cv-t,.page.fx .cv-o,.page.fx .tc-h{font-family:'${s.headFont}',${L.fontFallback}}` : ''}
+${s.ink ? '.page.fx .seal,.page.fx .para.note,.page.fx .iss-info{color:#000}' : ''}
+.page.fx .title.boxed{border:1.5px solid #000;padding:${BOX_PAD}mm 0}
+.page.fx .sign-plain{border:none;margin-bottom:0;table-layout:fixed}
+.page.fx .sign-plain td{border:none;height:auto;padding:.6mm 0;vertical-align:top}
+.page.fx .sign-plain strong{color:#${s.titleColor}}
+.page.fx .sign-plain .nm{color:#${sk.label.color}}
+.page.fx .sign-plain .e-b{border-bottom:1px solid #${outer}}`;
+  const banded = k.titleRule === 'box' ? `\n.page.fx .cv-t{border:1.5px solid #000}` : '';
   // 새 표 모양: 바깥 테두리는 진하게, 안쪽 선은 옅게. 행 높이는 fit.ts의 어림과 같은 값을 쓴다.
   // 화면을 줄이면 두 선이 모두 1px이 되는데, 그때도 표 테두리가 칸 선을 이기도록 double로 준다(3px 아래에서는 한 줄로 그려진다)
   const form = `
@@ -248,6 +280,7 @@ ${k.headingMark === 'bar' ? `.page .heading.h2{padding-left:3mm;border-left:3px 
 ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : ''}
 .headline{display:flex;align-items:center;gap:6mm;margin-bottom:6mm}
 .page.fx .headline .title{flex:1;min-width:0;margin:0;border:none;padding:0;white-space:nowrap}
+.page.fx .headline .title.boxed{align-self:stretch;display:flex;align-items:center;justify-content:center;margin-right:-${6 - BOX_GAP}mm;border:1.5px solid #000}
 .page.fx .headline .title .sub{white-space:normal}
 .page.fx .approval{width:auto;flex:none;margin:0 0 0 auto}
 .page.fx>.approval{margin-bottom:6mm}
@@ -258,8 +291,11 @@ ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : 
 .page.fx .heading.h1{margin:11mm 0 4mm;padding:0;border:none;font-size:${pt(s.headingPt + 2)};letter-spacing:.15em}
 .page.fx .heading.h3{margin:4.2mm 0 1mm}
 .page.fx .title+.heading,.page.fx .headline+.heading{margin-top:0}
-.page.fx .list{margin:0 0 3mm;list-style:none}
-.page.fx .list li{margin:0 0 1mm;position:relative}
+.page.fx .list{margin:0 0 ${listEnd(s)}mm;list-style:none}
+.page.fx .list:has(+.list){margin-bottom:${listEnd(s, true)}mm}
+.page.fx .list li{margin:0 0 ${itemGap(s)}mm;position:relative}
+.page.fx .list li:last-child{margin-bottom:0}
+${korean}
 .page.fx .list.circ li{padding-left:6mm}
 .page.fx .list.circ+.list.mk{margin-left:6mm}
 [data-m]{position:relative}
@@ -337,7 +373,7 @@ ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : 
 .page.fx .signature:not(.issuer)+.note{margin-top:7mm}
 .page.fx .cover,.page.fx .cover *{line-height:${lineOf(s)}}
 .cv-t{font-weight:700;color:#${s.titleColor};text-align:${k.titleAlign};letter-spacing:.1em;padding:8mm 0;border-top:2px solid #${outer};border-bottom:2px solid #${outer};word-break:keep-all}
-.cv-s{font-size:${pt(s.bodyPt + 4)};text-align:${k.titleAlign};margin-top:3mm;height:7mm;color:#333}
+.cv-s{font-size:${pt(s.bodyPt + 4)};text-align:${k.titleAlign};margin-top:3mm;height:7mm;color:#333}${banded}
 .page.fx .cv-m{width:62%;margin-left:${k.titleAlign === 'left' ? '0' : 'auto'};margin-right:auto;margin-bottom:0;border:none}
 .page.fx .cv-m th,.page.fx .cv-m td{height:9mm;border:none;border-bottom:1px solid #${inner};background:none;font-size:${pt(s.bodyPt + 1)}}
 .page.fx .cv-m th{width:34%;text-align:left}
@@ -353,7 +389,7 @@ ${k.grid === 'open' ? '.page th,.page td{border-left:none;border-right:none}' : 
     : '';
   return `
 :where(${root} *){margin:0;padding:0;box-sizing:border-box}
-${root}{background:#e9ebee;display:flex;justify-content:center;padding:16px}
+${root}{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:#e9ebee;display:flex;justify-content:center;padding:16px}
 .page{position:relative;flex:none;width:${L.paper.w}mm;min-height:${L.paper.h}mm;background:#fff;padding:${L.paper.my}mm ${L.paper.mx}mm;box-shadow:0 1px 10px rgba(0,0,0,.14);font-family:'${s.font}',${s.font === L.fonts.serif ? L.serifFallback : L.fontFallback};font-size:${pt(s.bodyPt)};line-height:1.6;color:#111;text-align:left;word-break:${L.wordBreak};overflow-wrap:anywhere}
 .title{text-align:center;font-size:${pt(s.titlePt)};color:#${s.titleColor};font-weight:700;letter-spacing:.2em;margin:0 0 8mm}
 .heading{font-size:${pt(s.headingPt)};color:#${s.headingColor};font-weight:700;margin:7mm 0 3mm;break-after:avoid}
@@ -384,6 +420,8 @@ th{background:#${s.headerBgColor};font-weight:700;text-align:center}
 .brandbar img{max-height:12mm;max-width:60mm;object-fit:contain}
 .brandbar .co{font-weight:700;color:#333}
 .ph{color:#8a8f94}
+/* 워드 파일에 그을 밑줄보다 안내가 짧으면 그 길이만큼 벌려 줄 바꿈을 맞춘다 */
+.page.fx .para .ph,.page.fx .list .ph{display:inline-block;min-width:var(--blank);max-width:100%;text-indent:0;line-height:1.2;border-bottom:1px solid #111}
 ${guides ? `.page{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(${L.paper.h}mm - 1px),#c9cdcd calc(${L.paper.h}mm - 1px),#c9cdcd ${L.paper.h}mm)}` : ''}
 ${form}
 ${wm}`;

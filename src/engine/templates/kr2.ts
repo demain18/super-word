@@ -1300,17 +1300,17 @@ export function addMonths(iso: string, n: number): string {
 /** 금액을 n회로 나눈 일정. 끝 회차에 나머지. 매달 같은 날 */
 export function installments(total: number, n: number, first: string): Array<{ no: number; date: string; amount: number }> {
   const cnt = Math.max(1, Math.min(120, Math.floor(n)));
-  if (!(total > 0)) return [];
-  const each = Math.floor(total / cnt / 10) * 10;
-  return Array.from({ length: cnt }, (_, i) => ({ no: i + 1, date: first ? addMonths(first, i) : '', amount: i === cnt - 1 ? total - each * (cnt - 1) : each }));
+  // 금액이 비어 있으면 회차와 날짜만 채우고 금액은 손으로 쓸 빈칸으로 둔다
+  const each = total > 0 ? Math.floor(total / cnt / 10) * 10 : 0;
+  return Array.from({ length: cnt }, (_, i) => ({ no: i + 1, date: first ? addMonths(first, i) : '', amount: !(total > 0) ? 0 : i === cnt - 1 ? total - each * (cnt - 1) : each }));
 }
 
 const scheduleTable = (id: string, plan: ReturnType<typeof installments>, field: string): Block =>
   table(
     id,
     ['회차', '지급일', '금액'],
-    plan.map((p) => [`${p.no}회`, [{ text: p.date ? formatDateKo(p.date) : '[지급일]', placeholder: !p.date || undefined, field }], [{ text: formatWon(p.amount) }]]),
-    { widths: [16, 44, 40], align: ['center', 'center', 'right'], foot: [{ label: '합계', value: [{ text: formatWon(plan.reduce((a, p) => a + p.amount, 0)), bold: true }] }] }
+    plan.map((p) => [`${p.no}회`, [{ text: p.date ? formatDateKo(p.date) : '[지급일]', placeholder: !p.date || undefined, field }], won(p.amount)]),
+    { widths: [16, 44, 40], align: ['center', 'center', 'right'], foot: [{ label: '합계', value: won(plan.reduce((a, p) => a + p.amount, 0)).map((r) => ({ ...r, bold: true })) }] }
   );
 
 const partyFields = (p: 'a' | 'b', who: string) => [
@@ -1385,7 +1385,7 @@ export const settlementAgreement: TemplateDef = {
       ]),
       para(ctx, 'intro', '갑과 을은 위 사건에 관하여 다음과 같이 합의한다.'),
       ...art('background', '사건 개요', '{{background|사건 개요}}'),
-      ...art('terms', '합의 내용', splitLines(ctx.s('terms')).length ? splitLines(ctx.s('terms')) : ['[합의 내용]']),
+      ...art('terms', '합의 내용', splitLines(ctx.s('terms')).length ? splitLines(ctx.s('terms')) : ['{{terms|합의 내용}}']),
       ...(amt > 0
         ? [
             ...art(
@@ -1489,7 +1489,7 @@ export const pledgeLetter: TemplateDef = {
     const terms: Array<[string, Inline[]]> = [
       ...(amt > 0 ? [['금액', [{ text: amountInWords(amt), field: 'amount' }]] as [string, Inline[]]] : []),
       ...(money && rate > 0 ? [['이자', [{ text: `연 ${rate}%`, field: 'interest' }]] as [string, Inline[]]] : []),
-      ...(split ? [['갚는 방식', [{ text: `${plan.length}회 분할, 매달 ${plan[0]?.date ? `${Number(plan[0].date.slice(8))}일` : '[상환일]'}`, field: 'payPlan' }]] as [string, Inline[]]] : []),
+      ...(split ? [['갚는 방식', [{ text: `${plan.length}회 분할, 매달 `, field: 'payPlan' }, ...(plan[0]?.date ? [{ text: `${Number(plan[0].date.slice(8))}일`, field: 'firstPayDate' }] : [{ text: '[상환일]', field: 'firstPayDate', placeholder: true, blank: 2.5 }, { text: '일' }])]] as [string, Inline[]]] : []),
       ...(!split && (ctx.has('deadline') || amt > 0) ? [['이행 기한', val(ctx, 'deadline')] as [string, Inline[]]] : []),
       ...(money && ctx.has('account') ? [['입금 계좌', val(ctx, 'account')] as [string, Inline[]]] : []),
     ];
@@ -1736,7 +1736,7 @@ export const officialLetter: TemplateDef = {
       ...(i === attach.length - 1 ? [{ text: '  끝.' }] : []),
     ]);
     return [
-      title(ctx.s('company') || '[발신 기관]'),
+      { ...title(ctx.s('company') || '[발신 기관]'), ...(ctx.has('company') ? {} : { placeholder: true }) } as Block,
       form('head', [
         formGroup('', [
           [['수신', [many ? { text: '수신자 참조', field: 'to' } : ctx.v('to'), ...(ctx.has('attn') ? [{ text: '  (참조: ' }, ctx.v('attn'), { text: ')' }] : [])]]],

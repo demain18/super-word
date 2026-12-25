@@ -1,4 +1,4 @@
-import type { Block, CellPara, DocModel, FormCell, FormGroup, FormRow, GridCell, GridRow, Inline, KvRow, SignDrawn, SignatureParty } from './types';
+import type { Block, CellPara, DocModel, FormCell, FormGroup, FormRow, GridCell, GridRow, Inline, KvRow, SignDrawn, SignForm, SignatureParty } from './types';
 import { localePack, type LocalePack } from './locale';
 import { typeset } from './typeset';
 
@@ -119,11 +119,65 @@ function signRows(parties: SignatureParty[], L: LocalePack): { cols: number[]; r
   return { cols: RULE_COLS, rows };
 }
 
+/** 관공서 서식의 도장 자리 */
+const SEAL_LONG = '(서명 또는 인)';
+
+/** 선 없는 서명란. 도장 찍는 줄을 맨 아래로 보낸다. 폭은 글자 10.5pt 기준(%) */
+function plainRows(groups: FormGroup[], L: LocalePack, form: SignForm, rule?: 'head' | 'foot'): { cols: number[]; rows: GridRow[]; plain: SignForm } {
+  const sides = groups.map((g) => {
+    const cells = g.rows.flat();
+    return { title: (g.label ?? '').replace('\n', ' '), cells: [...cells.filter((c) => !c.seal), ...cells.filter((c) => c.seal)] };
+  });
+  const pct = (em: number, pad: number) => ((em * 10.5 * 0.3528 + pad) / 166) * 100;
+  const label = pct(Math.min(8, Math.max(4, ...sides.flatMap((x) => x.cells.map((c) => width(c.label))))), 2);
+  const rows: GridRow[] = [];
+  if (form === 'rows') {
+    const names = sides.map((x) => (/[(（]/.test(x.title) ? x.title : `(${x.title})`));
+    const side = pct(Math.min(9, Math.max(...names.map(width))), 4);
+    const seal = pct(8, 1);
+    sides.forEach((x, i) => {
+      if (i) rows.push({ cells: [{ span: 4 }], mm: 3 });
+      x.cells.forEach((c, n) =>
+        rows.push({
+          cells: [
+            n ? {} : { runs: [{ text: names[i] }] },
+            { name: c.label, runs: [{ text: ' :' }] },
+            c.seal ? { runs: c.value } : { runs: c.value, span: 2 },
+            ...(c.seal ? [{ mark: SEAL_LONG, seal: c.seal === true, align: 'right' as const }] : []),
+          ],
+          mm: 7,
+        })
+      );
+    });
+    return { cols: [side, label + 1.5, 100 - side - label - 1.5 - seal, seal], rows, plain: form };
+  }
+  const gap = 3;
+  const seal = 6;
+  const line = (c: FormCell | undefined, last: boolean): GridCell[] => {
+    if (!c) return [{ span: 3 }];
+    const edge = last && rule === 'foot' ? 'b' : undefined;
+    return [{ name: c.label, edge }, { runs: c.value, span: c.seal ? undefined : 2, edge }, ...(c.seal ? [{ mark: L.seal ?? '', seal: c.seal === true, align: 'right' as const, edge }] : [])];
+  };
+  for (let i = 0; i < sides.length; i += 2) {
+    const pair = [sides[i], sides[i + 1]];
+    if (i) rows.push({ cells: [{ span: 7 }], mm: 5 });
+    const head = (x?: (typeof sides)[number]): GridCell => (x ? { runs: [{ text: x.title, bold: true }], span: 3, edge: rule === 'head' ? 'b' : undefined } : { span: 3 });
+    rows.push({ cells: [head(pair[0]), {}, head(pair[1])], mm: 7 });
+    // 줄 수가 다르면 도장 찍는 줄끼리 높이를 맞춘다
+    const n = Math.max(...pair.map((x) => x?.cells.length ?? 0));
+    const at = (x: (typeof sides)[number] | undefined, k: number) => (!x ? undefined : k === n - 1 ? x.cells[x.cells.length - 1] : k < x.cells.length - 1 ? x.cells[k] : undefined);
+    for (let k = 0; k < n; k++) rows.push({ cells: [...line(at(pair[0], k), k === n - 1), {}, ...line(at(pair[1], k), k === n - 1)], mm: 7 });
+  }
+  const value = (100 - gap) / 2 - label - seal;
+  return { cols: [label, value, seal, gap, label, value, seal], rows, plain: form };
+}
+
 /** 서명란 짜기. 영문은 서명 밑줄, 그 밖은 둘 이상이면 묶음 표, 한 명이면 오른쪽 아래 이름 줄 */
-export function drawSign(parties: SignatureParty[], L: LocalePack): SignDrawn {
+export function drawSign(parties: SignatureParty[], L: LocalePack, sign?: { form: SignForm; rule?: 'head' | 'foot' }): SignDrawn {
   if (L.signRules) return signRows(parties, L);
   const groups = parties.map((p) => partyGroup(p, L));
-  return parties.length === 1 ? { lines: groups[0].rows.flat() } : { groups };
+  if (parties.length === 1) return { lines: groups[0].rows.flat() };
+  return sign ? plainRows(groups, L, sign.form, sign.rule) : { groups };
 }
 
 function tocItems(blocks: Block[]): Array<{ text: string; range?: string }> {
@@ -153,7 +207,7 @@ function tocItems(blocks: Block[]): Array<{ text: string; range?: string }> {
   return out;
 }
 
-export function compose(doc: DocModel): DocModel {
+export function compose(doc: DocModel, sign?: { form: SignForm; rule?: 'head' | 'foot' }): DocModel {
   const L = localePack(doc.locale);
   const src = typeset(doc.blocks, L);
   const out: Block[] = [];
@@ -169,7 +223,7 @@ export function compose(doc: DocModel): DocModel {
       out.push({ ...b, items: b.items?.length ? b.items : tocItems(src) });
       continue;
     }
-    out.push(b.type === 'signature' && !b.issuer ? { ...b, drawn: drawSign(b.parties, L) } : one(b, L));
+    out.push(b.type === 'signature' && !b.issuer ? { ...b, drawn: drawSign(b.parties, L, sign) } : one(b, L));
   }
   return { ...doc, blocks: out };
 }

@@ -21,6 +21,9 @@ html, body {
 }
 
 html {
+  /* 아이폰이 줄여 보여 주는 문서 미리보기의 글자만 저절로 키워 겹치게 하는 것을 막는다 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   /* 끝에서 고무줄처럼 튕기지 않게, 모달이 떠도 폭이 흔들리지 않게 */
   overscroll-behavior-y: none;
   scrollbar-gutter: stable;

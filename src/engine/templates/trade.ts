@@ -343,9 +343,12 @@ const PAY_PLANS: Array<[string, string]> = [
 ];
 
 /** 회차별 [이름, 지급 시기, 비율] */
+/** 비율을 비우면 NaN으로 두고 손으로 쓸 빈칸으로 보여 준다 */
+const pctOf = (v: Values, id: string) => (String(v[id] ?? '').trim() ? numOf(v, id) : NaN);
+
 function payPlan(v: Values): Array<[string, string, number]> {
-  const adv = numOf(v, 'advancePct');
-  const mid = numOf(v, 'midPct');
+  const adv = pctOf(v, 'advancePct');
+  const mid = pctOf(v, 'midPct');
   if (v.payPlan === 'once') return [['일시금', '최종 검수 완료 후', 100]];
   if (v.payPlan === 'split3') return [['선금', '계약 체결 후', adv], ['중도금', '중간 산출물 검수 후', mid], ['잔금', '최종 검수 완료 후', 100 - adv - mid]];
   return [['선금', '계약 체결 후', adv], ['잔금', '최종 검수 완료 후', 100 - adv]];
@@ -400,11 +403,12 @@ export const serviceContract: TemplateDef = {
     const scope = splitLines(ctx.s('scope'));
     const outs = splitLines(ctx.s('deliverables'));
 
+    const pctRuns = (p: number): Inline[] => (Number.isFinite(p) ? [{ text: `${formatNumber(p)}%` }] : [{ text: '[비율]', placeholder: true, blank: 2.5 }, { text: '%' }]);
     const planRows = plan.map(([name, when, pct]) => [
       name,
       when,
-      `${formatNumber(pct)}%`,
-      amount > 0 ? [{ text: formatWon(Math.round((amount * pct) / 100)) }] : [{ text: '[자동 계산]', placeholder: true }],
+      pctRuns(pct),
+      amount > 0 && Number.isFinite(pct) ? [{ text: formatWon(Math.round((amount * pct) / 100)) }] : [{ text: '[자동 계산]', placeholder: true }],
     ]);
 
     return [
@@ -415,7 +419,7 @@ export const serviceContract: TemplateDef = {
           [['용역명', [ctx.v('project')]]],
           [['계약 금액', amount > 0 ? [{ text: `${amountInWords(amount)}  부가세 별도`, field: 'amount' }] : [ctx.v('amount', '계약 금액')]]],
           [['계약 기간', ctx.t('{{start|착수일}}부터 {{end|완료일}}까지')]],
-          [['대금 지급', [{ text: plan.map(([n, , p]) => `${n} ${formatNumber(p)}%`).join(', '), field: 'payPlan' }]], ['하자보수', [{ text: warranty === '0' ? '두지 않음' : `검수 후 ${warranty === '12' ? '1년' : `${warranty}개월`}`, field: 'warranty' }]]],
+          [['대금 지급', plan.flatMap(([n, , p], i) => [{ text: `${i ? ', ' : ''}${n} `, field: 'payPlan' }, ...pctRuns(p)])], ['하자보수', [{ text: warranty === '0' ? '두지 않음' : `검수 후 ${warranty === '12' ? '1년' : `${warranty}개월`}`, field: 'warranty' }]]],
           [['검수 기간', ctx.t('인도 후 {{inspectDays}}일 이내')], ['지체상금', [{ text: `1일 ${String(v.delayRate ?? '0.1')}%`, field: 'delayRate' }]]],
         ]),
       ]),
@@ -423,7 +427,7 @@ export const serviceContract: TemplateDef = {
       ...art('purpose', '목적', '이 계약은 갑이 을에게 본 용역을 맡기고 을이 이를 수행함에 있어 필요한 권리와 의무를 정함을 목적으로 한다.'),
       ...art('scope', '용역의 내용', [
         '을이 수행할 용역의 범위는 다음 각 호와 같다.',
-        scope.length ? scope : ['[용역 범위]'],
+        scope.length ? scope : ['{{scope|용역 범위}}'],
         ...(outs.length ? [`을은 다음 산출물을 갑에게 인도한다: ${outs.join(', ')}`] : []),
         '용역 범위를 바꾸려는 경우 양 당사자가 서면으로 합의하며, 그에 따라 기간과 금액을 조정할 수 있다.',
       ]),
@@ -431,7 +435,7 @@ export const serviceContract: TemplateDef = {
       ...art('amount', '계약금액', [
         amount > 0
           ? `계약금액은 ${amountInWords(amount)}으로 하며, 부가가치세 ${formatWon(vat)}은 별도로 한다(총 ${formatWon(amount + vat)}).`
-          : '계약금액은 [계약 금액]으로 하며, 부가가치세는 별도로 한다.',
+          : '계약금액은 {{amount|계약 금액}}으로 하며, 부가가치세는 별도로 한다.',
         '계약금액에는 본 용역 수행에 필요한 인건비, 경비 등 일체의 비용이 포함된다.',
       ]),
       ...art('pay', '대금의 지급', ['갑은 다음과 같이 대금을 지급한다(부가가치세 별도).']),

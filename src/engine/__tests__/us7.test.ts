@@ -9,6 +9,8 @@ import { validateDoc } from '../validate';
 
 const of = (id: string, st: string, over: Values = {}): Values => ({ ...SAMPLE_VALUES[id], [REGION_KEY]: st, ...over });
 const errs = (id: string, st: string, over: Values = {}) => validateDoc(getTemplate(id)!, of(id, st, over)).filter((i) => i.level === 'error').map((i) => i.field);
+// 비워 둔 칸은 막지 않고 안내만 한다
+const warns = (id: string, st: string, over: Values = {}) => validateDoc(getTemplate(id)!, of(id, st, over)).filter((i) => i.level === 'warning').map((i) => i.field);
 const text = (id: string, st: string, over: Values = {}) => renderHtml(buildDoc(getTemplate(id)!, of(id, st, over))).replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
 const LEASE = 'us-lease-agreement';
 const EVICT = 'us-eviction-notice';
@@ -32,11 +34,11 @@ describe('미국 임대차 2종', () => {
   it('퇴거 통지서 검증', () => {
     expect(errs(EVICT, 'NY')).toEqual([]);
     expect(errs(EVICT, 'NY', { deadline: '2027-01-20' })).toContain('deadline');
-    expect(errs(EVICT, 'WA')).toContain('days');
+    expect(warns(EVICT, 'WA')).toContain('days');
     expect(errs(EVICT, 'WA', { days: '14' })).toEqual([]);
-    expect(errs(EVICT, 'FL', { county: '' })).toContain('county');
+    expect(warns(EVICT, 'FL', { county: '' })).toContain('county');
     expect(errs(EVICT, 'NY', { due: [{ period: 'Late fee', amount: '50' }] })).toContain('due');
-    expect(errs(EVICT, 'CA', { kind: 'end', lived: 'one', deadline: '2027-04-30' })).toContain('reason');
+    expect(warns(EVICT, 'CA', { kind: 'end', lived: 'one', deadline: '2027-04-30' })).toContain('reason');
   });
   it('주마다 정해진 문구가 들어간다', () => {
     expect(text(EVICT, 'FL')).toContain('You are hereby notified that you are indebted to me in the sum of $2,775');

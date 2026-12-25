@@ -394,7 +394,7 @@ export const usPowerOfAttorney: TemplateDef = {
         ? [para(ctx, 'powers', 'My agent may act for me only for the following: {{limits|specific acts}}')]
         : [
             para(ctx, 'powers-i', 'My agent may act for me in the following matters, as fully as I could act myself:'),
-            bullets(ctx, 'powers', keys.length ? keys.map(label) : ['[Powers granted]']),
+            bullets(ctx, 'powers', keys.length ? keys.map(label) : ['{{powers|Powers granted}}']),
             ...opt(ctx, 'limits', () => [para(ctx, 'limits', 'Special instructions and limits: {{limits}}')]),
             ...(hot.length
               ? [

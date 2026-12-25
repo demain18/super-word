@@ -202,7 +202,7 @@ export const employmentContract: TemplateDef = {
             ...art('hours', '근로일 및 근로시간', ['근로일과 근로일별 근로시간은 다음 표와 같다.']),
             itemsTable(ctx, 'c-part-table', 'partSchedule', {}),
             { id: 'c-hours-more', type: 'list', circled: true, start: 2, items: [
-              `1주 소정근로시간은 ${weekly > 0 ? `${formatNumber(weekly)}시간` : '[근로시간 합계]'}으로 한다.`,
+              `1주 소정근로시간은 ${weekly > 0 ? `${formatNumber(weekly)}시간` : '{{partSchedule|근로시간}}시간'}으로 한다.`,
               '휴게시간은 근로시간이 4시간이면 30분 이상, 8시간이면 1시간 이상을 근로시간 도중에 준다.',
               '사업주는 근로자의 동의를 얻어 소정근로시간을 초과하여 근로하게 할 수 있으며, 이 경우 1주 12시간을 넘지 않고 초과근로에 대하여 통상임금의 50% 이상을 가산하여 지급한다(기간제 및 단시간근로자 보호 등에 관한 법률 제6조).',
             ].map((t) => ctx.t(t)) } as Block,
@@ -387,8 +387,8 @@ export const nda: TemplateDef = {
   build(ctx) {
     const v = ctx.values;
     const mutual = v.ndaType !== 'oneway';
-    const discloser = mutual ? '공개 당사자' : '갑';
-    const recipient = mutual ? '수령 당사자' : '을';
+    const discloser = mutual ? '정보제공자' : '갑';
+    const recipient = mutual ? '정보수령자' : '을';
     const penalty = num(v, 'penalty');
     const art = articles(ctx, 'n');
     const scopeLines = ctx
@@ -409,26 +409,13 @@ export const nda: TemplateDef = {
           ? '{{partyA|갑}}(이하 "갑"이라 한다)과 {{partyB|을}}(이하 "을"이라 한다)은 {{purpose}}(이하 "본 목적"이라 한다)와 관련하여 서로 제공하는 비밀정보를 보호하기 위하여 다음과 같이 계약을 체결한다.'
           : '{{partyA|갑}}(이하 "갑"이라 한다)과 {{partyB|을}}(이하 "을"이라 한다)은 {{purpose}}(이하 "본 목적"이라 한다)와 관련하여 갑이 을에게 제공하는 비밀정보를 보호하기 위하여 다음과 같이 계약을 체결한다.'
       ),
-      form('parties', [
-        formGroup(mutual ? '갑' : '갑\n(제공자)', [
-          [['상호', val(ctx, 'partyA', '상호')], ['대표자', val(ctx, 'partyACeo', '대표자')]],
-          [['주소', val(ctx, 'partyAAddr', '주소')]],
-        ]),
-        formGroup(mutual ? '을' : '을\n(수령자)', [
-          [['상호', val(ctx, 'partyB', '상호')], ['대표자', val(ctx, 'partyBCeo', '대표자')]],
-          [['주소', val(ctx, 'partyBAddr', '주소')]],
-        ]),
-        formGroup('계약\n개요', [
-          [['제공 목적', val(ctx, 'purpose')]],
-          [['계약기간', [{ text: `계약일부터 ${ctx.s('term') || '2년'}`, field: 'term' }]], ['종료 후 유지', [{ text: ctx.s('survival') || '3년', field: 'survival' }]]],
-        ]),
-      ]),
+      // 당사자, 목적, 기간은 머리말과 조항, 서명란에 모두 나오므로 요약 표를 따로 두지 않는다
       ...art('purpose', '목적', `이 계약은 본 목적을 위하여 ${mutual ? '각 당사자가 상대방에게' : '갑이 을에게'} 제공하는 비밀정보의 보호와 사용에 관한 사항을 정함을 목적으로 한다.`),
       ...art('def', '비밀정보의 정의', [
         `이 계약에서 "비밀정보"란 서면, 구두, 전자적 형태 등 제공 방법과 관계없이 ${discloser}${mutual ? '가' : '이'} ${recipient}에게 제공하는 정보로서 다음 각 호의 것을 말한다.`,
         scope,
         `구두나 시각적 방법으로 제공한 정보는 제공 후 15일 이내에 그 내용과 비밀임을 서면으로 알린 경우에 비밀정보로 본다.`,
-        ...(mutual ? ['"공개 당사자"는 비밀정보를 제공하는 당사자를, "수령 당사자"는 이를 제공받는 당사자를 말한다.'] : []),
+        ...(mutual ? ['"정보제공자"는 비밀정보를 제공하는 당사자를, "정보수령자"는 이를 제공받는 당사자를 말한다.'] : []),
       ]),
       ...art('except', '비밀정보의 예외', [
         `다음 각 호의 정보는 비밀정보로 보지 않는다. 다만, 이에 해당한다는 사실은 ${recipient}${mutual ? '가' : '이'} 증명하여야 한다.`,

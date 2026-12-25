@@ -6,7 +6,7 @@ import type { AppUser } from '@/lib/auth-types';
 
 let paddlePromise: Promise<Paddle | undefined> | null = null;
 // 현재 열린 체크아웃의 완료/닫힘 콜백 — initializePaddle의 eventCallback은 한 번만 등록되므로 여기로 위임한다.
-let pending: { resolve: (completed: boolean) => void; reject?: (e: Error) => void; completed: boolean; transactionId?: string } | null = null;
+let pending: { resolve: (completed: boolean) => void; reject?: (e: Error) => void; onPaid?: () => void; completed: boolean; transactionId?: string } | null = null;
 
 const LOCALE = { KR: 'ko', US: 'en', JP: 'ja' } as const;
 
@@ -31,6 +31,7 @@ function getPaddle(): Promise<Paddle | undefined> {
       }
       if (event.name === 'checkout.completed') {
         pending.completed = true;
+        pending.onPaid?.();
         const txnId = (event.data as { transaction_id?: unknown } | undefined)?.transaction_id;
         if (typeof txnId === 'string') pending.transactionId = txnId;
         // 완료 화면을 잠깐 보여준 뒤 닫는다.
@@ -71,15 +72,16 @@ async function confirmTransaction(transactionId: string): Promise<void> {
 }
 
 /** Paddle 오버레이 체크아웃을 열고, 결제 완료 여부를 돌려준다(닫힐 때 resolve). */
+/** onPaid: 결제가 끝난 순간(이용권 발급을 확인하기 전)에 부른다 */
 /** country: 표시 통화의 나라. 청구지 나라를 미리 채워 Paddle이 같은 통화로 결제하게 한다 */
-export async function openPassCheckout(code: PackageCode, user: AppUser, country?: 'KR' | 'US' | 'JP'): Promise<boolean> {
+export async function openPassCheckout(code: PackageCode, user: AppUser, country?: 'KR' | 'US' | 'JP', onPaid?: () => void): Promise<boolean> {
   const priceId = paddlePriceId(code);
   if (!priceId) throw new Error('이용권 가격 설정이 아직 완료되지 않았습니다.');
   const paddle = await getPaddle();
   if (!paddle) throw new Error('결제 모듈을 불러오지 못했습니다.');
 
   return new Promise<boolean>((resolve, reject) => {
-    pending = { resolve, reject, completed: false };
+    pending = { resolve, reject, onPaid, completed: false };
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
       settings: { variant: 'one-page', allowLogout: false, locale: LOCALE[country ?? 'KR'] },

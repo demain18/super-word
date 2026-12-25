@@ -144,7 +144,7 @@ describe('US templates', () => {
     expect(tx).toContain('1833(b)');
     expect(tx).not.toContain('(인)');
     const other = { ...SAMPLE_VALUES['us-nda'], __region: 'OTHER' };
-    expect(validateDoc(tpl, other).some((i) => i.level === 'error' && i.field === 'otherState')).toBe(true);
+    expect(validateDoc(tpl, other).some((i) => i.level === 'warning' && i.field === 'otherState')).toBe(true);
     expect(renderHtml(buildDoc(tpl, { ...other, otherState: 'Oregon' }))).toContain('Oregon');
     expect(validateDoc(tpl, { ...SAMPLE_VALUES['us-nda'], __region: 'CA' }).some((i) => i.message.includes('non-compete'))).toBe(true);
   });

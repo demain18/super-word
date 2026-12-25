@@ -121,7 +121,7 @@ export function auditQuality(tpl: TemplateDef): QualityRow {
   // 1. 예시로 채우면 완성된 문서여야 한다
   const holes = [...new Set(inlinesOf(full.blocks).filter((r) => r.placeholder && r.text.trim()).map((r) => r.text))];
   if (holes.length) errors.push(`예시로 채워도 빈자리가 남음: ${holes.join(', ')}`);
-  const bad = validateDoc(tpl, sample).filter((i) => i.level === 'error');
+  const bad = validateDoc(tpl, sample).filter((i) => i.level === 'error' || i.level === 'empty');
   if (bad.length) errors.push(`예시 값에 오류가 있음: ${bad.map((i) => i.message).join(', ')}`);
 
   // 2. 깨진 글자
@@ -165,6 +165,6 @@ export function auditQuality(tpl: TemplateDef): QualityRow {
   // 6. 사람이 볼 것
   if (!tpl.validate) warnings.push('틀리기 쉬운 곳을 막는 검증(validate)이 없음');
   if (tpl.about.length < 3) warnings.push('특징(about)이 세 가지보다 적음');
-  if (tpl.risk === 'high' && !validateDoc(tpl, sample).length && !validateDoc(tpl, blank).some((i) => i.level !== 'error')) warnings.push('법률 문서인데 관할이나 요건 안내가 없음');
+  if (tpl.risk === 'high' && !validateDoc(tpl, sample).length && !validateDoc(tpl, blank).some((i) => i.level === 'warning' || i.level === 'info')) warnings.push('법률 문서인데 관할이나 요건 안내가 없음');
   return { id: tpl.id, errors, warnings };
 }

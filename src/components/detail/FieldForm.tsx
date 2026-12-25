@@ -62,11 +62,6 @@ const Label = styled.label`
   line-height: 19px;
   font-weight: 700;
   color: ${c.textPrimary};
-  .req {
-    color: ${c.price};
-    font-weight: 700;
-    margin-left: 2px;
-  }
 `;
 
 const Msg = styled.div<{ $level: 'error' | 'warning' | 'info' }>`
@@ -210,11 +205,6 @@ function ItemsEditor({ field, rows, onChange, onFocus }: { field: FieldDef; rows
             {cols.map((col) => (
               <th key={col.id}>
                 {col.label}
-                {col.required && (
-                  <span style={{ color: c.price, fontWeight: 700, marginLeft: 2 }} aria-label={t.form.required}>
-                    *
-                  </span>
-                )}
               </th>
             ))}
             <th aria-label={t.form.remove} />
@@ -297,11 +287,6 @@ function FieldFormInner({ tpl, values, issues, onChange, onFocusField }: FieldFo
                 <Field key={f.id} $wide={wide}>
                   <Label htmlFor={id}>
                     {f.label}
-                    {f.required && (
-                      <span className="req" aria-label={t.form.required}>
-                        *
-                      </span>
-                    )}
                   </Label>
                   {f.type === 'items' ? (
                     <ItemsEditor field={f} rows={Array.isArray(raw) ? raw : []} onChange={(rows) => onChange(f.id, rows)} onFocus={focus} />
@@ -330,7 +315,7 @@ function FieldFormInner({ tpl, values, issues, onChange, onFocusField }: FieldFo
                     />
                   )}
                   {f.hint && <Msg $level="info">{f.hint}</Msg>}
-                  {msgs.map((m, i) => (
+                  {msgs.map((m, i) => m.level !== 'empty' && (
                     <Msg key={i} $level={m.level}>
                       <Icon name={m.level === 'info' ? 'info' : 'alert'} size={14} />
                       {m.message}

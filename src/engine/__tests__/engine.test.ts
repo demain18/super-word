@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { koreanAmount, amountInWords, isValidBizNo, formatBizNo, parseDate, formatDateKo, parseNumber, formatPhone } from '../format';
 import { templatesOf, TEMPLATES, getTemplate } from '../templates';
-import { buildDoc } from '../build';
+import { buildDoc, clearedValues, withDefaults } from '../build';
+import JSZip from 'jszip';
 import { validateDoc, hasErrors } from '../validate';
 import { renderHtml } from '../render-html';
 import { renderDocxBuffer } from '../render-docx';
@@ -61,8 +62,16 @@ describe('카탈로그', () => {
     expect(renderHtml(doc)).toContain('<div class="page l-');
     const buf = await renderDocxBuffer(doc);
     expect(buf.length).toBeGreaterThan(1000);
-    // 필수값 누락은 오류로 잡힌다
-    if (t.fields.some((f) => f.required)) expect(hasErrors(validateDoc(t, {}))).toBe(true);
+    // 빈 양식 그대로도 받을 수 있다. 주요 칸이 비었다는 것만 알린다
+    expect(hasErrors(validateDoc(t, {}))).toBe(false);
+    if (t.fields.some((f) => f.required)) expect(validateDoc(t, {}).some((i) => i.level === 'empty')).toBe(true);
+    // 화면의 [이름] 안내는 파일에 들어가지 않는다
+    const holes = doc.blocks.flatMap((b) => JSON.stringify(b).match(/"text":"\[[^"\]]+\]"[^}]*"placeholder":true/g) ?? []).map((x) => x.slice(8, x.indexOf('"', 8)));
+    const xml = await JSZip.loadAsync(buf).then((z) => z.file('word/document.xml')!.async('string'));
+    for (const h of holes) expect(xml).not.toContain(h);
+    // [별첨]과 체크 상자 [ ]는 문서의 글이다
+    const left = (xml.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).flatMap((x) => x.match(/\[[^\]]*[^\]\s][^\]]*\]/g) ?? []).filter((x) => x !== '[별첨]');
+    expect(left).toEqual([]);
   });
 });
 
@@ -150,5 +159,20 @@ describe('근로계약서', () => {
   it('최저임금 이상이면 통과', () => {
     const issues = validateDoc(t, { salary: '2,200,000', weeklyHours: '40' });
     expect(issues.some((i) => i.field === 'salary')).toBe(false);
+  });
+});
+
+describe('모두 지우기', () => {
+  it.each(TEMPLATES.map((t) => [t.id, t] as const))('%s: 미리 넣어 둔 글자와 숫자도 문서에서 빠진다', (_id, tpl) => {
+    const filled = tpl.fields.filter((f) => f.default !== undefined && f.type !== 'select');
+    const v = withDefaults(tpl, clearedValues(tpl));
+    for (const f of filled) expect(v[f.id]).toBe('');
+    expect(hasErrors(validateDoc(tpl, clearedValues(tpl)))).toBe(false);
+  });
+
+  it('구매 규정에 경영지원팀이 남지 않는다', () => {
+    const tpl = TEMPLATES.find((t) => t.id === 'procurement-policy')!;
+    expect(JSON.stringify(buildDoc(tpl, {}).blocks)).toContain('경영지원팀');
+    expect(JSON.stringify(buildDoc(tpl, clearedValues(tpl)).blocks)).not.toContain('경영지원팀');
   });
 });

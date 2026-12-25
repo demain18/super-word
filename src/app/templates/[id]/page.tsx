@@ -109,7 +109,7 @@ export default async function TemplatePage({ params }: Props) {
             {[...groups].map(([g, fields]) => (
               <section key={g}>
                 {g && <h3>{g}</h3>}
-                <p className={css.small}>{fields.map((f) => (f.required ? `${f.label} (${L.required})` : f.label)).join(', ')}</p>
+                <p className={css.small}>{fields.map((f) => f.label).join(', ')}</p>
               </section>
             ))}
           </div>

@@ -121,23 +121,31 @@ describe('스타일 네 가지', () => {
     expect(lookOf(classic)).toMatchObject({ titleRule: 'none', grid: 'full' });
     expect(skinOf(classic).label.bold).toBeFalsy();
     expect(gov.font).toBe('바탕');
-    expect(gov.look).toMatchObject({ titleRule: 'double', grid: 'sides' });
+    expect(gov.look).toMatchObject({ titleRule: 'box', grid: 'sides' });
   });
-  it.each(STYLES)('%s: 나라가 달라도 색, 선, 배치는 같고 조판만 다르다', (n) => {
-    const bare = (id: 'ko' | 'en' | 'ja') => {
+  // 한국 문서는 국내 서식 관행을 따로 따른다(style.ts의 KO)
+  it.each(STYLES)('%s: 미국과 일본은 색, 선, 배치가 같고 조판만 다르다', (n) => {
+    const bare = (id: 'en' | 'ja') => {
       const s = docStyle(n, localePack(id));
       // 조판(글꼴, 크기, 줄 높이, 자간, 표 머리와 칸 이름의 정렬)은 언어가 정한다
       return { ...s, font: '', bodyPt: 0, titleGap: 0, line: 0, prose: 0, look: { ...lookOf(s), labelAlign: '' }, skin: { ...skinOf(s), headAlign: '' } };
     };
-    expect(bare('en')).toEqual(bare('ko'));
-    expect(bare('ja')).toEqual(bare('ko'));
+    expect(bare('ja')).toEqual(bare('en'));
   });
   it('계약서는 미국과 일본에서 명조 계열로 쓰고, 사용자가 만든 스타일은 정한 크기를 지킨다', () => {
     expect(docStyle(null, localePack('en'), 'contract').font).toBe('Times New Roman');
     expect(docStyle(null, localePack('ja'), 'contract').font).toBe('Yu Mincho');
+    // 한국은 클래식이 고딕, 공공기관이 바탕이라 본문 글꼴이 늘 다르다
     expect(docStyle(null, localePack('ko'), 'contract').font).toBe('맑은 고딕');
+    expect(docStyle('government', localePack('ko'), 'contract').font).toBe('바탕');
     expect(docStyle(null, localePack('en'), 'trade').font).toBe('Arial');
     expect(docStyle({ ...resolveStyle(null), bodyPt: 9 } as never, localePack('en')).bodyPt).toBe(9);
+  });
+  it('한국 계약서의 서명란은 표 없이 두 줄로 나란히, 공공기관은 위아래로 둔다', () => {
+    const form = (n: (typeof STYLES)[number], id: 'ko' | 'en' | 'ja' = 'ko') => docStyle(n, localePack(id), 'contract').sign?.form;
+    expect(STYLES.map((n) => form(n))).toEqual(STYLES.map((n) => (n === 'government' ? 'rows' : 'cols')));
+    expect(form(null, 'ja')).toBeUndefined();
+    expect(docStyle(null, localePack('ko'), 'trade').sign).toBeUndefined();
   });
   it('대기업은 표 머리가 짙은 색에 흰 글자, 스타트업은 바탕을 칠하지 않는다', () => {
     const head = skinOf(corp).head;
