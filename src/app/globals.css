@@ -65,3 +65,10 @@ input, textarea {
 ::-webkit-scrollbar-thumb:hover {
   background: #A2A6AC;
 }
+
+/* 아이폰은 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대한다. 휴대폰에서만 키운다 */
+@media (max-width: 768px) and (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}

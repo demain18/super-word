@@ -98,6 +98,11 @@ const List = styled.div`
   flex-direction: column;
   gap: 12px;
   background: ${c.backgroundLight};
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    min-height: 0;
+    padding: 10px 12px;
+    gap: 8px;
+  }
 `;
 
 // 말풍선 꼬리 쪽에서 짧고 또렷하게 올라온다(튕김 없이 빠르게 감속)

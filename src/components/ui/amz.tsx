@@ -173,6 +173,7 @@ export function Breadcrumb({ items }: { items: Crumb[] }) {
 const Steps = styled.ol`
   display: flex;
   align-items: center;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -209,9 +210,18 @@ const StepBtn = styled.button<{ $state: 'done' | 'active' | 'todo'; $clickable: 
     outline: 2px solid #888C8C;
     outline-offset: 2px;
   }
+  /* 좁은 화면에서는 지금 단계 이름만 보이고 나머지는 번호만 남긴다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    padding: 4px 2px;
+    gap: 6px;
+    .step-name {
+      display: ${({ $state }) => ($state === 'active' ? 'inline' : 'none')};
+    }
+  }
 `;
 
 const StepDot = styled.span<{ $state: 'done' | 'active' | 'todo' }>`
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -253,12 +263,13 @@ export function StepTracker({
                 type="button"
                 $state={state}
                 $clickable={clickable}
+                aria-label={label}
                 aria-current={state === 'active' ? 'step' : undefined}
                 disabled={!clickable && state !== 'active'}
                 onClick={clickable ? () => onGo(n) : undefined}
               >
                 <StepDot $state={state}>{state === 'done' ? <Icon name="check" size={14} strokeWidth={3} /> : n}</StepDot>
-                {label}
+                <span className="step-name">{label}</span>
               </StepBtn>
             </li>
           </Fragment>

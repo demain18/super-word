@@ -31,7 +31,15 @@ const Box = styled.section`
   border-radius: 8px;
   background: ${c.white};
   @media (max-width: 1100px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* 휴대폰: 한 줄 소개와 세 단계 이름만 남겨 양식 목록이 바로 보이게 한다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    .browse {
+      display: none;
+    }
   }
 `;
 
@@ -54,6 +62,17 @@ const Copy = styled.div`
     line-height: 24px;
     color: ${c.textSecondary};
     word-break: keep-all;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    h1 {
+      font-size: 20px;
+      line-height: 28px;
+    }
+    > p {
+      margin-top: 4px;
+      font-size: 13px;
+      line-height: 20px;
+    }
   }
 `;
 
@@ -89,6 +108,24 @@ const Steps = styled.ol`
     line-height: 20px;
     color: ${c.textSecondary};
     word-break: keep-all;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 12px 0 0;
+    li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      justify-items: center;
+      text-align: center;
+    }
+    strong {
+      font-size: 12px;
+      line-height: 16px;
+    }
+    span {
+      display: none;
+    }
   }
 `;
 
@@ -131,6 +168,9 @@ const fadeOut = keyframes`
 `;
 
 const Stage = styled.div`
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
   position: relative;
   height: 340px;
   border-radius: 8px;
@@ -461,9 +501,11 @@ export default function Intro({ country, count, onBrowse }: { country: Country; 
             </li>
           ))}
         </Steps>
-        <Button variant="primary" size="lg" onClick={onBrowse}>
-          {it.browse}
-        </Button>
+        <div className="browse">
+          <Button variant="primary" size="lg" onClick={onBrowse}>
+            {it.browse}
+          </Button>
+        </div>
       </Copy>
       {/* key가 바뀌면 장면 전체가 다시 그려지며 애니메이션이 처음부터 돈다 */}
       <Stage aria-hidden key={`${country}-${i}`}>

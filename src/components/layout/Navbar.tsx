@@ -46,6 +46,11 @@ const Belt = styled.nav`
   top: 0;
   z-index: 1000;
   color: #FFFFFF;
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    justify-content: space-between;
+    gap: 0;
+    padding: 0 6px;
+  }
 `;
 
 // 상단 바 항목: 마우스를 올리면 바탕 상자 없이 흰 글자에 밑줄
@@ -71,6 +76,11 @@ const NavItem = styled.button`
     outline: 2px solid ${theme.colors.focusRing};
     outline-offset: -2px;
   }
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 6px;
+  }
 `;
 
 const Line1 = styled.span`
@@ -81,6 +91,15 @@ const Line1 = styled.span`
   line-height: 14px;
   color: #CCCCCC;
   white-space: nowrap;
+  max-width: 100%;
+  svg {
+    flex: none;
+  }
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 `;
 
 const Line2 = styled.span`
@@ -92,6 +111,16 @@ const Line2 = styled.span`
   font-weight: 700;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  /* 긴 나라 이름(United States, ...)이 옆 글자를 덮지 않게 줄인다 */
+  max-width: 100%;
+  svg {
+    flex: none;
+  }
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 `;
 
 const Logo = styled(NavItem)`
@@ -99,15 +128,25 @@ const Logo = styled(NavItem)`
   align-items: center;
   gap: 8px;
   padding: 0 10px 0 8px;
+  flex: none;
 `;
 
 const LogoImg = styled.img`
   display: block;
   width: auto;
   height: 30px;
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    height: 22px;
+  }
+`;
+
+/** 남은 이용권 수는 줄이지 않는다. 자리가 모자라면 나라 이름이 줄어든다 */
+const PassItem = styled(NavItem)`
+  flex: none;
 `;
 
 const Avatar = styled.img`
+  flex: none;
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -158,12 +197,31 @@ const GoogleButton = styled.button`
     outline: none;
     box-shadow: 0 0 0 3px ${theme.colors.focusRing};
   }
+  /* 좁은 화면에서는 G 로고만 남긴다. 이름은 aria-label로 읽힌다 */
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    flex: none;
+    width: 36px;
+    padding: 0;
+    margin-left: 4px;
+    justify-content: center;
+    > span {
+      display: none;
+    }
+  }
 `;
 
 /* ── 약관과 정책 팝오버 ─────────────────────────── */
 
 const PolicyWrap = styled.div`
   position: relative;
+  min-width: 0;
+`;
+
+/** 좁은 화면에서는 자리가 없어 아래 줄의 링크(PolicyLink)로 대신한다 */
+const WideOnly = styled.div`
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
 `;
 
 const Popover = styled.div`
@@ -190,6 +248,20 @@ const Popover = styled.div`
     border-left: 1px solid #BBBFBF;
     border-top: 1px solid #BBBFBF;
     transform: rotate(45deg);
+  }
+
+  /* 좁은 화면: 버튼 위치와 상관없이 화면 폭에 맞춰 띄운다 */
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    position: fixed;
+    top: 64px;
+    left: 8px;
+    right: 8px;
+    width: auto !important;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    &::before {
+      display: none;
+    }
   }
 `;
 
@@ -330,10 +402,10 @@ function RegionMenu({ onChange }: { onChange?: (j: Jurisdiction) => void }) {
       <NavItem type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open} title={t.nav.regionTitle}>
         <Line1>
           <Icon name="globe" size={12} />
-          {LANGS.find((l) => l.id === lang)?.label}
+          <span className="cut">{LANGS.find((l) => l.id === lang)?.label}</span>
         </Line1>
         <Line2 data-u>
-          {jurisdictionLabel(value, lang)}
+          <span className="cut">{jurisdictionLabel(value, lang)}</span>
           <Icon name="chevronDown" size={14} />
         </Line2>
       </NavItem>
@@ -703,6 +775,21 @@ const MainLink = styled.button<{ $active?: boolean }>`
   }
 `;
 
+/** 약관과 정책: 좁은 화면에서만 메뉴 줄 끝에 보인다 */
+const PolicyLink = styled(Link)`
+  display: none;
+  padding: 0 9px;
+  font-size: 14px;
+  color: #FFFFFF;
+  white-space: nowrap;
+  &:hover {
+    color: #FFFFFF;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: inline-block;
+  }
+`;
+
 const MainNote = styled.span`
   margin-left: auto;
   padding-left: 16px;
@@ -807,8 +894,12 @@ export default function Navbar({
         </SearchForm>
         <RegionMenu onChange={onJurisdiction} />
         {/* 로그인하면 약관은 계정 메뉴 안으로 들어간다 */}
-        {!user && <PolicyMenu />}
-        <NavItem
+        {!user && (
+          <WideOnly>
+            <PolicyMenu />
+          </WideOnly>
+        )}
+        <PassItem
           type="button"
           onClick={() => {
             onPasses?.();
@@ -818,13 +909,13 @@ export default function Navbar({
         >
           <Line1>{t.nav.passes}</Line1>
           <Line2 data-u>{creditsText}</Line2>
-        </NavItem>
+        </PassItem>
         {user ? (
           <AccountMenu user={user} credits={credits} onSignOut={onSignOut} />
         ) : (
-          <GoogleButton type="button" onClick={onSignIn}>
+          <GoogleButton type="button" onClick={onSignIn} aria-label={t.nav.signIn}>
             <GoogleIcon size={18} />
-            {t.nav.signIn}
+            <span>{t.nav.signIn}</span>
           </GoogleButton>
         )}
       </Belt>
@@ -853,6 +944,7 @@ export default function Navbar({
             {categoryLabel(c.id, lang)}
           </MainLink>
         ))}
+        <PolicyLink href="/terms">{t.nav.policies}</PolicyLink>
         <MainNote>{t.nav.note}</MainNote>
       </Main>
     </>

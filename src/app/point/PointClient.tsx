@@ -34,6 +34,9 @@ const Page = styled.main`
   max-width: 1500px;
   margin: 0 auto;
   padding: 12px 24px 56px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    padding: 10px 14px 40px;
+  }
 `;
 
 /* 상품 상세 3단: 이미지, 가운데 정보, 오른쪽 바이박스 */
@@ -49,6 +52,18 @@ const Head = styled.div`
     font-size: 28px;
     line-height: 36px;
     font-weight: 400;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    gap: 10px;
+    margin: 4px 0 12px;
+    h1 {
+      font-size: 22px;
+      line-height: 30px;
+    }
+    p {
+      font-size: 13px;
+      line-height: 18px;
+    }
   }
   p {
     margin: 2px 0 0;
@@ -73,6 +88,13 @@ const Balance = styled.div`
   border: 1px solid ${c.borderGray};
   border-radius: 8px;
   font-size: 14px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    padding: 6px 12px;
+    font-size: 13px;
+    .sub {
+      display: none;
+    }
+  }
   strong {
     font-size: 20px;
     color: ${c.success};
@@ -90,7 +112,8 @@ const Plans = styled.div`
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   @media (max-width: ${theme.breakpoints.tablet}) {
-    grid-template-columns: 1fr;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -141,6 +164,43 @@ const Card = styled.div`
   .buy > button {
     width: 100%;
   }
+  /* 휴대폰: 그림을 왼쪽에 작게 두고, 세 묶음이 한 화면에 들어오게 납작하게 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    flex-direction: row;
+    .img {
+      flex: none;
+      width: 104px;
+      height: auto;
+    }
+    .body {
+      min-width: 0;
+      padding: 10px 14px 12px;
+    }
+    .name {
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .per {
+      font-size: 13px;
+      line-height: 18px;
+    }
+    .no-save {
+      display: none;
+    }
+    ul {
+      margin: 4px 0 10px;
+      padding-left: 16px;
+      font-size: 13px;
+      line-height: 18px;
+    }
+    /* 고르는 데 꼭 필요한 AI 횟수와 사용 기간만 남긴다 */
+    li:nth-last-of-type(n + 3) {
+      display: none;
+    }
+    li + li {
+      margin-top: 0;
+    }
+  }
 `;
 
 /* 베스트셀러 배지 모양(오른쪽이 접힌 주황 띠) */
@@ -189,6 +249,24 @@ const PriceRow = styled.div`
     top: 0;
     font-size: 22px;
   }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    gap: 6px;
+    margin-top: 0;
+    .deal {
+      font-size: 16px;
+      line-height: 28px;
+    }
+    .price {
+      font-size: 24px;
+      line-height: 30px;
+    }
+    .price small {
+      font-size: 14px;
+    }
+    .price small.unit {
+      font-size: 16px;
+    }
+  }
 `;
 
 const ListPrice = styled.div`
@@ -216,6 +294,19 @@ const Stack = styled.div`
   position: relative;
   height: 156px;
   aspect-ratio: 210 / 297;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    height: 84px;
+    .top .head {
+      height: 4px;
+    }
+    .top span {
+      height: 2px;
+    }
+    .count {
+      right: -16px;
+      bottom: 6px;
+    }
+  }
   .sheet {
     position: absolute;
     inset: 0;
@@ -304,12 +395,17 @@ const Lower = styled.div`
   gap: 32px;
   margin-top: 40px;
   padding-top: 24px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    gap: 24px;
+    margin-top: 24px;
+    padding-top: 16px;
+  }
   border-top: 1px solid ${c.borderGray};
   #history {
     grid-column: 1 / -1;
   }
   @media (max-width: ${theme.breakpoints.tablet}) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -368,6 +464,13 @@ const Table = styled.table`
   overflow: hidden;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+  /* 휴대폰: 칸을 구기지 않고 표 안에서 옆으로 민다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+    font-size: 13px;
+  }
   th,
   td {
     padding: 10px 14px;
@@ -648,7 +751,7 @@ export default function PointClient({
                     {save > 0 && <span className="deal">-{save}%</span>}
                     <span className="price">{money(priceOf(p.code, cur))}</span>
                   </PriceRow>
-                  <ListPrice style={save > 0 ? undefined : { visibility: 'hidden' }} aria-hidden={save > 0 ? undefined : true}>
+                  <ListPrice className={save > 0 ? undefined : 'no-save'} style={save > 0 ? undefined : { visibility: 'hidden' }} aria-hidden={save > 0 ? undefined : true}>
                     {t.point.listPrice}:<s>{t.price(list)}</s>
                   </ListPrice>
                   <div className="per">{t.point.per(t.price(unitPriceOf(p.code, cur)))}</div>

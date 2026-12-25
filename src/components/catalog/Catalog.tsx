@@ -27,6 +27,8 @@ interface CatalogProps {
   category: CategoryId | 'all';
   onCategory: (cat: CategoryId | 'all') => void;
   onClearQuery: () => void;
+  /** 휴대폰에서 목록 위에 나오는 검색창. 넓은 화면은 상단 바의 검색창을 쓴다 */
+  onQuery: (query: string) => void;
   onOpen: (templateId: string) => void;
   /** 다른 나라 양식: 나라를 바꾸고 연다 */
   onOpenForeign: (templateId: string) => void;
@@ -42,18 +44,56 @@ const Root = styled.div`
   flex-direction: column;
 `;
 
+/* ── 휴대폰: 위 메뉴와 겹치는 것은 빼고 검색과 양식 목록을 먼저 보인다 ── */
+
+const WideOnly = styled.div`
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
+`;
+
+const PhoneSearch = styled.label`
+  display: none;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin-bottom: 12px;
+    padding: 0 12px;
+    border: 1px solid ${c.inputBorder};
+    border-radius: 8px;
+    background: ${c.white};
+    color: ${c.textSecondary};
+    &:focus-within {
+      border-color: ${c.accent};
+      box-shadow: ${theme.shadows.focus};
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: none;
+      color: ${c.textPrimary};
+    }
+  }
+`;
+
 const Wrap = styled.div`
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
   gap: 24px;
   @media (max-width: ${theme.breakpoints.tablet}) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
 const ListArea = styled.section`
   min-width: 0;
   padding-bottom: 80px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    padding-bottom: 0;
+  }
 `;
 
 const Legal = styled.nav`
@@ -85,6 +125,9 @@ const Side = styled.aside`
   padding: 0 4px 24px 0;
   @media (max-width: ${theme.breakpoints.tablet}) {
     position: static;
+    /* 양식 목록 아래로 내린다 */
+    order: 1;
+    padding: 0 0 32px;
   }
   /* 낮은 화면에서는 따라오지 않고 페이지와 함께 넘어간다 */
   @media (max-height: 700px) {
@@ -144,7 +187,7 @@ const SideNote = styled.p`
 
 /* ── 결과 ─────────────────────────────────────── */
 
-const ResultBar = styled.div`
+const ResultBar = styled.div<{ $plain: boolean }>`
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -161,6 +204,11 @@ const ResultBar = styled.div`
     color: #C45500;
     font-weight: 700;
   }
+  /* 검색하지 않을 때는 메뉴와 같은 말이라 휴대폰에서 뺀다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    ${({ $plain }) => $plain && 'display: none;'}
+    margin-bottom: 12px;
+  }
 `;
 
 const ResultsTitle = styled.h2`
@@ -169,6 +217,9 @@ const ResultsTitle = styled.h2`
   font-weight: 700;
   margin: 0;
   scroll-margin-top: ${STICKY_TOP + 12}px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
 `;
 
 const ResultsSub = styled.p`
@@ -192,6 +243,11 @@ const CAT_TONE: Record<CategoryId, { bg: string; dot: string }> = {
 const Section = styled.section`
   & + & {
     margin-top: 40px;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    & + & {
+      margin-top: 28px;
+    }
   }
 `;
 
@@ -227,6 +283,14 @@ const SectionHead = styled.div`
     line-height: 20px;
     color: ${c.textSecondary};
   }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    justify-content: space-between;
+    padding-top: 12px;
+    margin-bottom: 12px;
+    p {
+      display: none;
+    }
+  }
 `;
 
 const Dot = styled.span<{ $c: string; $size?: number }>`
@@ -245,6 +309,10 @@ const Grid = styled.ul`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 32px 20px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 20px 12px;
+  }
 `;
 
 const Card = styled.li`
@@ -270,6 +338,10 @@ const ThumbButton = styled.button<{ $bg: string }>`
   &:focus-visible {
     outline: 2px solid #888c8c;
     outline-offset: 2px;
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    height: 168px;
+    padding: 14px 16px 0;
   }
 `;
 
@@ -318,6 +390,15 @@ const Tag = styled.span`
   svg {
     color: ${c.textLink};
   }
+  /* 좁은 카드에서는 저울 표시만. 뜻은 열었을 때 글로 다시 나온다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    top: 6px;
+    right: 6px;
+    padding: 0 6px;
+    .txt {
+      display: none;
+    }
+  }
 `;
 
 const CardBody = styled.div`
@@ -325,6 +406,9 @@ const CardBody = styled.div`
   display: flex;
   flex-direction: column;
   padding: 10px 2px 0;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    padding-top: 6px;
+  }
 `;
 
 const CardTitle = styled.button`
@@ -346,6 +430,10 @@ const CardTitle = styled.button`
     outline: 2px solid #888c8c;
     outline-offset: 2px;
   }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    font-size: 14px;
+    line-height: 20px;
+  }
 `;
 
 const Summary = styled.p`
@@ -356,6 +444,9 @@ const Summary = styled.p`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
 `;
 
 const CardAction = styled.div`
@@ -363,6 +454,10 @@ const CardAction = styled.div`
   padding-top: 12px;
   > button {
     width: 100%;
+  }
+  /* 휴대폰에서는 카드 그림이나 이름을 누르면 열린다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
   }
 `;
 
@@ -403,6 +498,13 @@ const ForeignRow = styled.button`
   grid-template-columns: 96px minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+    .go {
+      display: none;
+    }
+  }
   padding: 12px 16px;
   background: ${c.white};
   text-align: left;
@@ -528,7 +630,7 @@ function usePageScroll(key: string) {
   }, [key]);
 }
 
-export default function Catalog({ query: rawQuery, category, onCategory, onClearQuery, onOpen, onOpenForeign, onCustomGenerate, busy, country }: CatalogProps) {
+export default function Catalog({ query: rawQuery, category, onCategory, onClearQuery, onQuery, onOpen, onOpenForeign, onCustomGenerate, busy, country }: CatalogProps) {
   const query = rawQuery.trim();
   const resultsRef = useRef<HTMLHeadingElement>(null);
   usePageScroll(`${country}|${category}|${query}`);
@@ -561,9 +663,9 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
                   <Thumb tpl={tp} onPages={handlePages} />
                 </ThumbPage>
                 {tp.risk === 'high' && (
-                  <Tag>
+                  <Tag title={t.catalog.review}>
                     <Icon name="scale" size={14} />
-                    {t.catalog.review}
+                    <span className="txt">{t.catalog.review}</span>
                   </Tag>
                 )}
                 {pages[tp.id] ? <PageCount title={t.catalog.pagesTitle}>{pages[tp.id]}p</PageCount> : null}
@@ -599,7 +701,18 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
 
   return (
     <Root>
-      <div style={{ marginBottom: 12, flex: 'none' }}>
+      <PhoneSearch>
+        <Icon name="search" size={18} />
+        <input
+          type="search"
+          value={rawQuery}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder={t.nav.searchPlaceholder}
+          aria-label={t.nav.searchLabel}
+          enterKeyHint="search"
+        />
+      </PhoneSearch>
+      <WideOnly style={{ marginBottom: 12, flex: 'none' }}>
         <Breadcrumb
           items={[
             { label: t.nav.allTemplates, onClick: category === 'all' && !query ? undefined : () => { onClearQuery(); onCategory('all'); } },
@@ -607,8 +720,8 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
             ...(query ? [{ label: `"${query}"` }] : []),
           ]}
         />
-      </div>
-      <ResultBar>
+      </WideOnly>
+      <ResultBar $plain={!query}>
         <span>
           {t.catalog.results(results.length)}
           {query ? (
@@ -630,6 +743,7 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
       </ResultBar>
       <Wrap>
         <Side aria-label={t.catalog.filters}>
+          <WideOnly>
           <SideTitle>{t.catalog.field}</SideTitle>
           <FilterList>
             <li>
@@ -647,6 +761,7 @@ export default function Catalog({ query: rawQuery, category, onCategory, onClear
               </li>
             ))}
           </FilterList>
+          </WideOnly>
           <Divider />
           <SideTitle>{t.catalog.customTitle}</SideTitle>
           <SideNote>{t.catalog.customNote}</SideNote>

@@ -162,6 +162,12 @@ const PlainBtn = styled.button<{ $on?: boolean }>`
     outline: 2px solid #888c8c;
     outline-offset: 2px;
   }
+  @media (max-width: ${theme.breakpoints.mobile}) {
+    padding: 0 8px;
+    .txt {
+      display: none;
+    }
+  }
   svg.chev {
     transition: transform ${theme.transitions.fast};
     transform: rotate(${({ $on }) => ($on ? '180deg' : '0deg')});
@@ -532,15 +538,15 @@ export default function RecentProjects({ projects, loading, activeSessionId, onO
           ))}
         </Chips>
         {projects.length > 0 && (
-          <PlainBtn type="button" $on={open} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="recent-panel">
+          <PlainBtn type="button" $on={open} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="recent-panel" aria-label={t.recent.all(countLabel(projects.length))}>
             <Icon name="history" size={14} />
-            {t.recent.all(countLabel(projects.length))}
+            <span className="txt">{t.recent.all(countLabel(projects.length))}</span>
             <Icon name="chevronDown" size={14} className="chev" />
           </PlainBtn>
         )}
-        <PlainBtn type="button" onClick={onNewProject}>
+        <PlainBtn type="button" onClick={onNewProject} aria-label={t.recent.newDoc}>
           <Icon name="plus" size={14} />
-          {t.recent.newDoc}
+          <span className="txt">{t.recent.newDoc}</span>
         </PlainBtn>
       </Wrap>
 

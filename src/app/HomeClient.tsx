@@ -84,6 +84,10 @@ const AutoSaveNote = styled.span`
   display: inline-flex;
   margin-right: 12px;
   vertical-align: middle;
+  /* 휴대폰에서는 미리보기 위에 이미 나온다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
 `;
 
 const SubHeader = styled.div`
@@ -1198,7 +1202,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
           <PreviewColumn
             status={<span>{step === 3 ? t.chat.pickHint : t.detail.previewLive}</span>}
             statusRight={<SaveStatus state={saveUi} text={autoSaveText} />}
-            big={{ title: tplName, content: <DocSheet styles={sheet.css} html={sheet.html} /> }}
+            big={{ title: tplName, content: (scale) => <DocSheet styles={sheet.css} html={sheet.html} scale={scale} /> }}
             versions={
               engine.versions.length > 1
                 ? engine.versions.map((v) => ({ key: String(v.version), label: `v${v.version}`, title: v.locked ? t.detail.lockedVersion(v.version) : t.detail.loadVersion(v.version) }))
@@ -1458,6 +1462,7 @@ export default function HomeClient({ initialUser, initialCredits, initialQuery =
             category={category}
             onCategory={(cat) => goCatalog(query, cat)}
             onClearQuery={() => goCatalog('', category)}
+            onQuery={(q) => goCatalog(q, category)}
             onOpen={openTemplate}
             onOpenForeign={openForeign}
             onCustomGenerate={handleCustomGenerate}

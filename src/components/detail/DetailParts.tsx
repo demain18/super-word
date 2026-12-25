@@ -7,6 +7,7 @@ import Modal from '@/components/ui/Modal';
 import { theme } from '@/styles/theme';
 import Button from '@/components/common/Button';
 import Icon from '@/components/ui/Icon';
+import ZoomView from '@/components/doc/ZoomView';
 import { useI18n } from '@/i18n/I18nProvider';
 
 const c = theme.colors;
@@ -27,7 +28,8 @@ export const DetailGrid = styled.div`
     gap: 24px;
   }
   @media (max-width: ${theme.breakpoints.tablet}) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
   }
 `;
 
@@ -60,7 +62,8 @@ const LeftCol = styled.div`
   height: 100%;
   min-height: 0;
   @media (max-width: ${theme.breakpoints.tablet}) {
-    height: 70vh;
+    height: 46vh;
+    min-height: 260px;
   }
 `;
 
@@ -170,14 +173,6 @@ const BarRight = styled.span`
   gap: 10px;
 `;
 
-/** 크게 보기 모달 본문: 회색 바탕에 문서를 크게 */
-const BigBody = styled.div`
-  height: min(86vh, 1200px);
-  overflow: auto;
-  background: #E3E6E6;
-  padding: 24px;
-`;
-
 const spin = keyframes`
   to { transform: rotate(360deg); }
 `;
@@ -237,8 +232,8 @@ export function PreviewColumn({
   activeKey?: string | null;
   onSelectVersion?: (key: string) => void;
   overlay?: ReactNode;
-  /** 크게 보기 모달에 띄울 내용. 있으면 머리띠에 크게 보기 버튼이 생긴다 */
-  big?: { title: string; content: ReactNode };
+  /** 크게 보기 모달에 띄울 내용(받은 배율로 그린다). 있으면 머리띠에 크게 보기 버튼이 생긴다 */
+  big?: { title: string; content: (scale: number) => ReactNode };
   /** 머리띠 오른쪽(크게 보기 버튼 앞)에 둘 상태 */
   statusRight?: ReactNode;
 }) {
@@ -284,7 +279,7 @@ export function PreviewColumn({
       </Viewer>
       {big && (
         <Modal open={bigOpen} title={big.title} onClose={() => setBigOpen(false)} width={1080}>
-          <BigBody>{big.content}</BigBody>
+          <ZoomView>{big.content}</ZoomView>
         </Modal>
       )}
     </LeftCol>
@@ -319,7 +314,9 @@ const BarInner = styled.div`
   @media (max-width: ${theme.breakpoints.tablet}) {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 6px;
+    min-height: 0;
+    padding: 8px 14px 10px;
   }
 `;
 
@@ -337,6 +334,9 @@ const BarTitle = styled.div`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    display: none;
+  }
 `;
 
 const BarStatus = styled.div<{ $tone: 'success' | 'warning' | 'error' | 'neutral' }>`
@@ -354,6 +354,11 @@ const BarStatus = styled.div<{ $tone: 'success' | 'warning' | 'error' | 'neutral
     flex-wrap: wrap;
     row-gap: 0;
   }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    font-size: 14px;
+    line-height: 20px;
+    gap: 0 6px;
+  }
 `;
 
 const BarNote = styled.span`
@@ -364,6 +369,9 @@ const BarNote = styled.span`
   font-variant-numeric: tabular-nums;
   b {
     color: ${c.textPrimary};
+  }
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    font-size: 12px;
   }
 `;
 
@@ -392,11 +400,11 @@ const BarSide = styled.div`
   @media (max-width: ${theme.breakpoints.tablet}) {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 6px;
   }
 `;
 
-const ConsentLabel = styled.label<{ $warn: boolean }>`
+const ConsentLabel = styled.label<{ $warn: boolean; $later: boolean }>`
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -432,6 +440,8 @@ const ConsentLabel = styled.label<{ $warn: boolean }>`
   @media (max-width: ${theme.breakpoints.tablet}) {
     width: auto;
     padding: 4px 6px;
+    /* 필수 칸이 남았으면 아직 받을 수 없으니, 다 채운 뒤에 보인다 */
+    ${({ $later }) => $later && 'display: none;'}
   }
 `;
 
@@ -499,7 +509,7 @@ export function ActionBar({
           </BarInfo>
           <BarSide>
             {consent && (
-              <ConsentLabel $warn={consent.warn}>
+              <ConsentLabel $warn={consent.warn} $later={tone === 'warning' && !consent.warn}>
                 <input type="checkbox" id="download-consent" checked={consent.checked} aria-describedby={consent.warn ? 'download-consent-need' : undefined} onChange={(e) => consent.onChange(e.target.checked)} />
                 <span>
                   {consent.warn && (

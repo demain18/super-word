@@ -32,6 +32,21 @@ const Card = styled.section`
   a {
     color: ${c.textLink};
   }
+  /* 휴대폰: 내용을 덜 가리게 한 줄로 눕힌다 */
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    left: 8px;
+    bottom: calc(var(--sw-actionbar, 0px) + 8px);
+    width: calc(100vw - 16px);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    line-height: 16px;
+    p {
+      flex: 1;
+      margin: 0;
+    }
+  }
 `;
 
 /* 거부와 허용을 같은 크기, 같은 색으로 둔다 */
@@ -39,6 +54,10 @@ const Row = styled.div`
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  @media (max-width: ${theme.breakpoints.tablet}) {
+    flex: none;
+    gap: 6px;
+  }
 `;
 
 export default function CookieConsent({ initial }: { initial: Consent | null }) {

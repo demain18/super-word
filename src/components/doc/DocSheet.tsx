@@ -32,6 +32,8 @@ interface DocSheetProps {
   /** full: 회색 바탕 위 용지, 폭에 맞춰 축소 / thumb: 바탕 없이 폭에 맞춘 축소판 */
   variant?: 'full' | 'thumb';
   className?: string;
+  /** 폭에 맞춘 크기의 몇 배로 그릴지(크게 보기의 확대) */
+  scale?: number;
   /** 쪽 수를 알려 준다(썸네일도 보이지 않는 곳에서 쪽을 나눠 세어 본다) */
   onPages?: (n: number) => void;
 }
@@ -306,7 +308,7 @@ function loadWebFont(name: string) {
  * 엔진 문서를 그림자 DOM에 그린다. iframe과 달리 입력할 때마다 다시 불러오지 않아
  * 깜박임이 없고 스크롤 위치가 그대로다. 페이지 스타일이 앱으로 새지 않는다.
  */
-export default function DocSheet({ styles, html, variant = 'full', className, onPages, onPick, picked }: DocSheetProps) {
+export default function DocSheet({ styles, html, variant = 'full', className, scale = 1, onPages, onPick, picked }: DocSheetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLStyleElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -390,8 +392,8 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
     return () => root.removeEventListener('mouseup', onUp);
   }, [pickable]);
 
-  // 폭에 맞춰 축소(확대는 하지 않음)
-  useEffect(() => {
+  // 폭에 맞춰 축소하고, 확대 배율(scale)이 있으면 그만큼 키운다
+  useIsoLayoutEffect(() => {
     const host = hostRef.current;
     const root = rootRef.current;
     if (!host || !root) return;
@@ -399,13 +401,16 @@ export default function DocSheet({ styles, html, variant = 'full', className, on
       const pad = variant === 'thumb' ? 0 : 48;
       const avail = host.clientWidth - pad;
       const z = Math.min(1, Math.max(0.1, avail / ((paperOf(root.querySelector('.page'))[0] / 25.4) * 96)));
-      root.style.zoom = String(z);
+      root.style.zoom = String(z * scale);
+      // 바탕도 같이 넓혀야 가운데 놓인 종이의 왼쪽이 잘리지 않는다
+      root.style.boxSizing = 'border-box';
+      root.style.width = scale > 1 ? `${scale * 100}%` : '';
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(host);
     return () => ro.disconnect();
-  }, [variant, html]);
+  }, [variant, html, scale]);
 
   return <div ref={hostRef} className={className} />;
 }

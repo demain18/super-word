@@ -25,6 +25,8 @@ const Group = styled.fieldset`
   border: none;
   margin: 0 0 22px;
   padding: 0;
+  /* fieldset은 기본값이 내용 폭이라, 넓은 품목 표가 화면을 밀어낸다 */
+  min-width: 0;
 `;
 
 const GroupTitle = styled.legend`
@@ -43,7 +45,7 @@ const Grid = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 16px;
   @media (max-width: 720px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -51,6 +53,7 @@ const Field = styled.div<{ $wide: boolean }>`
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   grid-column: ${({ $wide }) => ($wide ? '1 / -1' : 'auto')};
 `;
 
