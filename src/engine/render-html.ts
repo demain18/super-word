@@ -408,7 +408,7 @@ ${root}{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:#e9ebee;d
 table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 4mm}
 th,td{border:1px solid #${s.borderColor};padding:1.6mm 2.4mm;vertical-align:middle;text-align:left}
 th{background:#${s.headerBgColor};font-weight:700;text-align:center}
-.grid thead th{white-space:nowrap}
+.grid thead th{white-space:${L.id === 'en' ? 'normal' : 'nowrap'}}
 .grid .foot th{text-align:right}
 .signature{margin-top:10mm}
 .sig-date{text-align:center;margin-bottom:8mm}

@@ -323,11 +323,11 @@ function gridCell(c: GridCell, w: number, s: RS, keep: boolean, mm: number, fram
   const seal = c.seal ? imageOf(brand?.seal) : null;
   const empty = more || !c.runs?.length;
   const lineMm = (pt: number) => (pt * lineOf(s) * 25.4) / 72;
-  // 선이 있는 빈 칸은 받은 사람이 워드에서 채우는 자리다. 줄 높이가 낮으면 쓴 글이 잘리므로 본문과 같게 둔다
-  const blank = empty && !more && c.kind !== 'head' && c.kind !== 'bar' && (!!frame || edge.includes('b')) && mm >= lineMm(s.bodyPt) + pad * 2;
+  // 선이 있는 빈 칸은 받은 사람이 워드에서 채우는 자리다. 줄 높이가 낮으면 쓴 글이 잘리므로 그 표의 글과 같게 둔다
+  const blank = empty && !more && (!!frame || edge.includes('b')) && mm >= lineMm(size) + pad * 2;
   const bare = empty && !blank;
   // 줄이 높아져 문단이 위로 올라간 만큼 도장을 내린다
-  const drop = blank ? lineMm(s.bodyPt) - lineMm(2) + pad : 0;
+  const drop = blank ? lineMm(size) - lineMm(2) + pad : 0;
   const list = c.kind === 'head' && frame ? (c.runs ?? []).map((r) => ({ ...r, bold: s.sk.head.bold })) : (c.runs ?? []);
   const room = padded(bare ? 0 : mmT(pad));
   if (plain && (c.name || c.mark || c.runs?.length)) {
@@ -347,7 +347,7 @@ function gridCell(c: GridCell, w: number, s: RS, keep: boolean, mm: number, fram
     });
   }
   return new TableCell({
-    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { ...room, ...exact(s, bare ? 2 : size) }, children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5 + drop], bare ? 0 : pad)] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18, undefined, pad)] : [])] })],
+    children: [new Paragraph({ keepNext: keep, alignment: c.align ? ALIGN[c.align] : undefined, spacing: { ...room, ...exact(s, bare ? 2 : size) }, ...(!bare && size !== s.bodyPt ? { run: { size: half(size) } } : {}), children: empty ? (seal ? [stampRun(seal, 11, [2, -10.5 + drop], bare ? 0 : pad)] : []) : [...runs(list, s, { size, color: c.kind === 'head' && frame ? s.sk.head.color : rules && c.small ? '555555' : undefined }), ...(seal ? [stampRun(seal, 18, undefined, pad)] : [])] })],
     borders: frame ? formBorders(s, frame) : { top: on('t'), right: on('r'), bottom: on('b'), left: on('l') },
     columnSpan: c.span,
     verticalMerge: more ? VerticalMergeType.CONTINUE : (c.rows ?? 1) > 1 ? VerticalMergeType.RESTART : undefined,
@@ -460,7 +460,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
         margins: { top: 0, bottom: 0, left: 0, right: band ? 0 : mmT(6) },
         children: out,
       });
-      const space = new TableCell({ borders: { ...NO_BORDERS, ...(band ? { left: edge } : {}) }, rowSpan: 2, width: { size: mmT(BOX_GAP), type: WidthType.DXA }, children: [new Paragraph({})] });
+      const space = new TableCell({ borders: { ...NO_BORDERS, ...(band ? { left: edge } : {}) }, rowSpan: 2, width: { size: mmT(BOX_GAP), type: WidthType.DXA }, children: [new Paragraph({ spacing: { before: 0, after: 0, ...exact(s, 2) } })] });
       const table = new Table({
         width: { size: CONTENT_TWIP, type: WidthType.DXA },
         columnWidths: [mmT(wide), ...(band ? [mmT(BOX_GAP)] : []), mmT(APPROVAL.side), ...b.roles.names.map(() => mmT(APPROVAL.role))],
@@ -702,7 +702,7 @@ function block(b: Block, s: RS, L: LocalePack, brand: DocBrand | undefined, join
 }
 
 class Attrs extends XmlAttributeComponent<Record<string, string>> {
-  protected readonly xmlKeys = { type: 'w:type', default: 'w:default', styleId: 'w:styleId', val: 'w:val', eastAsia: 'w:eastAsia' };
+  protected readonly xmlKeys = { type: 'w:type', default: 'w:default', styleId: 'w:styleId', val: 'w:val', ascii: 'w:ascii', hAnsi: 'w:hAnsi', eastAsia: 'w:eastAsia', cs: 'w:cs' };
 }
 class El extends XmlComponent {
   constructor(name: string, attrs: Record<string, string> | null, kids: XmlComponent[] = []) {
@@ -717,11 +717,11 @@ class El extends XmlComponent {
  * 라이브러리의 wordWrap 옵션은 반대로 끊는 쪽(0)만 쓸 수 있어 직접 적는다
  */
 class KoNormal extends El {
-  constructor() {
+  constructor(font: string, size: number) {
     super('w:style', { type: 'paragraph', default: '1', styleId: 'Normal' }, [
       new El('w:name', { val: 'Normal' }),
       new El('w:pPr', null, [new El('w:wordWrap', { val: '1' }), new El('w:autoSpaceDE', { val: '0' }), new El('w:autoSpaceDN', { val: '0' })]),
-      new El('w:rPr', null, [new El('w:lang', { val: 'en-US', eastAsia: 'ko-KR' })]),
+      new El('w:rPr', null, [new El('w:rFonts', { ascii: font, hAnsi: font, eastAsia: font, cs: font }), new El('w:sz', { val: String(size) }), new El('w:szCs', { val: String(size) }), new El('w:lang', { val: 'en-US', eastAsia: 'ko-KR' })]),
     ]);
   }
 }
@@ -774,7 +774,8 @@ export function renderDocx(src: DocModel, opts: DocxOptions = {}): Document {
   return new Document({
     creator: 'SuperWord',
     // 언어를 적어야 워드가 일본어 금칙(문장부호가 줄 앞에 오지 않게)과 한자 모양, 영어 맞춤법을 바르게 고른다. 글꼴도 적어야 빈칸에 한국어 워드의 기본 글꼴이 섞이지 않는다
-    styles: L.id === 'ko' ? { importedStyles: [new KoNormal()] } : { default: { document: { run: { font: s.font, language: L.id === 'ja' ? { value: 'ja-JP', eastAsia: 'ja-JP' } : { value: 'en-US' } } } } },
+    // 받은 사람이 빈칸에 쓰는 글도 본문과 같은 글꼴과 크기로 나오게 한다
+    styles: L.id === 'ko' ? { importedStyles: [new KoNormal(s.font, half(s.bodyPt))] } : { default: { document: { run: { font: s.font, size: half(s.bodyPt), language: L.id === 'ja' ? { value: 'ja-JP', eastAsia: 'ja-JP' } : { value: 'en-US' } } } } },
     title: doc.title,
     sections: [
       ...fronts.map((kids) => ({ properties: { page }, footers: { default: blank }, children: kids })),

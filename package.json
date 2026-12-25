@@ -10,7 +10,8 @@
     "test": "vitest run",
     "seo": "vitest run src/lib/__tests__/seo.test.ts",
     "quality": "vitest run src/engine/__tests__/quality.test.ts",
-    "check:word": "node scripts/check-word.mjs"
+    "check:word": "node scripts/check-word.mjs",
+    "check:web": "node scripts/check-web.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",

@@ -168,7 +168,7 @@ const UserText = styled.span`
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  @media (max-width: ${theme.breakpoints.tablet}) {
+  @media (max-width: ${theme.breakpoints.desktop}) {
     display: none;
   }
 `;
@@ -198,7 +198,7 @@ const GoogleButton = styled.button`
     box-shadow: 0 0 0 3px ${theme.colors.focusRing};
   }
   /* 좁은 화면에서는 G 로고만 남긴다. 이름은 aria-label로 읽힌다 */
-  @media (max-width: ${theme.breakpoints.mobile}) {
+  @media (max-width: ${theme.breakpoints.desktop}) {
     flex: none;
     width: 36px;
     padding: 0;
