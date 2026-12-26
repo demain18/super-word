@@ -4,6 +4,8 @@ import { isLang, type Lang } from './messages';
 
 export const LANG_COOKIE = 'sw_lang';
 export const REGION_COOKIE = 'sw_region';
+/** /en, /ja로 들어온 요청에 proxy.ts가 붙이는 언어 */
+export const LANG_HEADER = 'x-sw-lang';
 export const PREF_MAX_AGE = 60 * 60 * 24 * 365;
 
 export interface Prefs {
@@ -42,6 +44,11 @@ export function langFromAccept(header: string | null | undefined): Lang {
     if (isLang(code)) return code;
   }
   return /[a-z]{2}/i.test(header ?? '') ? 'en' : 'ko';
+}
+
+/** 화면 언어가 정해진 첫 화면 주소(/en, /ja)에서 언어를 바꾸면 옮겨 갈 주소. 그런 주소가 아니면 null */
+export function homePathFor(pathname: string, l: Lang): string | null {
+  return pathname === '/en' || pathname === '/ja' ? (l === 'ko' ? '/' : `/${l}`) : null;
 }
 
 export function resolvePrefs(langCookie: string | undefined, regionCookie: string | undefined, accept: string | null | undefined): Prefs {

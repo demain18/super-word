@@ -2,6 +2,7 @@
 //   npm run check:web                                     모든 양식의 미리보기 + localhost:3000의 화면
 //   npm run check:web -- quotation,travel-policy          고른 양식만
 //   npm run check:web -- all --site=https://www.superword.net   다른 주소의 화면
+//   npm run check:web -- all --part=docs               미리보기만(--part=site는 화면만). 둘을 동시에 돌리면 빨리 끝난다
 //   npm run check:web -- selftest                         일부러 망가뜨린 화면을 검사가 잡는지 확인
 // 아이폰(사파리 엔진)에서만 나는 문제는 PC에서 볼 수 없다. 배포한 뒤 아이폰으로 직접 본다.
 import { spawn } from 'node:child_process';
@@ -15,6 +16,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const pick = args.find((a) => !a.startsWith('--')) ?? 'all';
 const site = (args.find((a) => a.startsWith('--site='))?.slice(7) ?? 'http://localhost:3000').replace(/\/$/, '');
+const part = args.find((a) => a.startsWith('--part='))?.slice(7);
 const CHROME = process.env.CHROME_PATH ?? ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find((p) => fs.existsSync(p));
 if (!CHROME) throw new Error('크롬을 찾지 못했습니다. CHROME_PATH에 위치를 적어 주세요.');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -195,17 +197,19 @@ try {
     } finally {
       await server.close();
     }
+    if (part === 'site') jobs.length = 0;
     docs = jobs.length;
     await pool(4, jobs, async (t, [name, html]) => note(`미리보기 ${name}`, await measure(t, html)));
 
     // 2. 사이트 화면
-    const up = await fetch(site, { signal: AbortSignal.timeout(20000) }).then((r) => r.ok, () => false);
-    if (!up) siteSkipped = `사이트 화면은 확인하지 못함: ${site}이 응답하지 않습니다`;
+    const up = part !== 'docs' && await fetch(site, { signal: AbortSignal.timeout(20000) }).then((r) => r.ok, () => false);
+    if (part === 'docs') screens = 0;
+    else if (!up) siteSkipped = `사이트 화면은 확인하지 못함: ${site}이 응답하지 않습니다`;
     else {
       const views = [];
       for (const [lang, region, form] of [['ko', 'KR', 'quotation'], ['en', 'US', 'us-invoice'], ['ja', 'JP', 'jp-quotation']])
         for (const width of [360, 390, 820, 1024, 1280]) {
-          const paths = ['/', `/?form=${form}&step=style`, `/?form=${form}&step=write`, `/templates/${form}`, '/point', '/terms', '/privacy', '/refund'];
+          const paths = ['/', `/?form=${form}&step=style`, `/?form=${form}&step=write`, `/templates/${form}`, '/point', '/terms', '/privacy', '/refund', ...(lang === 'ko' ? [] : ['/' + lang])];
           for (const p of paths) views.push({ lang, region, width, p });
         }
       screens = views.length;

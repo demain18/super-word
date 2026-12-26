@@ -3,16 +3,18 @@ import { getCurrentUser } from '@/lib/auth';
 import { getCreditsSummary, listDownloadHistory } from '@/lib/passes';
 import { MESSAGES } from '@/i18n/messages';
 import { getPrefs } from '@/i18n/server';
+import { shareCard } from '@/lib/share-card';
 import PointClient from './PointClient';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = MESSAGES[(await getPrefs()).lang].point;
+  const { lang } = await getPrefs();
+  const t = MESSAGES[lang].point;
   const title = `${t.title} | SuperWord`;
   return {
     title,
     description: t.lead,
     alternates: { canonical: '/point' },
-    openGraph: { type: 'website', siteName: 'SuperWord', title, description: t.lead, url: '/point' },
+    openGraph: { type: 'website', siteName: 'SuperWord', title, description: t.lead, url: '/point', images: shareCard(lang) },
   };
 }
 

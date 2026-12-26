@@ -8,6 +8,7 @@ import { CONSENT_COOKIE, parseConsent } from '@/lib/analytics';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { MESSAGES } from '@/i18n/messages';
 import { getPrefs } from '@/i18n/server';
+import { shareCard } from '@/lib/share-card';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { lang } = await getPrefs();
@@ -24,8 +25,9 @@ export async function generateMetadata(): Promise<Metadata> {
       title,
       description,
       locale: lang === 'ko' ? 'ko_KR' : lang === 'ja' ? 'ja_JP' : 'en_US',
+      images: shareCard(lang),
     },
-    twitter: { card: 'summary_large_image', title, description },
+    twitter: { card: 'summary_large_image', title, description, images: shareCard(lang) },
   };
 }
 

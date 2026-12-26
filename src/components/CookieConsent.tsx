@@ -67,9 +67,9 @@ export default function CookieConsent({ initial }: { initial: Consent | null }) 
   const pathname = usePathname();
 
   useEffect(() => applyConsent(consent), [consent]);
-  // 첫 화면(/)은 단계가 나뉘어 HomeClient가 직접 알린다
+  // 첫 화면(/, /en, /ja)은 단계가 나뉘어 HomeClient가 직접 알린다
   useEffect(() => {
-    if (pathname !== '/') pageView(pathname);
+    if (!['/', '/en', '/ja'].includes(pathname)) pageView(pathname);
   }, [pathname]);
   useEffect(() => {
     const again = () => setOpen(true);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePrefs } from '../prefs';
+import { homePathFor, resolvePrefs } from '../prefs';
 
 const first = (accept: string | null) => {
   const p = resolvePrefs(undefined, undefined, accept);
@@ -24,5 +24,17 @@ describe('첫 방문의 언어와 나라', () => {
   });
   it('직접 고른 언어와 나라가 먼저다', () => {
     expect(resolvePrefs('ko', 'US:TX', 'ja')).toEqual({ lang: 'ko', jurisdiction: { country: 'US', state: 'TX' } });
+  });
+});
+
+describe('언어가 정해진 첫 화면 주소', () => {
+  it('/en, /ja에서 언어를 바꾸면 그 언어의 주소로 옮긴다', () => {
+    expect(homePathFor('/en', 'ko')).toBe('/');
+    expect(homePathFor('/en', 'ja')).toBe('/ja');
+    expect(homePathFor('/ja', 'en')).toBe('/en');
+  });
+  it('다른 주소는 그대로 둔다', () => {
+    expect(homePathFor('/', 'en')).toBeNull();
+    expect(homePathFor('/point', 'en')).toBeNull();
   });
 });

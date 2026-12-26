@@ -6,15 +6,17 @@ import { countryName, type Country } from '@/engine/regions';
 import { getPrefs } from '@/i18n/server';
 import { SEO_COUNTRIES, seoInfo, seoText } from '@/lib/template-seo';
 import { brandLogo } from '@/lib/brand-logo';
+import { shareCard } from '@/lib/share-card';
 import css from './templates.module.css';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const L = seoText((await getPrefs()).lang);
+  const { lang } = await getPrefs();
+  const L = seoText(lang);
   return {
     title: L.listTitle,
     description: L.listDesc,
     alternates: { canonical: '/templates' },
-    openGraph: { type: 'website', siteName: 'SuperWord', title: L.listTitle, description: L.listDesc, url: '/templates' },
+    openGraph: { type: 'website', siteName: 'SuperWord', title: L.listTitle, description: L.listDesc, url: '/templates', images: shareCard(lang) },
   };
 }
 

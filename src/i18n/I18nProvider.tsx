@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { Jurisdiction } from '@/engine/regions';
 import { MESSAGES, type Lang, type Messages } from './messages';
-import { LANG_COOKIE, PREF_MAX_AGE, REGION_COOKIE, langOfCountry, serializeRegion, type Prefs } from './prefs';
+import { LANG_COOKIE, PREF_MAX_AGE, REGION_COOKIE, homePathFor, langOfCountry, serializeRegion, type Prefs } from './prefs';
 
 interface I18nValue {
   lang: Lang;
@@ -29,6 +29,9 @@ export function I18nProvider({ initial, children }: { initial: Prefs; children: 
     writeCookie(LANG_COOKIE, l);
     document.documentElement.lang = l;
     document.title = MESSAGES[l].meta.title;
+    // /en에서 한국어로 바꾼 뒤 새로고침해도 고른 언어가 남게 한다
+    const path = homePathFor(window.location.pathname, l);
+    if (path) window.history.replaceState(null, '', path + window.location.search);
   }, []);
 
   const setJurisdiction = useCallback(
