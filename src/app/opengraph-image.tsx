@@ -1,9 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import { brandLogoData } from '@/lib/brand';
 
 /**
  * 링크 공유 미리보기(카카오톡, 슬랙, X 등). 빌드할 때 한 번 그려 둔다.
- * 왼쪽에 로고와 한 줄 소개, 오른쪽에 겹친 문서 묶음과 워드 파일 칩.
+ * 왼쪽에 글자 로고와 한 줄 소개, 오른쪽에 문서를 겹친 로고(프로필 사진과 같은 그림).
  */
 
 export const alt = '슈퍼워드 | 실무에 바로 쓰는 문서 양식';
@@ -12,7 +14,9 @@ export const contentType = 'image/png';
 
 const TITLE = ['실무에 바로 쓰는', '문서 양식'];
 const LEAD = ['근로계약서, 견적서, 내용증명까지', '칸만 채우면 워드 파일로'];
-const CHIP = '근로계약서.docx';
+/** 로고 그림에서 글자가 시작하는 자리. 오른쪽에 큰 아이콘이 있어 왼쪽은 글자만 보인다 */
+const WORDMARK_X = 188;
+const WORDMARK_H = 72;
 
 /** 쓰는 글자만 담은 Noto Sans KR을 받아 온다. 실패하면 기본 글꼴로 그린다 */
 async function font(weight: 400 | 700, text: string): Promise<ArrayBuffer | null> {
@@ -25,51 +29,11 @@ async function font(weight: 400 | 700, text: string): Promise<ArrayBuffer | null
   }
 }
 
-function Paper({ rotate, x, y, title }: { rotate: number; x: number; y: number; title?: string }) {
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        left: x,
-        top: y,
-        width: 300,
-        height: 424,
-        background: '#FFFFFF',
-        borderRadius: 4,
-        transform: `rotate(${rotate}deg)`,
-        boxShadow: '0 18px 40px rgba(0,0,0,0.35)',
-        display: 'flex',
-        flexDirection: 'column',
-        padding: '36px 30px',
-        gap: 12,
-      }}
-    >
-      {title ? (
-        <div style={{ display: 'flex', justifyContent: 'center', fontSize: 22, fontWeight: 700, letterSpacing: 8, color: '#111', marginBottom: 12 }}>{title}</div>
-      ) : (
-        <div style={{ display: 'flex', alignSelf: 'center', width: 120, height: 12, borderRadius: 3, background: '#C8CDD0', marginBottom: 14 }} />
-      )}
-      {/* 표 한 칸 묶음 */}
-      <div style={{ display: 'flex', flexDirection: 'column', border: '1.5px solid #8A9196' }}>
-        {[0, 1, 2].map((r) => (
-          <div key={r} style={{ display: 'flex', height: 26, borderTop: r ? '1px solid #C8CDD0' : 'none' }}>
-            <div style={{ display: 'flex', width: 70, background: '#EEF0F0', borderRight: '1px solid #C8CDD0' }} />
-            <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 10 }}>
-              <div style={{ display: 'flex', width: 90 + r * 20, height: 6, borderRadius: 2, background: r === 1 ? '#F5C451' : '#DADEE0' }} />
-            </div>
-          </div>
-        ))}
-      </div>
-      {[92, 84, 88, 70, 86, 60].map((w, i) => (
-        <div key={i} style={{ display: 'flex', width: `${w}%`, height: 6, borderRadius: 2, background: '#E3E6E6' }} />
-      ))}
-    </div>
-  );
-}
-
 export default async function Image() {
   const logo = await brandLogoData();
-  const text = `${TITLE.join('')}${LEAD.join('')}${CHIP}근로계약서`;
+  const mark = await readFile(join(process.cwd(), 'public/brand/mark-doc.png'));
+  const scale = WORDMARK_H / logo.height;
+  const text = `${TITLE.join('')}${LEAD.join('')}`;
   const [regular, bold] = await Promise.all([font(400, text), font(700, text)]);
   const fonts = [
     ...(regular ? [{ name: 'Noto Sans KR', data: regular, weight: 400 as const, style: 'normal' as const }] : []),
@@ -92,8 +56,10 @@ export default async function Image() {
       >
         {/* 왼쪽: 로고와 소개 */}
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '0 0 0 80px', width: 640 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={logo.src} width={(logo.width / logo.height) * 72} height={72} alt="" />
+          <div style={{ display: 'flex', width: (logo.width - WORDMARK_X) * scale, height: WORDMARK_H, overflow: 'hidden' }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={logo.src} width={logo.width * scale} height={WORDMARK_H} style={{ marginLeft: -WORDMARK_X * scale }} alt="" />
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 44, fontSize: 64, lineHeight: 1.2, fontWeight: 700, letterSpacing: -1.5 }}>
             {TITLE.map((l) => (
               <span key={l}>{l}</span>
@@ -106,31 +72,10 @@ export default async function Image() {
           </div>
         </div>
 
-        {/* 오른쪽: 겹친 문서 묶음 */}
-        <div style={{ display: 'flex', position: 'relative', flex: 1 }}>
-          <Paper rotate={9} x={150} y={130} />
-          <Paper rotate={-6} x={90} y={110} />
-          <Paper rotate={2} x={120} y={95} title="근로계약서" />
-          <div
-            style={{
-              position: 'absolute',
-              left: 250,
-              top: 470,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              padding: '10px 18px 10px 10px',
-              background: '#FFFFFF',
-              borderRadius: 12,
-              boxShadow: '0 12px 28px rgba(0,0,0,0.35)',
-              color: '#0F1111',
-              fontSize: 24,
-              fontWeight: 700,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, borderRadius: 6, background: '#185ABD', color: '#fff', fontSize: 22 }}>W</div>
-            {CHIP}
-          </div>
+        {/* 오른쪽: 문서를 겹친 로고 */}
+        <div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`data:image/png;base64,${mark.toString('base64')}`} width={521} height={560} alt="" />
         </div>
       </div>
     ),
